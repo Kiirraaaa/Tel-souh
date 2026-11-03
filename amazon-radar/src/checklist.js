@@ -41,7 +41,7 @@ export const CHECKLIST = [
       {
         id: 'taxes-neq',
         title: 'Décider du nom : ton nom ou un nom d\'entreprise',
-        detail: 'Sous ton propre nom et prénom : pas d\'immatriculation obligatoire. Sous un autre nom (ex. « XYZ Commerce ») : immatriculation au Registraire des entreprises (NEQ, environ 40 $). Le NEQ aide aussi à ouvrir des comptes chez des distributeurs.',
+        detail: 'Sous ton propre nom et prénom : pas d\'immatriculation obligatoire. Sous un autre nom (ex. « XYZ Commerce ») : immatriculation au Registraire des entreprises (NEQ, 41 $, puis 41 $ par année avec la mise à jour annuelle obligatoire). Le NEQ aide aussi à ouvrir des comptes chez des distributeurs.',
         link: { label: 'Registraire des entreprises', url: 'https://www.quebec.ca/entreprises-et-travailleurs-autonomes/demarrer-entreprise/immatriculer-constituer-entreprise/immatriculer-constituer-entreprise-formes-juridiques/personne-physique-entreprise-individuelle' },
       },
       {
@@ -87,7 +87,7 @@ export const CHECKLIST = [
       {
         id: 'outils-spapi',
         title: 'Créer ton accès SP-API et le mettre dans l\'app',
-        detail: 'Seller Central → Applications et services → Développer des applications. Crée une application privée, autorise-la toi-même et copie les 3 codes dans le fichier .env de l\'app. Le guide pas à pas est dans le README.',
+        detail: 'Seller Central → Applications et services → Développer des applications (ou le Solution Provider Portal). Crée une application privée, autorise-la toi-même et copie les 3 codes dans le fichier .env de l\'app. Gratuit : Amazon a annulé ses frais pour développeurs en mai 2026. Le guide pas à pas est dans le README.',
       },
     ],
   },
@@ -110,7 +110,7 @@ export const CHECKLIST = [
       {
         id: 'test-app',
         title: 'Passer ta liste dans l\'app',
-        detail: 'Onglet Analyser : colle les ASIN avec ton prix d\'achat. L\'app confirme l\'admissibilité avec ton compte, les vrais frais et le prix d\'achat maximum.',
+        detail: 'Onglet Analyser : colle les ASIN avec ton prix d\'achat, ou les colonnes de ta feuille Google Sheets exportée depuis SAS. L\'app confirme l\'admissibilité avec ton compte, les vrais frais, le prix d\'achat maximum et ta part des ventes par mois.',
       },
       {
         id: 'test-achat',
@@ -138,7 +138,7 @@ export const CHECKLIST = [
       {
         id: 'envoi-s2a',
         title: 'Faire l\'envoi avec « Envoyer à Amazon »',
-        detail: 'Étapes : choisir l\'inventaire → emballer → confirmer le transport (UPS partenaire, environ 15 $ par boîte de 20 kg) → imprimer les étiquettes de boîte. Amazon choisit l\'entrepôt : depuis 2025, ce sera en Ontario. Boîtes de 22,7 kg maximum.',
+        detail: 'Étapes : choisir l\'inventaire → emballer → confirmer le transport (UPS partenaire, environ 15 $ par boîte de 20 kg ; regarde aussi les frais de placement, environ 0,27 $ par unité) → imprimer les étiquettes de boîte. Amazon choisit l\'entrepôt : depuis 2025, ce sera en Ontario. Boîtes de 22,5 kg et 63,5 cm par côté maximum.',
       },
       {
         id: 'envoi-suivi',
@@ -156,12 +156,12 @@ export const CHECKLIST = [
       {
         id: 'ventes-frais',
         title: 'Comparer les frais réels aux frais prévus',
-        detail: 'Rapport de paiement Seller Central. Note les écarts (frais de période des Fêtes du 15 octobre au 14 janvier, surcharge carburant de 3,5 %).',
+        detail: 'Rapport de paiement Seller Central. Note les écarts (frais de période des Fêtes du 15 octobre au 14 janvier, surcharge carburant de 3,5 %, frais de placement). Regarde aussi si des taxes apparaissent sur les frais Amazon : si oui et que tu n\'es pas inscrit, coche l\'option dans Réglages.',
       },
       {
         id: 'ventes-reassort',
         title: 'Racheter seulement ce qui s\'est vendu en moins de 30 jours',
-        detail: 'Baisse le prix de ce qui ne bouge pas après 45 à 60 jours. Plus de 180 jours en entrepôt = frais d\'entreposage prolongé.',
+        detail: 'Baisse le prix de ce qui ne bouge pas après 45 à 60 jours. Plus de 180 jours en entrepôt = frais d\'entreposage prolongé. En dernier recours, Amazon Liquidations (15 % + 0,25 à 1,90 $ par unité).',
       },
       {
         id: 'ventes-retours',

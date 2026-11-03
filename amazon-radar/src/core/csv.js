@@ -140,7 +140,8 @@ const COLUMN_ALIASES = {
   title: ['title', 'productname', 'name', 'titre', 'produit', 'nomproduit', 'titreproduit', 'description'],
   source: ['source', 'sourceurl', 'supplier', 'supplierurl', 'store', 'url', 'link', 'fournisseur', 'magasin', 'lien'],
   upc: ['upc', 'ean', 'gtin', 'barcode', 'codebarre', 'codebarres', 'codeupc'],
-  notes: ['notes', 'note', 'comment', 'comments', 'commentaire', 'commentaires'],
+  notes: ['allnotes', 'notes', 'note', 'comment', 'comments', 'commentaire', 'commentaires', 'tags'],
+  estSales: ['estimatedsales', 'estsales', 'monthlysales', 'ventesestimees', 'ventesmois', 'ventesparmois'],
 };
 
 export const keyOf = (h) =>
@@ -223,6 +224,7 @@ export function rowsFromCsv(text) {
       return;
     }
     const qty = parseMoney(pick('quantity'));
+    const est = parseMoney(String(pick('estSales') ?? '').replace(/^[><~≈+]+/, ''));
     const warnings = [cost.warning, sale.warning].filter(Boolean);
     items.push({
       asin, // null si seul le code-barres est connu : l'app cherchera l'ASIN
@@ -233,6 +235,7 @@ export function rowsFromCsv(text) {
       salePrice: sale.value,
       upc,
       notes: pick('notes') || null,
+      estSales: est !== null && est >= 0 ? est : null,
       line,
       ...(warnings.length ? { warnings } : {}),
     });

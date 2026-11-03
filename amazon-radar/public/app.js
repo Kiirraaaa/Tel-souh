@@ -162,8 +162,10 @@ function renderResults() {
     add('ROI', pct(r.profit?.roi));
     add("Prix d'achat max", money(r.maxBuyCost));
     add('Vendeurs FBA', r.offers?.fbaOfferCount ?? '—');
-    add('Amazon vend ?', r.offers ? (r.offers.amazonOnListing ? 'Oui' : 'Non') : '—');
-    if (r.profit?.purchaseTax) add("Taxes sur l'achat (non récupérées)", money(r.profit.purchaseTax));
+    add('Amazon vend ?', r.offers ? (r.offers.amazonOnListing === null ? 'Inconnu' : r.offers.amazonOnListing ? 'Oui' : 'Non') : '—');
+    if (r.estSales != null) add('Ventes / mois (SAS)', r.estSales);
+    if (r.fairShare != null) add('Ta part / mois', String(r.fairShare).replace('.', ','));
+    if (r.profit?.purchaseTax || r.profit?.feeTax) add('Taxes non récupérées', money((r.profit.purchaseTax || 0) + (r.profit.feeTax || 0)));
 
     const ul = card.querySelector('.reasons');
     for (const reason of r.reasons) ul.append(el('li', { class: reason.level, text: reason.text }));
@@ -295,6 +297,7 @@ async function loadSettings() {
   f.otherCost.value = s.costs.otherCost;
   f.taxRegistered.checked = s.costs.taxRegistered;
   f.purchaseTaxable.checked = s.costs.purchaseTaxable;
+  f.feeTaxCharged.checked = s.costs.feeTaxCharged;
   f.taxRate.value = Math.round(s.costs.taxRate * 100000) / 1000;
 }
 $('#settingsForm').addEventListener('submit', async (e) => {
@@ -318,6 +321,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
           otherCost: Number(f.otherCost.value),
           taxRegistered: f.taxRegistered.checked,
           purchaseTaxable: f.purchaseTaxable.checked,
+          feeTaxCharged: f.feeTaxCharged.checked,
           taxRate: Number(f.taxRate.value) / 100,
         },
       },

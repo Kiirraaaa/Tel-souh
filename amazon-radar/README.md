@@ -32,11 +32,11 @@ Pour vérifier que tout fonctionne : `npm test`.
 
 ## Brancher ton compte Seller Central (SP-API)
 
-Il faut le **forfait Professionnel**. L'inscription doit être faite par l'utilisateur principal du compte.
+Il faut le **forfait Professionnel**. L'inscription doit être faite par l'utilisateur principal du compte. C'est **gratuit** : Amazon avait annoncé des frais pour les développeurs en 2026, puis les a annulés le 12 mai 2026, et une application privée pour ton propre compte n'a jamais été visée.
 
-1. **Profil développeur** : Seller Central → Applications et services → Développer des applications. Remplis le profil en choisissant « application privée » (pour ton propre compte seulement). Rôles à demander : *Tarification* (Pricing), *Inscription de produits* (Product Listing), *Suivi des stocks et des commandes* (Inventory and Order Tracking), *Expédié par Amazon* (Amazon Fulfillment). Amazon peut prendre quelques jours pour approuver.
+1. **Profil développeur** : Seller Central → Applications et services → Développer des applications. Si ton compte a été déplacé vers le Solution Provider Portal, c'est Settings → Developer Profile. Remplis le profil en choisissant « développeur privé » (pour ton propre compte seulement), avec un texte à toi (500 mots maximum). Rôles à demander : *Tarification* (Pricing), *Inscription de produits* (Product Listing), *Suivi des stocks et des commandes* (Inventory and Order Tracking), *Expédié par Amazon* (Amazon Fulfillment), et *Finances et comptabilité* (Finance and Accounting) pour les futurs bilans de profit. Aucun rôle donnant accès aux données personnelles des clients n'est nécessaire. Amazon peut prendre quelques jours pour approuver.
 2. **Créer l'application** : « Ajouter une nouvelle application cliente », type API SP-API, avec les mêmes rôles. Note le **client ID** et le **client secret** (bouton « Afficher » à côté des identifiants LWA).
-3. **Autoriser l'application sur ton compte** : dans la liste des applications, menu « Autoriser » → génère un **refresh token** (il commence par `Atzr|`). Une application privée peut être autorisée même en état « Brouillon » : pas besoin de la publier.
+3. **Autoriser l'application sur ton compte** : dans la liste des applications, « Autoriser l'application » → génère un **refresh token** (il commence par `Atzr|`). Une application privée peut être autorisée même en état « Brouillon » : pas besoin de la publier. Attention : tu as droit à **10 autorisations** au maximum ; chaque clic en consomme une. Note-toi de vérifier dans un an si le jeton doit être renouvelé.
 4. **Ton identifiant vendeur** : Seller Central → Paramètres → Informations sur le compte → « Votre jeton marchand » (Merchant Token).
 5. Copie `.env.example` sous le nom `.env` et remplis :
 
@@ -50,16 +50,16 @@ SELLER_ID=A1B2C3...
 
 6. Relance `npm start`, puis Réglages → « Tester la connexion ».
 
-Ne partage jamais le fichier `.env` : il donne accès à ton compte. Il est exclu de Git.
+Ne partage jamais le fichier `.env` : il donne accès à ton compte. Il est exclu de Git. Les règles d'Amazon (2026) demandent aussi de ne pas le mettre dans des journaux ou des adresses web, et l'app ne stocke aucune donnée de client.
 
 ## Utiliser SellerAmp SAS avec l'app
 
-SAS n'a pas d'API publique ni d'export CSV direct. Il peut cependant **exporter les produits analysés vers une feuille Google Sheets**. Pour passer cette feuille dans l'app, tu as deux options :
+SAS n'a pas d'API publique ni d'export CSV direct. Il peut cependant **exporter les produits analysés vers une feuille Google Sheets** (SAS → Sheets → Setup, puis choisis les colonnes dans « Field Mappings » : ASIN, Cost Price, Sale Price, Quantity, Estimated Sales, Source URL, All Notes). Pour passer cette feuille dans l'app, tu as deux options :
 
 - copier les colonnes dans Google Sheets (avec la ligne d'en-tête) et les coller dans « Liste collée » ;
 - ou Fichier → Télécharger → CSV, puis importer le fichier.
 
-Les colonnes reconnues sont ASIN, UPC/EAN, Cost/Buy Cost/Prix, Quantity, Title, Source/URL. Pour une liste de prix de fournisseur, la colonne de code-barres suffit : l'app trouve l'ASIN correspondant.
+Les colonnes reconnues sont ASIN, UPC/EAN, Cost Price/Prix d'achat, Sale Price/Prix de vente, Quantity, Estimated Sales, Title, Source URL, All Notes. Avec « Estimated Sales », l'app calcule ta part des ventes par mois et t'avertit si tu prévois d'en acheter trop. Pour une liste de prix de fournisseur, la colonne de code-barres suffit : l'app trouve l'ASIN correspondant, et analyse toutes les fiches si un code-barres en a plusieurs (unité, paquet).
 
 ## Ce que l'app appelle chez Amazon
 
@@ -68,15 +68,16 @@ Les colonnes reconnues sont ASIN, UPC/EAN, Cost/Buy Cost/Prix, Quantity, Title, 
 | Ai-je le droit de vendre ? | Listings Restrictions `getListingsRestrictions` (2021-08-01) |
 | Titre, marque, rang des ventes | Catalog Items `getCatalogItem` (2022-04-01) |
 | Code-barres → ASIN | Catalog Items `searchCatalogItems` (2022-04-01) |
-| Buy Box, vendeurs, Amazon présent | Product Pricing `getItemOffers` (v0) |
-| Frais Amazon | Product Fees `getMyFeesEstimateForASIN` (v0) |
+| Buy Box, vendeurs, Amazon présent | Product Pricing `getItemOffersBatch` par lots de 20, sinon `getItemOffers` (v0) |
+| Frais Amazon | Product Fees `getMyFeesEstimates` par lots de 20, sinon `getMyFeesEstimateForASIN` (v0) |
 | Stock FBA | FBA Inventory `getInventorySummaries` (v1) |
 | Test de connexion | Sellers `getMarketplaceParticipations` (v1) |
 
-Amazon limite le nombre d'appels : l'analyse prend environ 2 secondes par produit. L'app attend et réessaie toute seule.
+Amazon limite le nombre d'appels. Grâce aux lots de 20, une liste longue prend environ une demi-seconde par produit ; un seul produit prend quelques secondes. L'app attend et réessaie toute seule.
 
 ## Limites connues
 
+- L'historique de prix et de rang (Keepa) n'est pas dans l'API d'Amazon. Pour l'ajouter un jour, il faudrait l'API Keepa (à partir d'environ 49 € par mois).
 - Les frais renvoyés par Amazon peuvent ne pas inclure toutes les surcharges, comme les frais de période des Fêtes (15 octobre au 14 janvier) ou la surcharge carburant de 3,5 %. Compare avec ton premier rapport de paiement.
 - Le rang des ventes ne donne pas les ventes par mois : regarde l'estimation de SAS.
 - Rien ne remplace la vérification des alertes PI et matières dangereuses dans SAS.

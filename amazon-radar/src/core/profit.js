@@ -11,7 +11,9 @@
 // - Frais Amazon par commande (commission, frais FBA) : pour un vendeur non
 //   inscrit, Amazon perçoit les taxes sur la vente à sa place et ces frais sont
 //   détaxés ; pour un vendeur inscrit, la taxe sur les frais est récupérable.
-//   Dans les deux cas, ce n'est pas un coût : on ne l'ajoute pas.
+//   Dans les deux cas, ce n'est normalement pas un coût. Si ta facture Amazon
+//   montre quand même des taxes sur les frais alors que tu n'es pas inscrit,
+//   active `feeTaxCharged` : l'app les ajoute.
 // - Taxes payées par l'acheteur sur la vente : jamais un revenu du vendeur.
 
 export const QC_TAX_RATE = 0.14975; // 5 % TPS + 9,975 % TVQ
@@ -41,6 +43,7 @@ export function computeProfit({ salePrice, amazonFees, buyCost, settings = {} })
     inboundCost = 0,
     storageCost = 0,
     otherCost = 0,
+    feeTaxCharged = false,
   } = settings;
 
   for (const [name, v] of Object.entries({ salePrice, amazonFees, buyCost })) {
@@ -50,8 +53,9 @@ export function computeProfit({ salePrice, amazonFees, buyCost, settings = {} })
   }
 
   const purchaseTax = taxRegistered || !purchaseTaxable ? 0 : buyCost * taxRate;
+  const feeTax = feeTaxCharged && !taxRegistered ? amazonFees * taxRate : 0;
   const landedCost = buyCost + purchaseTax + prepCost + inboundCost; // argent sorti pour avoir l'unité chez Amazon
-  const totalCosts = landedCost + amazonFees + storageCost + otherCost;
+  const totalCosts = landedCost + amazonFees + feeTax + storageCost + otherCost;
   const profit = salePrice - totalCosts;
   const investment = landedCost; // base du ROI : ce que tu immobilises
   const roi = investment > 0 ? profit / investment : null;
@@ -62,6 +66,7 @@ export function computeProfit({ salePrice, amazonFees, buyCost, settings = {} })
     amazonFees: round2(amazonFees),
     buyCost: round2(buyCost),
     purchaseTax: round2(purchaseTax),
+    feeTax: round2(feeTax),
     prepCost: round2(prepCost),
     inboundCost: round2(inboundCost),
     storageCost: round2(storageCost),
@@ -86,10 +91,12 @@ export function maxBuyCost({ salePrice, amazonFees, settings = {}, minRoi = 0.3,
     inboundCost = 0,
     storageCost = 0,
     otherCost = 0,
+    feeTaxCharged = false,
   } = settings;
   const t = taxRegistered || !purchaseTaxable ? 0 : taxRate;
+  const feeTax = feeTaxCharged && !taxRegistered ? amazonFees * taxRate : 0;
   // Ce qui reste après les frais qui ne dépendent pas du prix d'achat.
-  const P = salePrice - amazonFees - storageCost - otherCost;
+  const P = salePrice - amazonFees - feeTax - storageCost - otherCost;
   // ROI : (P - C - prep - inbound) / (C + prep + inbound) >= r  où C = buyCost * (1 + t)
   const byRoi = (P / (1 + minRoi) - prepCost - inboundCost) / (1 + t);
   // Profit : P - C - prep - inbound >= m

@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SpApiClient, SpApiError, TokenBucket } from '../src/spapi/client.js';
-import { parseRestrictions, parseItemOffers, parseFeesEstimate, parseCatalogItem, getFeesEstimate, getRestrictions, parseIdentifierSearch, searchCatalogByIdentifiers } from '../src/spapi/operations.js';
+import { parseRestrictions, parseItemOffers, parseFeesEstimate, parseCatalogItem, getFeesEstimate, getRestrictions, parseIdentifierSearch, searchCatalogByIdentifiers, getItemOffersBatch, getFeesEstimatesBatch } from '../src/spapi/operations.js';
+import { analyzeMany } from '../src/services/analyzer.js';
+import { DEFAULT_SETTINGS } from '../src/settings.js';
 
 const CA = 'A2EUQ1WTGCTBG2';
 const AMZ_CA = 'A3DWYIK6Y9EEQB';
@@ -230,4 +232,75 @@ test('offres : Amazon absent des 20 offres renvoyées mais plus d\'offres existe
   assert.equal(r.amazonOnListing, null);
   const small = parseItemOffers({ payload: { Summary: { NumberOfOffers: [{ condition: 'new', fulfillmentChannel: 'Amazon', OfferCount: 2 }] }, Offers: offers.slice(0, 2) } }, AMZ_CA);
   assert.equal(small.amazonOnListing, false);
+});
+
+const offersBody = (asin, price) => ({
+  payload: {
+    ASIN: asin,
+    Summary: { NumberOfOffers: [{ condition: 'new', fulfillmentChannel: 'Amazon', OfferCount: 2 }], BuyBoxPrices: [{ condition: 'New', LandedPrice: { Amount: price } }] },
+    Offers: [{ SellerId: 'X', IsBuyBoxWinner: true, IsFulfilledByAmazon: true }],
+  },
+});
+
+test('lot d\'offres : requête conforme et réponses par ASIN (dont une erreur)', async () => {
+  const f = fakeFetch([
+    TOKEN,
+    ['/batches/products/pricing/v0/itemOffers', {
+      body: {
+        responses: [
+          { status: { statusCode: 200 }, body: offersBody('B000000001', 19.99), request: { MarketplaceId: CA, Asin: 'B000000001' } },
+          { status: { statusCode: 400, reasonPhrase: 'Bad Request' }, body: { errors: [{ code: 'InvalidInput', message: 'ASIN inconnu' }] }, request: { MarketplaceId: CA, Asin: 'B000000002' } },
+          { status: { statusCode: 429 }, body: {}, request: { MarketplaceId: CA, Asin: 'B000000003' } },
+        ],
+      },
+    }],
+  ]);
+  const c = new SpApiClient({ creds, host: 'h', fetch: f });
+  const map = await getItemOffersBatch(c, { asins: ['B000000001', 'B000000002', 'B000000003'], marketplaceId: CA, amazonSellerId: AMZ_CA });
+  const call = f.calls.find((x) => x.url.includes('itemOffers'));
+  const body = JSON.parse(call.init.body);
+  assert.equal(body.requests.length, 3);
+  assert.deepEqual(body.requests[0], { uri: '/products/pricing/v0/items/B000000001/offers', method: 'GET', MarketplaceId: CA, ItemCondition: 'New' });
+  assert.equal(map.get('B000000001').value.buyBoxPrice, 19.99);
+  assert.match(map.get('B000000002').error, /ASIN inconnu/);
+  assert.equal(map.get('B000000002').retry, false);
+  assert.equal(map.get('B000000003').retry, true);
+});
+
+test('lot de frais : corps en tableau et résultats par « ASIN|prix »', async () => {
+  const result = (asin, price, total) => ({
+    Status: 'Success',
+    FeesIdentifier: { MarketplaceId: CA, IdType: 'ASIN', IdValue: asin, SellerInputIdentifier: `${asin}|${price}`, PriceToEstimateFees: { ListingPrice: { Amount: price } } },
+    FeesEstimate: { TotalFeesEstimate: { Amount: total }, FeeDetailList: [] },
+  });
+  const f = fakeFetch([TOKEN, ['/products/fees/v0/feesEstimate', { body: [result('B000000001', 19.99, 8.5), { Status: 'ClientError', FeesIdentifier: { SellerInputIdentifier: 'B000000002|10' }, Error: { Message: 'introuvable' } }] }]]);
+  const c = new SpApiClient({ creds, host: 'h', fetch: f });
+  const map = await getFeesEstimatesBatch(c, { items: [{ asin: 'B000000001', price: 19.99 }, { asin: 'B000000002', price: 10 }], marketplaceId: CA, currency: 'CAD' });
+  const body = JSON.parse(f.calls.find((x) => x.url.endsWith('/products/fees/v0/feesEstimate')).init.body);
+  assert.ok(Array.isArray(body));
+  assert.equal(body[0].IdType, 'ASIN');
+  assert.equal(body[0].FeesEstimateRequest.Identifier, 'B000000001|19.99');
+  assert.equal(map.get('B000000001|19.99').value.total, 8.5);
+  assert.match(map.get('B000000002|10').error, /introuvable/);
+});
+
+test('analyse groupée : offres et frais par lots, repli produit par produit', async () => {
+  const calls = { offers: 0, offersMany: 0, fees: 0, feesMany: 0 };
+  const provider = {
+    mode: 'live',
+    restrictions: async () => ({ status: 'allowed' }),
+    catalog: async () => ({ title: 'T', salesRank: { rank: 1000, category: 'Jouets' } }),
+    offers: async () => { calls.offers++; return { buyBoxPrice: 30, fbaOfferCount: 2, amazonOnListing: false }; },
+    fees: async () => { calls.fees++; return { total: 10, details: [], error: null }; },
+    offersMany: async (asins) => { calls.offersMany++; return new Map(asins.slice(0, 2).map((a) => [a, { value: { buyBoxPrice: 30, fbaOfferCount: 2, amazonOnListing: false }, error: null }])); },
+    feesMany: async (pairs) => { calls.feesMany++; return new Map(pairs.map((p) => [`${p.asin}|${p.price}`, { value: { total: 10, details: [], error: null }, error: null }])); },
+  };
+  const items = ['B000000001', 'B000000002', 'B000000003'].map((asin) => ({ asin, cost: 8 }));
+  const res = await analyzeMany(provider, items, DEFAULT_SETTINGS);
+  assert.equal(res.length, 3);
+  assert.equal(calls.offersMany, 1);
+  assert.equal(calls.feesMany, 1);
+  assert.equal(calls.offers, 1); // seul le 3e, absent du lot, est redemandé
+  assert.equal(calls.fees, 1);
+  assert.ok(res.every((r) => r.fees?.total === 10));
 });

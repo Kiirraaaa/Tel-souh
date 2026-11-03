@@ -15,7 +15,7 @@ test('profit : vendeur inscrit TPS/TVQ (taxes récupérables)', () => {
 test("profit : non inscrit, la taxe sur l'achat devient un coût (pas celle sur les frais Amazon)", () => {
   const p = computeProfit({ salePrice: 30, amazonFees: 10, buyCost: 10, settings: { taxRegistered: false } });
   assert.equal(p.purchaseTax, Math.round(10 * QC_TAX_RATE * 100) / 100);
-  assert.equal(p.feeTax, undefined);
+  assert.equal(p.feeTax, 0);
   assert.ok(Math.abs(p.profit - (30 - 10 - 10 * (1 + QC_TAX_RATE))) < 0.01);
   // Exemple de la recherche : 20 $ d'achat → 22,99 $ avec taxes.
   assert.equal(computeProfit({ salePrice: 40, amazonFees: 10, buyCost: 20 }).landedCost, 23);
@@ -74,7 +74,7 @@ test('CSV : point-virgule (Excel français) et colonnes SAS', () => {
   const csv = 'ASIN;Title;Buy Cost;Qty;Source URL\nB08N5WRWNW;Jouet;12,99;3;https://www.walmart.ca/x\nbad;X;1;1;\n';
   const { items, skipped, columns } = rowsFromCsv(csv);
   assert.equal(items.length, 1);
-  assert.deepEqual(items[0], { asin: 'B08N5WRWNW', cost: 12.99, quantity: 3, title: 'Jouet', source: 'https://www.walmart.ca/x', salePrice: null, upc: null, notes: null, line: 2 });
+  assert.deepEqual(items[0], { asin: 'B08N5WRWNW', cost: 12.99, quantity: 3, title: 'Jouet', source: 'https://www.walmart.ca/x', salePrice: null, upc: null, notes: null, estSales: null, line: 2 });
   assert.equal(skipped.length, 1);
   assert.equal(columns.cost, 'Buy Cost');
 });
@@ -195,4 +195,25 @@ test("verdict : code-barres à plusieurs fiches et pas de Buy Box → À VÉRIFI
   assert.equal(decide({ ...base, candidates: 2, asin: 'B0A', altAsins: ['B0B'] }).verdict, VERDICT.CHECK);
   assert.equal(decide({ ...base, salePriceSource: 'plus bas FBA' }).verdict, VERDICT.CHECK);
   assert.equal(decide({ ...base, offers: { fbaOfferCount: 3, amazonOnListing: null } }).verdict, VERDICT.CHECK);
+});
+
+test('profit : taxe sur les frais Amazon si la facture en montre (option)', () => {
+  const p = computeProfit({ salePrice: 30, amazonFees: 10, buyCost: 10, settings: { feeTaxCharged: true } });
+  assert.equal(p.feeTax, 1.5);
+  const reg = computeProfit({ salePrice: 30, amazonFees: 10, buyCost: 10, settings: { feeTaxCharged: true, taxRegistered: true } });
+  assert.equal(reg.feeTax, 0);
+  const max = maxBuyCost({ salePrice: 30, amazonFees: 10, settings: { feeTaxCharged: true }, minRoi: 0.3, minProfit: 0 });
+  const at = computeProfit({ salePrice: 30, amazonFees: 10, buyCost: max, settings: { feeTaxCharged: true } });
+  assert.ok(at.roi >= 0.299);
+});
+
+test('CSV : colonnes de la feuille Google Sheets de SAS', () => {
+  const csv = 'Export Date,ASIN,Quantity,Source URL,Tags,All Notes,Estimated Sales,Cost Price,Sale Price\n2026-11-03,B08N5WRWNW,4,https://www.walmart.ca/p/1,jouet,à vérifier,>120,9.97,24.99\n';
+  const { items } = rowsFromCsv(csv);
+  assert.equal(items[0].cost, 9.97);
+  assert.equal(items[0].salePrice, 24.99);
+  assert.equal(items[0].quantity, 4);
+  assert.equal(items[0].estSales, 120);
+  assert.equal(items[0].source, 'https://www.walmart.ca/p/1');
+  assert.equal(items[0].notes, 'à vérifier');
 });

@@ -2,6 +2,8 @@
 // et la transformation des réponses en objets simples.
 
 const L = {
+  offersBatch: { rate: 0.1, burst: 1 }, // Product Pricing API v0 getItemOffersBatch (20 ASIN par appel)
+  feesBatch: { rate: 0.5, burst: 1 }, // Product Fees API v0 getMyFeesEstimates (20 estimations par appel)
   restrictions: { rate: 5, burst: 10 }, // Listings Restrictions API 2021-08-01
   catalog: { rate: 2, burst: 2 }, // Catalog Items API 2022-04-01
   offers: { rate: 0.5, burst: 1 }, // Product Pricing API v0 getItemOffers
@@ -150,6 +152,89 @@ export function parseItemOffers(json, amazonSellerId) {
     buyBoxWinnerIsFba: winner ? Boolean(winner.IsFulfilledByAmazon) : null,
     salesRankings: summary.SalesRankings ?? [],
   };
+}
+
+/**
+ * Offres pour jusqu'à 20 ASIN en un appel (environ 4 fois plus rapide que getItemOffers un par un).
+ * @returns {Promise<Map<string, {value: object|null, error: string|null}>>}
+ */
+export async function getItemOffersBatch(client, { asins, marketplaceId, amazonSellerId }) {
+  const json = await client.request({
+    operation: 'getItemOffersBatch',
+    method: 'POST',
+    path: '/batches/products/pricing/v0/itemOffers',
+    body: {
+      requests: asins.map((asin) => ({
+        uri: `/products/pricing/v0/items/${encodeURIComponent(asin)}/offers`,
+        method: 'GET',
+        MarketplaceId: marketplaceId,
+        ItemCondition: 'New',
+      })),
+    },
+    limit: L.offersBatch,
+  });
+  return parseItemOffersBatch(json, asins, amazonSellerId);
+}
+
+export function parseItemOffersBatch(json, asins, amazonSellerId) {
+  const out = new Map();
+  const responses = json?.responses ?? [];
+  responses.forEach((r, i) => {
+    const asin = r?.request?.Asin ?? r?.body?.payload?.ASIN ?? asins[i];
+    if (!asin) return;
+    const code = r?.status?.statusCode;
+    if (code && (code < 200 || code >= 300)) {
+      const msg = r?.body?.errors?.[0]?.message || r?.status?.reasonPhrase || `erreur ${code}`;
+      // 429 ou erreur serveur dans le lot : on redemandera ce produit seul.
+      out.set(asin, { value: null, error: `getItemOffersBatch : ${msg}`, retry: code === 429 || code >= 500 });
+    } else {
+      out.set(asin, { value: parseItemOffers(r?.body, amazonSellerId), error: null });
+    }
+  });
+  return out;
+}
+
+/**
+ * Frais pour jusqu'à 20 couples (ASIN, prix) en un appel.
+ * @returns {Promise<Map<string, {value: object|null, error: string|null}>>} clé « ASIN|prix »
+ */
+export async function getFeesEstimatesBatch(client, { items, marketplaceId, currency, fba = true }) {
+  const json = await client.request({
+    operation: 'getMyFeesEstimates',
+    method: 'POST',
+    path: '/products/fees/v0/feesEstimate',
+    body: items.map(({ asin, price }) => ({
+      IdType: 'ASIN',
+      IdValue: asin,
+      FeesEstimateRequest: {
+        MarketplaceId: marketplaceId,
+        IsAmazonFulfilled: fba,
+        PriceToEstimateFees: {
+          ListingPrice: { CurrencyCode: currency, Amount: price },
+          Shipping: { CurrencyCode: currency, Amount: 0 },
+        },
+        Identifier: `${asin}|${price}`,
+      },
+    })),
+    limit: L.feesBatch,
+  });
+  return parseFeesEstimatesBatch(json, items);
+}
+
+export function parseFeesEstimatesBatch(json, items) {
+  const out = new Map();
+  const list = Array.isArray(json) ? json : json?.payload ?? [];
+  list.forEach((result, i) => {
+    const id = result?.FeesIdentifier;
+    const key =
+      id?.SellerInputIdentifier ??
+      (id?.IdValue != null && id?.PriceToEstimateFees?.ListingPrice?.Amount != null ? `${id.IdValue}|${id.PriceToEstimateFees.ListingPrice.Amount}` : null) ??
+      (items[i] ? `${items[i].asin}|${items[i].price}` : null);
+    if (!key) return;
+    const parsed = parseFeesEstimate({ payload: { FeesEstimateResult: result } });
+    out.set(key, parsed.error ? { value: null, error: `Frais : ${parsed.error}` } : { value: parsed, error: null });
+  });
+  return out;
 }
 
 /** Estimation des frais Amazon (vente + FBA) à un prix donné. */

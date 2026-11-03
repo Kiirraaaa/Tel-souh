@@ -43,7 +43,7 @@
             <input type="file" id="file" accept=".csv,text/csv,.txt">
             <span id="fileName">Choisir un fichier…</span>
           </label>
-          <p class="hint">Colonnes reconnues : ASIN, UPC / EAN (l'app trouve l'ASIN), Cost / Buy Cost / Prix, Quantity, Title, Source / URL. Google Sheets : Fichier → Télécharger → CSV.</p>
+          <p class="hint">Colonnes reconnues : ASIN, UPC / EAN (l'app trouve l'ASIN), Cost Price / Prix d'achat, Sale Price, Quantity, Estimated Sales, Source URL, Title, All Notes. Google Sheets : copie les colonnes avec l'en-tête, ou Fichier → Télécharger → CSV.</p>
         </div>
       </div>
       <div class="actions">
@@ -109,6 +109,7 @@
           <legend>Taxes (Québec)</legend>
           <label class="check"><input name="taxRegistered" type="checkbox"> Je suis inscrit à la TPS/TVQ (taxes récupérables)</label>
           <label class="check"><input name="purchaseTaxable" type="checkbox"> Mes achats sont taxés</label>
+          <label class="check"><input name="feeTaxCharged" type="checkbox"> Ma facture Amazon montre de la TPS/TVQ sur les frais (non inscrit)</label>
           <label>Taux combiné (%) <input name="taxRate" type="number" min="0" max="30" step="any" required></label>
           <p class="hint">Pas inscrit : la TPS/TVQ payée sur tes achats (14,975 %) devient un coût, et l'app l'ajoute au calcul. Inscrit : tu la récupères. Les frais Amazon par commande ne sont pas un coût de taxe dans les deux cas.</p>
         </fieldset>

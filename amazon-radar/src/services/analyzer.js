@@ -15,23 +15,26 @@ const settle = async (fn) => {
  * @param {{asin:string, cost?:number|null, salePrice?:number|null, title?:string|null, source?:string|null, quantity?:number|null}} item
  * @param {object} settings  { costs: {...}, criteria: {...} }
  */
-export async function analyzeItem(provider, item, settings) {
+export async function analyzeItem(provider, item, settings, pre = {}) {
   const { asin } = item;
+  const cached = pre.offers?.get(asin);
+  const preOffers = cached && !cached.retry ? cached : null;
   const [restr, cat, off] = await Promise.all([
     settle(() => provider.restrictions(asin)),
     settle(() => provider.catalog(asin)),
-    settle(() => provider.offers(asin)),
+    preOffers ?? settle(() => provider.offers(asin)),
   ]);
 
   const errors = [restr, cat, off].map((x) => x.error).filter(Boolean);
   errors.push(...(item.warnings ?? []));
   const offers = off.value;
   const salePrice = item.salePrice ?? offers?.buyBoxPrice ?? offers?.lowestFbaPrice ?? null;
-  const salePriceSource = item.salePrice != null ? 'manuel' : offers?.buyBoxPrice != null ? 'Buy Box' : offers?.lowestFbaPrice != null ? 'plus bas FBA' : null;
+  const salePriceSource = item.salePrice != null ? 'fichier' : offers?.buyBoxPrice != null ? 'Buy Box' : offers?.lowestFbaPrice != null ? 'plus bas FBA' : null;
 
   let fees = null;
   if (salePrice != null) {
-    const f = await settle(() => provider.fees(asin, salePrice));
+    const preFees = pre.fees?.get(`${asin}|${salePrice}`);
+    const f = preFees ?? (await settle(() => provider.fees(asin, salePrice)));
     if (f.error) errors.push(f.error);
     else if (f.value?.error) errors.push(`Frais : ${f.value.error}`);
     fees = f.value && f.value.total != null ? f.value : null;
@@ -68,6 +71,9 @@ export async function analyzeItem(provider, item, settings) {
     quantity: item.quantity ?? null,
     source: item.source ?? null,
     upc: item.upc ?? null,
+    estSales: item.estSales ?? null,
+    // Ta part des ventes par mois : ventes estimées ÷ (vendeurs FBA + toi).
+    fairShare: item.estSales != null && offers?.fbaOfferCount != null ? Math.round((item.estSales / (offers.fbaOfferCount + 1)) * 10) / 10 : null,
     candidates: item.candidates ?? 1,
     altAsins: item.altAsins ?? [],
     profit,
@@ -81,13 +87,33 @@ export async function analyzeItem(provider, item, settings) {
 
 /** Analyse une liste, quelques produits à la fois (les limites de débit font le reste). */
 export async function analyzeMany(provider, items, settings, { concurrency = 3, onProgress } = {}) {
+  // Avec le vrai compte, on demande d'abord les offres puis les frais par lots de 20 :
+  // c'est l'appel le plus limité par Amazon. Ce qui manque est redemandé produit par produit.
+  const pre = {};
+  if (typeof provider.offersMany === 'function' && items.length > 1) {
+    pre.offers = await provider.offersMany([...new Set(items.map((i) => i.asin))]);
+    if (typeof provider.feesMany === 'function') {
+      const pairs = [];
+      const seen = new Set();
+      for (const it of items) {
+        const o = pre.offers.get(it.asin)?.value;
+        const price = it.salePrice ?? o?.buyBoxPrice ?? o?.lowestFbaPrice ?? null;
+        const key = `${it.asin}|${price}`;
+        if (price != null && !seen.has(key)) {
+          seen.add(key);
+          pairs.push({ asin: it.asin, price });
+        }
+      }
+      if (pairs.length) pre.fees = await provider.feesMany(pairs);
+    }
+  }
   const out = new Array(items.length);
   let next = 0;
   let done = 0;
   const worker = async () => {
     while (next < items.length) {
       const i = next++;
-      out[i] = await analyzeItem(provider, items[i], settings);
+      out[i] = await analyzeItem(provider, items[i], settings, pre);
       done++;
       onProgress?.(done, items.length);
     }

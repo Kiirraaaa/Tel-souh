@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS = {
     taxRegistered: false, // inscrit TPS/TVQ ? Si oui, les taxes payées sont récupérables.
     taxRate: QC_TAX_RATE,
     purchaseTaxable: true,
+    feeTaxCharged: false, // à activer si ta facture Amazon montre de la TPS/TVQ sur les frais
     // Depuis 2026, chaque unité doit porter une étiquette FNSKU posée par toi
     // (Amazon a cessé la préparation au Canada le 1er juillet 2026).
     prepCost: 0.25, // étiquette FNSKU + sac, fait toi-même (centre de prép à Montréal : ~0,80-1,25 $)
@@ -31,7 +32,7 @@ export function mergeSettings(current, patch) {
     else errors.push(`${key} invalide`);
   }
   if (c.taxRate !== undefined) (num(c.taxRate, 0, 0.3) ? (next.costs.taxRate = c.taxRate) : errors.push('taxRate invalide'));
-  for (const key of ['taxRegistered', 'purchaseTaxable']) {
+  for (const key of ['taxRegistered', 'purchaseTaxable', 'feeTaxCharged']) {
     if (c[key] !== undefined) (typeof c[key] === 'boolean' ? (next.costs[key] = c[key]) : errors.push(`${key} invalide`));
   }
   if (k.minRoi !== undefined) (num(k.minRoi, 0, 10) ? (next.criteria.minRoi = k.minRoi) : errors.push('minRoi invalide'));

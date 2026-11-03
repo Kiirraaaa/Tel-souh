@@ -31,6 +31,36 @@ export class SpApiProvider {
     return op.getFeesEstimate(this.client, { asin, marketplaceId: this.mp.id, currency: this.mp.currency, price });
   }
 
+  /** Offres de plusieurs ASIN, par lots de 20. Un lot en erreur est simplement absent du résultat. */
+  async offersMany(asins) {
+    const out = new Map();
+    for (let i = 0; i < asins.length; i += 20) {
+      const batch = asins.slice(i, i + 20);
+      try {
+        const res = await op.getItemOffersBatch(this.client, { asins: batch, marketplaceId: this.mp.id, amazonSellerId: this.mp.amazonSellerId });
+        for (const [k, v] of res) out.set(k, v);
+      } catch {
+        // l'analyse retombera sur getItemOffers produit par produit
+      }
+    }
+    return out;
+  }
+
+  /** Frais de plusieurs couples (ASIN, prix), par lots de 20. Clé « ASIN|prix ». */
+  async feesMany(pairs) {
+    const out = new Map();
+    for (let i = 0; i < pairs.length; i += 20) {
+      const batch = pairs.slice(i, i + 20);
+      try {
+        const res = await op.getFeesEstimatesBatch(this.client, { items: batch, marketplaceId: this.mp.id, currency: this.mp.currency });
+        for (const [k, v] of res) out.set(k, v);
+      } catch {
+        // retombera sur getMyFeesEstimateForASIN
+      }
+    }
+    return out;
+  }
+
   /**
    * codes-barres → ASIN candidats, par lots de 20 du même type.
    * Un lot en erreur n'arrête pas les autres : ses codes sont listés dans `failed`.

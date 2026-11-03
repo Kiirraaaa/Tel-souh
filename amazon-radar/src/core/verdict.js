@@ -37,6 +37,15 @@ export function decide(a, criteria = DEFAULT_CRITERIA) {
   if (a.salePrice == null) block("Pas de prix de vente (aucune offre active) : impossible d'estimer le profit.");
   else if (a.salePriceSource === 'plus bas FBA') warn("Pas de Buy Box en ce moment : le prix utilisé est l'offre FBA la plus basse. Vérifie l'historique dans Keepa.");
 
+  if (a.salePriceSource === 'fichier' && a.offers?.buyBoxPrice != null && a.salePrice > 0 && Math.abs(a.offers.buyBoxPrice - a.salePrice) / a.salePrice > 0.1) {
+    warn(`Le prix de vente de ton fichier (${$(a.salePrice)}) diffère de la Buy Box actuelle (${$(a.offers.buyBoxPrice)}) de plus de 10 %.`);
+  }
+
+  // Ta part des ventes : n'achète pas plus d'un mois de ta part.
+  if (a.fairShare != null && a.quantity != null && a.quantity > Math.max(1, a.fairShare)) {
+    warn(`Tu prévois ${a.quantity} unités, mais ta part est d'environ ${String(a.fairShare).replace('.', ',')} ventes par mois.`);
+  }
+
   // Code-barres partagé par plusieurs fiches
   if (a.candidates > 1) warn(`Ce code-barres correspond à ${a.candidates} fiches (${[a.asin, ...(a.altAsins ?? [])].join(', ')}) : vérifie que c'est le même produit (quantité par paquet, marque).`);
 
