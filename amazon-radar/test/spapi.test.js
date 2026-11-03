@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SpApiClient, SpApiError, TokenBucket } from '../src/spapi/client.js';
-import { parseRestrictions, parseItemOffers, parseFeesEstimate, parseCatalogItem, getFeesEstimate, getRestrictions } from '../src/spapi/operations.js';
+import { parseRestrictions, parseItemOffers, parseFeesEstimate, parseCatalogItem, getFeesEstimate, getRestrictions, parseIdentifierSearch } from '../src/spapi/operations.js';
 
 const CA = 'A2EUQ1WTGCTBG2';
 const AMZ_CA = 'A3DWYIK6Y9EEQB';
@@ -182,4 +182,21 @@ test('parse : catalogue', () => {
     CA,
   );
   assert.deepEqual(r, { title: 'Jouet', brand: 'Marque', image: 'a.jpg', salesRank: { rank: 3400, category: 'Jouets et jeux' }, packageWeight: { value: 0.8, unit: 'pounds' } });
+});
+
+test('parse : recherche par code-barres', () => {
+  const map = parseIdentifierSearch(
+    {
+      numberOfResults: 1,
+      items: [
+        {
+          asin: 'B0TEST0001',
+          identifiers: [{ marketplaceId: CA, identifiers: [{ identifierType: 'UPC', identifier: '062911234567' }, { identifierType: 'EAN', identifier: '0062911234567' }] }],
+          summaries: [{ marketplaceId: CA, itemName: 'Savon' }],
+        },
+      ],
+    },
+    CA,
+  );
+  assert.deepEqual(map.get('62911234567'), { asin: 'B0TEST0001', title: 'Savon' });
 });

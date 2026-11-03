@@ -63,6 +63,38 @@ export function parseCatalogItem(json, marketplaceId) {
   };
 }
 
+/**
+ * Trouve les ASIN à partir de codes-barres (liste de prix d'un fournisseur).
+ * Jusqu'à 20 codes du même type par appel.
+ * @returns {Promise<Map<string, {asin: string, title: string|null}>>} code → premier ASIN trouvé
+ */
+export async function searchCatalogByIdentifiers(client, { codes, type, marketplaceId }) {
+  const json = await client.request({
+    operation: 'searchCatalogItems',
+    method: 'GET',
+    path: '/catalog/2022-04-01/items',
+    query: { identifiers: codes.join(','), identifiersType: type, marketplaceIds: marketplaceId, includedData: 'identifiers,summaries', pageSize: 20 },
+    limit: L.catalog,
+  });
+  return parseIdentifierSearch(json, marketplaceId);
+}
+
+export function parseIdentifierSearch(json, marketplaceId) {
+  const map = new Map();
+  for (const item of json?.items ?? []) {
+    const summary = (item.summaries ?? []).find((x) => x.marketplaceId === marketplaceId) ?? item.summaries?.[0];
+    const groups = (item.identifiers ?? []).filter((g) => !g.marketplaceId || g.marketplaceId === marketplaceId);
+    for (const g of groups) {
+      for (const id of g.identifiers ?? []) {
+        const code = String(id.identifier).replace(/^0+/, '');
+        // Clé sans zéros de tête : un UPC « 0629… » et un EAN « 00629… » désignent le même produit.
+        if (!map.has(code)) map.set(code, { asin: item.asin, title: summary?.itemName ?? null });
+      }
+    }
+  }
+  return map;
+}
+
 /** Offres neuves : prix Buy Box, nombre de vendeurs FBA, Amazon présent ? */
 export async function getItemOffers(client, { asin, marketplaceId, amazonSellerId }) {
   const json = await client.request({

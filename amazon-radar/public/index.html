@@ -32,18 +32,18 @@
     <!-- ANALYSER -->
     <section id="tab-analyze" class="tab" hidden>
       <h1>Analyser des produits</h1>
-      <p class="muted">Colle une liste (un ASIN par ligne, suivi de ton prix d'achat) ou importe l'export CSV de SellerAmp SAS. L'app vérifie si tu as le droit de vendre, le prix Buy Box, la concurrence et les vrais frais Amazon.</p>
+      <p class="muted">Colle une liste (un ASIN par ligne, suivi de ton prix d'achat), ou copie les colonnes de ta feuille Google Sheets exportée depuis SAS, ou importe la liste de prix d'un fournisseur. L'app vérifie si tu as le droit de vendre, le prix Buy Box, la concurrence et les vrais frais Amazon.</p>
       <div class="grid2">
         <label class="block">Liste collée
           <textarea id="paste" rows="7" placeholder="B08N5WRWNW 12.99&#10;B07XJ8C8F5 8,50&#10;B0C1234567"></textarea>
         </label>
         <div class="block">
-          <span>Ou fichier CSV (export SAS, liste fournisseur)</span>
+          <span>Ou fichier CSV (feuille SAS téléchargée en CSV, liste de prix fournisseur)</span>
           <label class="drop" id="drop">
             <input type="file" id="file" accept=".csv,text/csv,.txt">
             <span id="fileName">Choisir un fichier…</span>
           </label>
-          <p class="hint">Colonnes reconnues : ASIN, Cost / Buy Cost / Prix d'achat, Quantity, Title, Source / URL, UPC.</p>
+          <p class="hint">Colonnes reconnues : ASIN, UPC / EAN (l'app trouve l'ASIN), Cost / Buy Cost / Prix, Quantity, Title, Source / URL. Google Sheets : Fichier → Télécharger → CSV.</p>
         </div>
       </div>
       <div class="actions">
@@ -110,7 +110,7 @@
           <label class="check"><input name="taxRegistered" type="checkbox"> Je suis inscrit à la TPS/TVQ (taxes récupérables)</label>
           <label class="check"><input name="purchaseTaxable" type="checkbox"> Mes achats sont taxés</label>
           <label>Taux combiné (%) <input name="taxRate" type="number" min="0" max="30" step="0.001"></label>
-          <p class="hint">Pas inscrit : la TPS/TVQ sur tes achats et sur les frais Amazon devient un coût. L'app l'ajoute au calcul.</p>
+          <p class="hint">Pas inscrit : la TPS/TVQ payée sur tes achats (14,975 %) devient un coût, et l'app l'ajoute au calcul. Inscrit : tu la récupères. Les frais Amazon par commande ne sont pas un coût de taxe dans les deux cas.</p>
         </fieldset>
         <div class="actions"><button class="primary">Enregistrer</button><span id="settingsStatus" class="muted"></span></div>
       </form>

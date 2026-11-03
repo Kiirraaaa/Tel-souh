@@ -1,29 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeProfit, maxBuyCost, QC_TAX_RATE } from '../src/core/profit.js';
-import { parseCsv, parseMoney, rowsFromCsv, parsePastedList, normalizeAsin } from '../src/core/csv.js';
+import { parseCsv, parseMoney, rowsFromCsv, parsePastedList, normalizeAsin, normalizeUpc, hasHeaderRow } from '../src/core/csv.js';
 import { decide, VERDICT } from '../src/core/verdict.js';
 
 test('profit : vendeur inscrit TPS/TVQ (taxes récupérables)', () => {
   const p = computeProfit({ salePrice: 30, amazonFees: 10, buyCost: 10, settings: { taxRegistered: true, prepCost: 0.5, inboundCost: 1 } });
-  assert.equal(p.feeTax, 0);
   assert.equal(p.purchaseTax, 0);
   assert.equal(p.landedCost, 11.5);
   assert.equal(p.profit, 30 - 10 - 11.5);
   assert.equal(p.roi, Math.round((8.5 / 11.5) * 1000) / 1000);
 });
 
-test('profit : non inscrit, les taxes deviennent un coût', () => {
+test("profit : non inscrit, la taxe sur l'achat devient un coût (pas celle sur les frais Amazon)", () => {
   const p = computeProfit({ salePrice: 30, amazonFees: 10, buyCost: 10, settings: { taxRegistered: false } });
-  assert.equal(p.feeTax, Math.round(10 * QC_TAX_RATE * 100) / 100);
   assert.equal(p.purchaseTax, Math.round(10 * QC_TAX_RATE * 100) / 100);
-  assert.ok(Math.abs(p.profit - (30 - 10 - 10 - 2 * 10 * QC_TAX_RATE)) < 0.01);
+  assert.equal(p.feeTax, undefined);
+  assert.ok(Math.abs(p.profit - (30 - 10 - 10 * (1 + QC_TAX_RATE))) < 0.01);
+  // Exemple de la recherche : 20 $ d'achat → 22,99 $ avec taxes.
+  assert.equal(computeProfit({ salePrice: 40, amazonFees: 10, buyCost: 20 }).landedCost, 23);
 });
 
 test('profit : achat non taxable (ex. épicerie de base)', () => {
   const p = computeProfit({ salePrice: 20, amazonFees: 5, buyCost: 8, settings: { purchaseTaxable: false } });
   assert.equal(p.purchaseTax, 0);
-  assert.ok(p.feeTax > 0);
+  assert.equal(p.profit, 7);
 });
 
 test('profit : refuse les valeurs invalides', () => {
@@ -73,7 +74,7 @@ test('CSV : point-virgule (Excel français) et colonnes SAS', () => {
   const csv = 'ASIN;Title;Buy Cost;Qty;Source URL\nB08N5WRWNW;Jouet;12,99;3;https://www.walmart.ca/x\nbad;X;1;1;\n';
   const { items, skipped, columns } = rowsFromCsv(csv);
   assert.equal(items.length, 1);
-  assert.deepEqual(items[0], { asin: 'B08N5WRWNW', cost: 12.99, quantity: 3, title: 'Jouet', source: 'https://www.walmart.ca/x', salePrice: null, upc: null, notes: null });
+  assert.deepEqual(items[0], { asin: 'B08N5WRWNW', cost: 12.99, quantity: 3, title: 'Jouet', source: 'https://www.walmart.ca/x', salePrice: null, upc: null, notes: null, line: 2 });
   assert.equal(skipped.length, 1);
   assert.equal(columns.cost, 'Buy Cost');
 });
@@ -122,4 +123,29 @@ test('verdict : sans prix d\'achat → À VÉRIFIER, pas ACHETER', () => {
 
 test('verdict : sans prix de vente → PASSER', () => {
   assert.equal(decide({ ...base, salePrice: null, profit: null }).verdict, VERDICT.SKIP);
+});
+
+test('codes-barres : UPC, EAN, zéro perdu par Excel, notation scientifique refusée', () => {
+  assert.equal(normalizeUpc('062911234567'), '062911234567');
+  assert.equal(normalizeUpc('62911234567'), '062911234567');
+  assert.equal(normalizeUpc('0629112345678'), '0629112345678');
+  assert.equal(normalizeUpc('062911234567.0'), '062911234567');
+  assert.equal(normalizeUpc('6.29112E+11'), null);
+  assert.equal(normalizeUpc('abc'), null);
+});
+
+test('liste de prix fournisseur (code-barres sans ASIN)', () => {
+  const { items, skipped } = rowsFromCsv('UPC;Description;Prix\n062911234567;Savon;3,50\n;Vide;1\n');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].asin, null);
+  assert.equal(items[0].upc, '062911234567');
+  assert.equal(items[0].cost, 3.5);
+  assert.equal(skipped.length, 1);
+});
+
+test('texte collé avec en-têtes (Google Sheets)', () => {
+  assert.equal(hasHeaderRow('ASIN\tCost\nB08N5WRWNW\t5'), true);
+  assert.equal(hasHeaderRow('B08N5WRWNW 5'), false);
+  const { items } = rowsFromCsv('ASIN\tTitle\tCost Price\nB08N5WRWNW\tJouet\t5,25\n');
+  assert.equal(items[0].cost, 5.25);
 });

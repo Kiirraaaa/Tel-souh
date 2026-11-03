@@ -111,3 +111,11 @@ test('sécurité : requête d\'un autre site refusée, fichiers hors public/ ref
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Amazon Radar/);
 });
+
+test('liste fournisseur : code-barres → ASIN puis analyse', async () => {
+  const csv = 'UPC,Description,Cost\n062911234567,Savon,3.50\n012345678905,Shampoing,4\n';
+  const { status, data } = await call('POST', '/api/analyze', { csv });
+  assert.equal(status, 200);
+  assert.equal(data.results.length + data.skipped.length, 2);
+  for (const r of data.results) assert.match(r.asin, /^B0[A-Z0-9]{8}$/);
+});

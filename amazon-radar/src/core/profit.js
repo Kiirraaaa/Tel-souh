@@ -4,13 +4,15 @@
 // Le prix de vente est AVANT taxes : les taxes de vente payées par le client
 // (TPS/TVQ/TVH) ne font pas partie du revenu du vendeur.
 //
-// Taxes québécoises :
-// - Amazon facture la TPS (5 %) et la TVQ (9,975 %) sur ses propres frais
-//   (frais de vente, frais FBA) à un vendeur du Québec.
-// - Les achats d'inventaire en magasin sont aussi taxés.
-// Si le vendeur est inscrit à la TPS/TVQ, ces taxes sont récupérables
-// (crédits et remboursements de taxe sur les intrants) : elles ne sont donc pas
-// un coût. S'il n'est pas inscrit, elles sont un vrai coût.
+// Taxes québécoises (TPS 5 % + TVQ 9,975 % = 14,975 %) :
+// - Achats d'inventaire : taxés. Si le vendeur est inscrit à la TPS/TVQ, il
+//   récupère ces taxes (CTI/RTI) : ce n'est pas un coût. S'il n'est pas inscrit,
+//   c'est un vrai coût, ajouté ici.
+// - Frais Amazon par commande (commission, frais FBA) : pour un vendeur non
+//   inscrit, Amazon perçoit les taxes sur la vente à sa place et ces frais sont
+//   détaxés ; pour un vendeur inscrit, la taxe sur les frais est récupérable.
+//   Dans les deux cas, ce n'est pas un coût : on ne l'ajoute pas.
+// - Taxes payées par l'acheteur sur la vente : jamais un revenu du vendeur.
 
 export const QC_TAX_RATE = 0.14975; // 5 % TPS + 9,975 % TVQ
 
@@ -47,10 +49,9 @@ export function computeProfit({ salePrice, amazonFees, buyCost, settings = {} })
     }
   }
 
-  const feeTax = taxRegistered ? 0 : amazonFees * taxRate;
   const purchaseTax = taxRegistered || !purchaseTaxable ? 0 : buyCost * taxRate;
   const landedCost = buyCost + purchaseTax + prepCost + inboundCost; // argent sorti pour avoir l'unité chez Amazon
-  const totalCosts = landedCost + amazonFees + feeTax + storageCost + otherCost;
+  const totalCosts = landedCost + amazonFees + storageCost + otherCost;
   const profit = salePrice - totalCosts;
   const investment = landedCost; // base du ROI : ce que tu immobilises
   const roi = investment > 0 ? profit / investment : null;
@@ -59,7 +60,6 @@ export function computeProfit({ salePrice, amazonFees, buyCost, settings = {} })
   return {
     salePrice: round2(salePrice),
     amazonFees: round2(amazonFees),
-    feeTax: round2(feeTax),
     buyCost: round2(buyCost),
     purchaseTax: round2(purchaseTax),
     prepCost: round2(prepCost),
@@ -87,10 +87,9 @@ export function maxBuyCost({ salePrice, amazonFees, settings = {}, minRoi = 0.3,
     storageCost = 0,
     otherCost = 0,
   } = settings;
-  const feeTax = taxRegistered ? 0 : amazonFees * taxRate;
   const t = taxRegistered || !purchaseTaxable ? 0 : taxRate;
   // Ce qui reste après les frais qui ne dépendent pas du prix d'achat.
-  const P = salePrice - amazonFees - feeTax - storageCost - otherCost;
+  const P = salePrice - amazonFees - storageCost - otherCost;
   // ROI : (P - C - prep - inbound) / (C + prep + inbound) >= r  où C = buyCost * (1 + t)
   const byRoi = (P / (1 + minRoi) - prepCost - inboundCost) / (1 + t);
   // Profit : P - C - prep - inbound >= m

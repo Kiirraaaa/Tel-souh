@@ -163,7 +163,7 @@ function renderResults() {
     add("Prix d'achat max", money(r.maxBuyCost));
     add('Vendeurs FBA', r.offers?.fbaOfferCount ?? '—');
     add('Amazon vend ?', r.offers ? (r.offers.amazonOnListing ? 'Oui' : 'Non') : '—');
-    if (r.profit && (r.profit.feeTax || r.profit.purchaseTax)) add('Taxes non récupérées', money(r.profit.feeTax + r.profit.purchaseTax));
+    if (r.profit?.purchaseTax) add("Taxes sur l'achat (non récupérées)", money(r.profit.purchaseTax));
 
     const ul = card.querySelector('.reasons');
     for (const reason of r.reasons) ul.append(el('li', { class: reason.level, text: reason.text }));

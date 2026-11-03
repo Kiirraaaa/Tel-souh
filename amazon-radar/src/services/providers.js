@@ -4,6 +4,7 @@
 //   essayer l'app avant d'avoir tes accès SP-API.
 import { SpApiClient } from '../spapi/client.js';
 import * as op from '../spapi/operations.js';
+import { identifierType } from '../core/csv.js';
 
 export class SpApiProvider {
   constructor(config, client) {
@@ -28,6 +29,28 @@ export class SpApiProvider {
 
   fees(asin, price) {
     return op.getFeesEstimate(this.client, { asin, marketplaceId: this.mp.id, currency: this.mp.currency, price });
+  }
+
+  /** codes-barres → ASIN, par lots de 20 du même type. */
+  async resolveCodes(codes) {
+    const out = new Map();
+    const byType = new Map();
+    for (const c of codes) {
+      const t = identifierType(c);
+      if (!byType.has(t)) byType.set(t, []);
+      byType.get(t).push(c);
+    }
+    for (const [type, list] of byType) {
+      for (let i = 0; i < list.length; i += 20) {
+        const batch = list.slice(i, i + 20);
+        const found = await op.searchCatalogByIdentifiers(this.client, { codes: batch, type, marketplaceId: this.mp.id });
+        for (const c of batch) {
+          const hit = found.get(c.replace(/^0+/, ''));
+          if (hit) out.set(c, hit);
+        }
+      }
+    }
+    return out;
   }
 
   async inventory() {
@@ -108,6 +131,21 @@ export class DemoProvider {
       ],
       error: null,
     };
+  }
+
+  async resolveCodes(codes) {
+    // Démo : 80 % des codes « trouvés », avec un ASIN inventé stable.
+    const out = new Map();
+    for (const c of codes) {
+      const rnd = seeded(c);
+      if (rnd() < 0.8) {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789';
+        let asin = 'B0';
+        for (let i = 0; i < 8; i++) asin += chars[Math.floor(rnd() * chars.length)];
+        out.set(c, { asin, title: `DÉMO – Produit du code ${c}` });
+      }
+    }
+    return out;
   }
 
   async inventory() {

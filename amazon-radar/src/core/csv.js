@@ -3,6 +3,21 @@
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
 
+/** Code-barres UPC (12), EAN (13) ou GTIN (14) ; les zéros de tête perdus par Excel sont remis. */
+export function normalizeUpc(value) {
+  if (value == null) return null;
+  let s = String(value).trim().replace(/[\s-]/g, '');
+  if (/^\d+(\.0+)?$/.test(s)) s = s.replace(/\.0+$/, '');
+  if (/^\d+[eE]\+\d+$/.test(String(value).trim())) return null; // notation scientifique d'Excel : chiffres perdus
+  if (!/^\d{8,14}$/.test(s)) return null;
+  if (s.length === 11) s = '0' + s; // UPC dont Excel a retiré le zéro initial
+  return s;
+}
+
+export function identifierType(code) {
+  return code.length === 12 ? 'UPC' : code.length === 13 ? 'EAN' : 'GTIN';
+}
+
 export function normalizeAsin(value) {
   if (value == null) return null;
   const s = String(value).trim().toUpperCase();
@@ -122,29 +137,32 @@ export function rowsFromCsv(text) {
   if (rows.length === 0) return { items: [], skipped: [], columns: {} };
   const headers = rows[0];
   const columns = mapColumns(headers);
-  if (columns.asin === undefined) {
+  if (columns.asin === undefined && columns.upc === undefined) {
     // Pas d'en-tête reconnu : on tente le format « collé ».
     return { ...parsePastedList(text), columns: {} };
   }
   const items = [];
   const skipped = [];
   rows.slice(1).forEach((r, i) => {
-    const asin = normalizeAsin(r[columns.asin]);
-    if (!asin) {
-      skipped.push({ line: i + 2, reason: `ASIN invalide : « ${r[columns.asin] ?? ''} »` });
+    const pick = (f) => (columns[f] === undefined ? undefined : r[columns[f]]?.trim());
+    const asin = columns.asin === undefined ? null : normalizeAsin(r[columns.asin]);
+    const upc = normalizeUpc(pick('upc'));
+    if (!asin && !upc) {
+      const shown = columns.asin !== undefined ? `ASIN invalide : « ${r[columns.asin] ?? ''} »` : `code-barres invalide : « ${pick('upc') ?? ''} »`;
+      skipped.push({ line: i + 2, reason: shown });
       return;
     }
-    const pick = (f) => (columns[f] === undefined ? undefined : r[columns[f]]?.trim());
     const qty = parseMoney(pick('quantity'));
     items.push({
-      asin,
+      asin, // null si seul le code-barres est connu : l'app cherchera l'ASIN
       cost: parseMoney(pick('cost')),
       quantity: qty && qty > 0 ? Math.round(qty) : null,
       title: pick('title') || null,
       source: pick('source') || null,
       salePrice: parseMoney(pick('salePrice')),
-      upc: pick('upc') || null,
+      upc,
       notes: pick('notes') || null,
+      line: i + 2,
     });
   });
   return { items, skipped, columns: Object.fromEntries(Object.entries(columns).map(([k, v]) => [k, headers[v]])) };
@@ -179,4 +197,11 @@ export function parsePastedList(text) {
       items.push({ asin, cost: parseMoney(costText), quantity: null, title: null, source: null, salePrice: null, upc: null, notes: null });
     });
   return { items, skipped };
+}
+
+/** Le texte collé commence-t-il par une ligne d'en-têtes (ex. copie depuis Google Sheets) ? */
+export function hasHeaderRow(text) {
+  const first = String(text).replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] ?? '';
+  const cols = mapColumns(first.split(/[,;\t]/));
+  return cols.asin !== undefined || cols.upc !== undefined;
 }

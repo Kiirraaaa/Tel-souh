@@ -7,9 +7,11 @@ export const DEFAULT_SETTINGS = {
     taxRegistered: false, // inscrit TPS/TVQ ? Si oui, les taxes payées sont récupérables.
     taxRate: QC_TAX_RATE,
     purchaseTaxable: true,
-    prepCost: 0.5, // étiquette + sac, par unité (plus cher avec un centre de préparation)
-    inboundCost: 1.0, // part de l'envoi vers l'entrepôt Amazon, par unité
-    storageCost: 0.25, // entreposage FBA prévu, par unité
+    // Depuis 2026, chaque unité doit porter une étiquette FNSKU posée par toi
+    // (Amazon a cessé la préparation au Canada le 1er juillet 2026).
+    prepCost: 0.25, // étiquette FNSKU + sac, fait toi-même (centre de prép à Montréal : ~0,80-1,25 $)
+    inboundCost: 0.5, // part de l'envoi UPS vers l'entrepôt Amazon (Ontario), par unité
+    storageCost: 0.15, // entreposage FBA prévu, par unité (plus cher d'octobre à décembre)
     otherCost: 0, // réserve pour retours, etc.
   },
   criteria: { ...DEFAULT_CRITERIA },

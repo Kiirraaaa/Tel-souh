@@ -9,6 +9,8 @@ export const DEFAULT_CRITERIA = {
   avoidAmazonOnListing: true,
 };
 
+const $ = (n) => `${n.toFixed(2).replace('.', ',')} $`;
+
 export const VERDICT = { BUY: 'ACHETER', CHECK: 'À VÉRIFIER', SKIP: 'PASSER' };
 
 /**
@@ -39,8 +41,8 @@ export function decide(a, criteria = DEFAULT_CRITERIA) {
   if (!p) {
     if (a.salePrice != null) warn("Profit non calculé : ajoute ton prix d'achat.");
   } else {
-    if (p.profit < c.minProfit) block(`Profit ${p.profit.toFixed(2)} $ < minimum ${c.minProfit.toFixed(2)} $.`);
-    else ok(`Profit ${p.profit.toFixed(2)} $ par unité.`);
+    if (p.profit < c.minProfit) block(`Profit ${$(p.profit)} < minimum ${$(c.minProfit)}.`);
+    else ok(`Profit ${$(p.profit)} par unité.`);
     if (p.roi == null || p.roi < c.minRoi) block(`ROI ${p.roi == null ? '—' : Math.round(p.roi * 100) + ' %'} < minimum ${Math.round(c.minRoi * 100)} %.`);
     else ok(`ROI ${Math.round(p.roi * 100)} %.`);
   }

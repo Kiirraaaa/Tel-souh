@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { loadConfig, ROOT } from './config.js';
 import { JsonStore } from './core/store.js';
-import { parsePastedList, rowsFromCsv } from './core/csv.js';
+import { hasHeaderRow, parsePastedList, rowsFromCsv } from './core/csv.js';
 import { analyzeMany } from './services/analyzer.js';
 import { DemoProvider, SpApiProvider } from './services/providers.js';
 import { createPurchase, summarize, validatePurchase, STATUSES, PROOFS } from './services/purchases.js';
@@ -45,18 +45,33 @@ export function createApp(config, { provider, store } = {}) {
     'POST /api/analyze': async ({ body }) => {
       let parsed;
       if (typeof body?.csv === 'string') parsed = rowsFromCsv(body.csv);
-      else if (typeof body?.text === 'string') parsed = parsePastedList(body.text);
+      // Texte collé avec une ligne d'en-têtes (copie depuis Google Sheets / export SAS) : même lecture qu'un CSV.
+      else if (typeof body?.text === 'string') parsed = hasHeaderRow(body.text) ? rowsFromCsv(body.text) : parsePastedList(body.text);
       else return httpError(400, 'Envoie { text } (liste collée) ou { csv } (fichier).');
+      const skipped = [...parsed.skipped];
+
+      // Lignes sans ASIN mais avec code-barres : on cherche l'ASIN sur Amazon.
+      const needCodes = [...new Set(parsed.items.filter((it) => !it.asin && it.upc).map((it) => it.upc))];
+      if (needCodes.length > MAX_ITEMS) return httpError(400, `Maximum ${MAX_ITEMS} codes-barres par analyse (reçu ${needCodes.length}).`);
+      let found = new Map();
+      if (needCodes.length) found = await prov.resolveCodes(needCodes);
+      const resolved = [];
+      for (const it of parsed.items) {
+        if (it.asin) resolved.push(it);
+        else if (found.has(it.upc)) resolved.push({ ...it, asin: found.get(it.upc).asin, title: it.title ?? found.get(it.upc).title });
+        else skipped.push({ line: it.line ?? null, reason: `code-barres ${it.upc} introuvable sur ${config.marketplace.domain}` });
+      }
+
       // Dédoublonne par ASIN (garde la première ligne).
       const seen = new Set();
-      const items = parsed.items.filter((it) => (seen.has(it.asin) ? false : seen.add(it.asin)));
-      if (items.length === 0) return httpError(400, 'Aucun ASIN valide trouvé.', { skipped: parsed.skipped });
+      const items = resolved.filter((it) => (seen.has(it.asin) ? false : seen.add(it.asin)));
+      if (items.length === 0) return httpError(400, 'Aucun produit valide trouvé.', { skipped });
       if (items.length > MAX_ITEMS) return httpError(400, `Maximum ${MAX_ITEMS} produits par analyse (reçu ${items.length}).`);
       const settings = await getSettings();
       const results = await analyzeMany(prov, items, settings);
       const at = new Date().toISOString();
       await db.update('analyses', [], (list) => [...results.map((r) => ({ ...r, analyzedAt: at })), ...list].slice(0, 1000));
-      return { results, skipped: parsed.skipped, columns: parsed.columns ?? {} };
+      return { results, skipped, columns: parsed.columns ?? {} };
     },
     'GET /api/analyses': async () => db.read('analyses', []),
     'DELETE /api/analyses': async () => {
