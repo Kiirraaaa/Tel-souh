@@ -1,0 +1,178 @@
+// Appels SP-API utilisés par l'app, avec leurs limites de débit documentées
+// et la transformation des réponses en objets simples.
+
+const L = {
+  restrictions: { rate: 5, burst: 10 }, // Listings Restrictions API 2021-08-01
+  catalog: { rate: 2, burst: 2 }, // Catalog Items API 2022-04-01
+  offers: { rate: 0.5, burst: 1 }, // Product Pricing API v0 getItemOffers
+  fees: { rate: 1, burst: 2 }, // Product Fees API v0 getMyFeesEstimateForASIN
+  inventory: { rate: 2, burst: 2 }, // FBA Inventory API v1
+  participations: { rate: 0.016, burst: 15 }, // Sellers API getMarketplaceParticipations
+};
+
+/** Ce compte peut-il vendre cet ASIN (neuf) ? */
+export async function getRestrictions(client, { asin, sellerId, marketplaceId }) {
+  const json = await client.request({
+    operation: 'getListingsRestrictions',
+    method: 'GET',
+    path: '/listings/2021-08-01/restrictions',
+    query: { asin, sellerId, marketplaceIds: marketplaceId, conditionType: 'new_new', reasonLocale: 'fr_CA' },
+    limit: L.restrictions,
+  });
+  return parseRestrictions(json);
+}
+
+export function parseRestrictions(json) {
+  const list = json?.restrictions ?? [];
+  if (list.length === 0) return { status: 'allowed', message: null, link: null };
+  const reason = list.flatMap((r) => r.reasons ?? [])[0];
+  const code = reason?.reasonCode;
+  const status =
+    code === 'APPROVAL_REQUIRED' ? 'approval_required' : code === 'ASIN_NOT_FOUND' ? 'asin_not_found' : code === 'NOT_ELIGIBLE' ? 'not_eligible' : 'approval_required';
+  const link = reason?.links?.[0]?.resource ?? null;
+  return { status, message: reason?.message ?? null, link };
+}
+
+/** Titre, marque, image, rang des ventes, dimensions. */
+export async function getCatalogItem(client, { asin, marketplaceId }) {
+  const json = await client.request({
+    operation: 'getCatalogItem',
+    method: 'GET',
+    path: `/catalog/2022-04-01/items/${encodeURIComponent(asin)}`,
+    query: { marketplaceIds: marketplaceId, includedData: 'summaries,salesRanks,images,dimensions' },
+    limit: L.catalog,
+  });
+  return parseCatalogItem(json, marketplaceId);
+}
+
+export function parseCatalogItem(json, marketplaceId) {
+  const forMp = (arr) => (arr ?? []).find((x) => x.marketplaceId === marketplaceId) ?? (arr ?? [])[0];
+  const summary = forMp(json?.summaries);
+  const ranks = forMp(json?.salesRanks);
+  const images = forMp(json?.images)?.images ?? [];
+  const main = images.find((i) => i.variant === 'MAIN') ?? images[0];
+  // Rang principal (catégorie d'affichage) en priorité, sinon la sous-catégorie.
+  const top = ranks?.displayGroupRanks?.[0] ?? ranks?.classificationRanks?.[0];
+  const dims = forMp(json?.dimensions)?.package;
+  return {
+    title: summary?.itemName ?? null,
+    brand: summary?.brand ?? summary?.brandName ?? null,
+    image: main?.link ?? null,
+    salesRank: top ? { rank: top.rank, category: top.title ?? null } : null,
+    packageWeight: dims?.weight ? { value: dims.weight.value, unit: dims.weight.unit } : null,
+  };
+}
+
+/** Offres neuves : prix Buy Box, nombre de vendeurs FBA, Amazon présent ? */
+export async function getItemOffers(client, { asin, marketplaceId, amazonSellerId }) {
+  const json = await client.request({
+    operation: 'getItemOffers',
+    method: 'GET',
+    path: `/products/pricing/v0/items/${encodeURIComponent(asin)}/offers`,
+    query: { MarketplaceId: marketplaceId, ItemCondition: 'New' },
+    limit: L.offers,
+  });
+  return parseItemOffers(json, amazonSellerId);
+}
+
+export function parseItemOffers(json, amazonSellerId) {
+  const payload = json?.payload ?? {};
+  const summary = payload.Summary ?? {};
+  const offers = payload.Offers ?? [];
+  const newBuyBox = (summary.BuyBoxPrices ?? []).find((b) => String(b.condition).toLowerCase() === 'new');
+  const lowestFba = (summary.LowestPrices ?? []).find((l) => String(l.condition).toLowerCase() === 'new' && l.fulfillmentChannel === 'Amazon');
+  const count = (channel) =>
+    (summary.NumberOfOffers ?? [])
+      .filter((n) => String(n.condition).toLowerCase() === 'new' && n.fulfillmentChannel === channel)
+      .reduce((s, n) => s + (n.OfferCount ?? 0), 0);
+  const winner = offers.find((o) => o.IsBuyBoxWinner);
+  const amazonOnListing = offers.some((o) => o.SellerId === amazonSellerId);
+  const landed = (p) => (p?.LandedPrice?.Amount ?? (p?.ListingPrice?.Amount != null ? p.ListingPrice.Amount + (p.Shipping?.Amount ?? 0) : null));
+  return {
+    buyBoxPrice: landed(newBuyBox),
+    lowestFbaPrice: landed(lowestFba),
+    fbaOfferCount: summary.NumberOfOffers ? count('Amazon') : null,
+    fbmOfferCount: summary.NumberOfOffers ? count('Merchant') : null,
+    totalOfferCount: summary.TotalOfferCount ?? null,
+    amazonOnListing,
+    buyBoxWinnerIsFba: winner ? Boolean(winner.IsFulfilledByAmazon) : null,
+    salesRankings: summary.SalesRankings ?? [],
+  };
+}
+
+/** Estimation des frais Amazon (vente + FBA) à un prix donné. */
+export async function getFeesEstimate(client, { asin, marketplaceId, currency, price, fba = true }) {
+  const json = await client.request({
+    operation: 'getMyFeesEstimateForASIN',
+    method: 'POST',
+    path: `/products/fees/v0/items/${encodeURIComponent(asin)}/feesEstimate`,
+    body: {
+      FeesEstimateRequest: {
+        MarketplaceId: marketplaceId,
+        IsAmazonFulfilled: fba,
+        PriceToEstimateFees: {
+          ListingPrice: { CurrencyCode: currency, Amount: price },
+          Shipping: { CurrencyCode: currency, Amount: 0 },
+        },
+        Identifier: `${asin}-${price}`,
+      },
+    },
+    limit: L.fees,
+  });
+  return parseFeesEstimate(json);
+}
+
+export function parseFeesEstimate(json) {
+  const result = json?.payload?.FeesEstimateResult;
+  if (!result || result.Status !== 'Success') {
+    const msg = result?.Error?.Message || 'estimation des frais indisponible';
+    return { total: null, details: [], error: msg };
+  }
+  const est = result.FeesEstimate;
+  const details = (est.FeeDetailList ?? []).map((f) => ({
+    type: f.FeeType,
+    amount: f.FinalFee?.Amount ?? f.FeeAmount?.Amount ?? 0,
+  }));
+  return { total: est.TotalFeesEstimate?.Amount ?? details.reduce((s, d) => s + d.amount, 0), details, error: null };
+}
+
+/** Inventaire FBA (pour plus tard : suivre ce qui est en stock chez Amazon). */
+export async function getInventorySummaries(client, { marketplaceId, nextToken }) {
+  const json = await client.request({
+    operation: 'getInventorySummaries',
+    method: 'GET',
+    path: '/fba/inventory/v1/summaries',
+    query: { details: true, granularityType: 'Marketplace', granularityId: marketplaceId, marketplaceIds: marketplaceId, nextToken },
+    limit: L.inventory,
+  });
+  return {
+    items: (json?.payload?.inventorySummaries ?? []).map((s) => ({
+      asin: s.asin,
+      sku: s.sellerSku,
+      title: s.productName,
+      fulfillable: s.inventoryDetails?.fulfillableQuantity ?? 0,
+      inbound:
+        (s.inventoryDetails?.inboundWorkingQuantity ?? 0) +
+        (s.inventoryDetails?.inboundShippedQuantity ?? 0) +
+        (s.inventoryDetails?.inboundReceivingQuantity ?? 0),
+      total: s.totalQuantity ?? 0,
+    })),
+    nextToken: json?.pagination?.nextToken ?? null,
+  };
+}
+
+/** Vérifie la connexion et trouve les marketplaces du compte. */
+export async function getMarketplaceParticipations(client) {
+  const json = await client.request({
+    operation: 'getMarketplaceParticipations',
+    method: 'GET',
+    path: '/sellers/v1/marketplaceParticipations',
+    limit: L.participations,
+  });
+  return (json?.payload ?? []).map((p) => ({
+    id: p.marketplace?.id,
+    name: p.marketplace?.name,
+    country: p.marketplace?.countryCode,
+    participating: p.participation?.isParticipating ?? false,
+  }));
+}

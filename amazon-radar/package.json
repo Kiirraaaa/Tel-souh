@@ -1,0 +1,12 @@
+{
+  "name": "amazon-radar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Outil privé : analyser des produits (SellerAmp SAS + Seller Central / SP-API), décider quoi acheter et suivre ses achats.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,125 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { computeProfit, maxBuyCost, QC_TAX_RATE } from '../src/core/profit.js';
+import { parseCsv, parseMoney, rowsFromCsv, parsePastedList, normalizeAsin } from '../src/core/csv.js';
+import { decide, VERDICT } from '../src/core/verdict.js';
+
+test('profit : vendeur inscrit TPS/TVQ (taxes récupérables)', () => {
+  const p = computeProfit({ salePrice: 30, amazonFees: 10, buyCost: 10, settings: { taxRegistered: true, prepCost: 0.5, inboundCost: 1 } });
+  assert.equal(p.feeTax, 0);
+  assert.equal(p.purchaseTax, 0);
+  assert.equal(p.landedCost, 11.5);
+  assert.equal(p.profit, 30 - 10 - 11.5);
+  assert.equal(p.roi, Math.round((8.5 / 11.5) * 1000) / 1000);
+});
+
+test('profit : non inscrit, les taxes deviennent un coût', () => {
+  const p = computeProfit({ salePrice: 30, amazonFees: 10, buyCost: 10, settings: { taxRegistered: false } });
+  assert.equal(p.feeTax, Math.round(10 * QC_TAX_RATE * 100) / 100);
+  assert.equal(p.purchaseTax, Math.round(10 * QC_TAX_RATE * 100) / 100);
+  assert.ok(Math.abs(p.profit - (30 - 10 - 10 - 2 * 10 * QC_TAX_RATE)) < 0.01);
+});
+
+test('profit : achat non taxable (ex. épicerie de base)', () => {
+  const p = computeProfit({ salePrice: 20, amazonFees: 5, buyCost: 8, settings: { purchaseTaxable: false } });
+  assert.equal(p.purchaseTax, 0);
+  assert.ok(p.feeTax > 0);
+});
+
+test('profit : refuse les valeurs invalides', () => {
+  assert.throws(() => computeProfit({ salePrice: -1, amazonFees: 1, buyCost: 1 }));
+  assert.throws(() => computeProfit({ salePrice: 10, amazonFees: NaN, buyCost: 1 }));
+});
+
+test("prix d'achat max respecte ROI et profit minimum", () => {
+  const settings = { taxRegistered: false, prepCost: 0.5, inboundCost: 1, storageCost: 0.25 };
+  for (const [salePrice, amazonFees] of [[30, 10], [60, 15], [15, 7]]) {
+    const max = maxBuyCost({ salePrice, amazonFees, settings, minRoi: 0.3, minProfit: 3 });
+    if (max === 0) continue;
+    const p = computeProfit({ salePrice, amazonFees, buyCost: max, settings });
+    assert.ok(p.roi >= 0.299, `ROI ${p.roi} pour ${salePrice}`);
+    assert.ok(p.profit >= 2.99, `profit ${p.profit} pour ${salePrice}`);
+    // Un cent de plus ne doit plus respecter au moins un des deux critères.
+    const over = computeProfit({ salePrice, amazonFees, buyCost: max + 0.05, settings });
+    assert.ok(over.roi < 0.3 || over.profit < 3);
+  }
+  assert.equal(maxBuyCost({ salePrice: 5, amazonFees: 5, settings }), 0);
+});
+
+test('ASIN', () => {
+  assert.equal(normalizeAsin(' b08n5wrwnw '), 'B08N5WRWNW');
+  assert.equal(normalizeAsin('0316769487'), '0316769487'); // livre (ISBN-10)
+  assert.equal(normalizeAsin('B08N5'), null);
+  assert.equal(normalizeAsin(null), null);
+});
+
+test('montants', () => {
+  assert.equal(parseMoney('12,99 $'), 12.99);
+  assert.equal(parseMoney('$12.99'), 12.99);
+  assert.equal(parseMoney('1 234,50'), 1234.5);
+  assert.equal(parseMoney('1,234.50'), 1234.5);
+  assert.equal(parseMoney('1.234,50'), 1234.5);
+  assert.equal(parseMoney('CA$ 7'), 7);
+  assert.equal(parseMoney(''), null);
+  assert.equal(parseMoney('abc'), null);
+});
+
+test('CSV : guillemets, virgules, retours de ligne, BOM', () => {
+  const rows = parseCsv('﻿a,b\n"x, y","il a dit ""bonjour"""\n"multi\nligne",2\n');
+  assert.deepEqual(rows, [['a', 'b'], ['x, y', 'il a dit "bonjour"'], ['multi\nligne', '2']]);
+});
+
+test('CSV : point-virgule (Excel français) et colonnes SAS', () => {
+  const csv = 'ASIN;Title;Buy Cost;Qty;Source URL\nB08N5WRWNW;Jouet;12,99;3;https://www.walmart.ca/x\nbad;X;1;1;\n';
+  const { items, skipped, columns } = rowsFromCsv(csv);
+  assert.equal(items.length, 1);
+  assert.deepEqual(items[0], { asin: 'B08N5WRWNW', cost: 12.99, quantity: 3, title: 'Jouet', source: 'https://www.walmart.ca/x', salePrice: null, upc: null, notes: null });
+  assert.equal(skipped.length, 1);
+  assert.equal(columns.cost, 'Buy Cost');
+});
+
+test('CSV sans en-tête reconnu → format collé', () => {
+  const { items } = rowsFromCsv('B08N5WRWNW,12.99\nB07XJ8C8F5,8,50\n');
+  assert.equal(items.length, 2);
+  assert.equal(items[0].cost, 12.99);
+  assert.equal(items[1].cost, 8.5);
+});
+
+test('liste collée', () => {
+  const { items, skipped } = parsePastedList('B08N5WRWNW 12.99\nB07XJ8C8F5 8,50\n\nB0C1234567\nnimporte quoi');
+  assert.deepEqual(items.map((i) => [i.asin, i.cost]), [['B08N5WRWNW', 12.99], ['B07XJ8C8F5', 8.5], ['B0C1234567', null]]);
+  assert.equal(skipped.length, 1);
+});
+
+const base = {
+  restrictions: { status: 'allowed' },
+  salePrice: 30,
+  offers: { fbaOfferCount: 3, amazonOnListing: false },
+  salesRank: { rank: 5000, category: 'Jouets' },
+  profit: { profit: 8, roi: 0.6 },
+};
+
+test('verdict : bon produit → ACHETER', () => {
+  assert.equal(decide(base).verdict, VERDICT.BUY);
+});
+
+test('verdict : approbation requise → PASSER', () => {
+  const r = decide({ ...base, restrictions: { status: 'approval_required', message: 'marque' } });
+  assert.equal(r.verdict, VERDICT.SKIP);
+});
+
+test('verdict : ROI trop bas → PASSER', () => {
+  assert.equal(decide({ ...base, profit: { profit: 5, roi: 0.1 } }).verdict, VERDICT.SKIP);
+});
+
+test('verdict : Amazon sur la fiche → À VÉRIFIER', () => {
+  assert.equal(decide({ ...base, offers: { fbaOfferCount: 2, amazonOnListing: true } }).verdict, VERDICT.CHECK);
+});
+
+test('verdict : sans prix d\'achat → À VÉRIFIER, pas ACHETER', () => {
+  assert.equal(decide({ ...base, profit: null }).verdict, VERDICT.CHECK);
+});
+
+test('verdict : sans prix de vente → PASSER', () => {
+  assert.equal(decide({ ...base, salePrice: null, profit: null }).verdict, VERDICT.SKIP);
+});

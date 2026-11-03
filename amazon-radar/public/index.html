@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="fr-CA">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Amazon Radar</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Amazon Radar</div>
+    <div id="mode" class="mode"></div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="plan" aria-selected="true">Plan</button>
+    <button role="tab" data-tab="analyze">Analyser</button>
+    <button role="tab" data-tab="purchases">Achats</button>
+    <button role="tab" data-tab="inventory">Stock FBA</button>
+    <button role="tab" data-tab="settings">Réglages</button>
+  </nav>
+
+  <main>
+    <!-- PLAN -->
+    <section id="tab-plan" class="tab">
+      <h1>Ton plan de lancement</h1>
+      <p class="muted">Coche chaque étape quand elle est faite. L'ordre compte : ne saute pas à l'achat avant que le compte soit prêt.</p>
+      <div id="progress" class="progress"><div class="bar"></div><span></span></div>
+      <div id="checklist"></div>
+    </section>
+
+    <!-- ANALYSER -->
+    <section id="tab-analyze" class="tab" hidden>
+      <h1>Analyser des produits</h1>
+      <p class="muted">Colle une liste (un ASIN par ligne, suivi de ton prix d'achat) ou importe l'export CSV de SellerAmp SAS. L'app vérifie si tu as le droit de vendre, le prix Buy Box, la concurrence et les vrais frais Amazon.</p>
+      <div class="grid2">
+        <label class="block">Liste collée
+          <textarea id="paste" rows="7" placeholder="B08N5WRWNW 12.99&#10;B07XJ8C8F5 8,50&#10;B0C1234567"></textarea>
+        </label>
+        <div class="block">
+          <span>Ou fichier CSV (export SAS, liste fournisseur)</span>
+          <label class="drop" id="drop">
+            <input type="file" id="file" accept=".csv,text/csv,.txt">
+            <span id="fileName">Choisir un fichier…</span>
+          </label>
+          <p class="hint">Colonnes reconnues : ASIN, Cost / Buy Cost / Prix d'achat, Quantity, Title, Source / URL, UPC.</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="run" class="primary">Analyser</button>
+        <button id="clear" class="ghost">Effacer l'historique</button>
+        <span id="runStatus" class="muted"></span>
+      </div>
+      <div id="skipped"></div>
+      <div class="filters">
+        <label><input type="checkbox" id="onlyBuy"> Seulement « ACHETER »</label>
+      </div>
+      <div id="results" class="results"></div>
+    </section>
+
+    <!-- ACHATS -->
+    <section id="tab-purchases" class="tab" hidden>
+      <h1>Journal d'achats</h1>
+      <p class="muted">Note chaque achat avec sa preuve. <strong>Garde toujours la facture</strong> : c'est ce qu'Amazon demande en cas de plainte d'authenticité ou pour débloquer une catégorie.</p>
+      <div id="summary" class="cards"></div>
+      <form id="purchaseForm" class="form">
+        <input name="asin" placeholder="ASIN" required maxlength="10">
+        <input name="title" placeholder="Produit (facultatif)">
+        <input name="supplier" placeholder="Fournisseur / magasin">
+        <input name="quantity" type="number" min="1" step="1" placeholder="Qté" required>
+        <input name="unitCost" type="number" min="0" step="0.01" placeholder="Coût unitaire $" required>
+        <input name="expectedSalePrice" type="number" min="0" step="0.01" placeholder="Prix de vente prévu $">
+        <input name="expectedProfit" type="number" step="0.01" placeholder="Profit prévu / unité $">
+        <select name="proof"></select>
+        <input name="date" type="date">
+        <button class="primary">Ajouter</button>
+      </form>
+      <div class="table-wrap"><table id="purchaseTable"></table></div>
+    </section>
+
+    <!-- STOCK -->
+    <section id="tab-inventory" class="tab" hidden>
+      <h1>Stock chez Amazon (FBA)</h1>
+      <p class="muted">Ton inventaire FBA réel, relié à ton journal d'achats. Disponible en mode réel seulement.</p>
+      <button id="loadInv" class="primary">Actualiser</button>
+      <div class="table-wrap"><table id="invTable"></table></div>
+    </section>
+
+    <!-- RÉGLAGES -->
+    <section id="tab-settings" class="tab" hidden>
+      <h1>Réglages</h1>
+      <form id="settingsForm" class="settings">
+        <fieldset>
+          <legend>Critères d'achat</legend>
+          <label>ROI minimum (%) <input name="minRoi" type="number" min="0" step="1"></label>
+          <label>Profit minimum par unité ($) <input name="minProfit" type="number" min="0" step="0.5"></label>
+          <label>Vendeurs FBA maximum <input name="maxFbaOffers" type="number" min="0" step="1"></label>
+          <label>Rang des ventes maximum <input name="maxSalesRank" type="number" min="1" step="1000"></label>
+          <label class="check"><input name="avoidAmazonOnListing" type="checkbox"> Signaler quand Amazon vend le produit</label>
+        </fieldset>
+        <fieldset>
+          <legend>Coûts par unité</legend>
+          <label>Préparation ($) <input name="prepCost" type="number" min="0" step="0.05"></label>
+          <label>Envoi vers Amazon ($) <input name="inboundCost" type="number" min="0" step="0.05"></label>
+          <label>Entreposage prévu ($) <input name="storageCost" type="number" min="0" step="0.05"></label>
+          <label>Autres / retours ($) <input name="otherCost" type="number" min="0" step="0.05"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Taxes (Québec)</legend>
+          <label class="check"><input name="taxRegistered" type="checkbox"> Je suis inscrit à la TPS/TVQ (taxes récupérables)</label>
+          <label class="check"><input name="purchaseTaxable" type="checkbox"> Mes achats sont taxés</label>
+          <label>Taux combiné (%) <input name="taxRate" type="number" min="0" max="30" step="0.001"></label>
+          <p class="hint">Pas inscrit : la TPS/TVQ sur tes achats et sur les frais Amazon devient un coût. L'app l'ajoute au calcul.</p>
+        </fieldset>
+        <div class="actions"><button class="primary">Enregistrer</button><span id="settingsStatus" class="muted"></span></div>
+      </form>
+      <div class="conn">
+        <h2>Connexion Seller Central</h2>
+        <button id="checkConn" class="ghost">Tester la connexion</button>
+        <pre id="connOut"></pre>
+      </div>
+    </section>
+  </main>
+
+  <template id="cardTpl">
+    <article class="card">
+      <div class="card-head">
+        <img alt="" loading="lazy">
+        <div class="card-title">
+          <a target="_blank" rel="noopener"></a>
+          <div class="sub"></div>
+        </div>
+        <span class="verdict"></span>
+      </div>
+      <dl class="nums"></dl>
+      <ul class="reasons"></ul>
+      <div class="card-actions"><button class="ghost add">Ajouter au journal d'achats</button></div>
+    </article>
+  </template>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
