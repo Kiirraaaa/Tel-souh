@@ -24,6 +24,7 @@ export async function analyzeItem(provider, item, settings) {
   ]);
 
   const errors = [restr, cat, off].map((x) => x.error).filter(Boolean);
+  errors.push(...(item.warnings ?? []));
   const offers = off.value;
   const salePrice = item.salePrice ?? offers?.buyBoxPrice ?? offers?.lowestFbaPrice ?? null;
   const salePriceSource = item.salePrice != null ? 'manuel' : offers?.buyBoxPrice != null ? 'Buy Box' : offers?.lowestFbaPrice != null ? 'plus bas FBA' : null;
@@ -41,7 +42,13 @@ export async function analyzeItem(provider, item, settings) {
   let profit = null;
   let maxCost = null;
   if (salePrice != null && fees) {
-    if (item.cost != null) profit = computeProfit({ salePrice, amazonFees: fees.total, buyCost: item.cost, settings: costs });
+    if (item.cost != null) {
+      try {
+        profit = computeProfit({ salePrice, amazonFees: fees.total, buyCost: item.cost, settings: costs });
+      } catch (err) {
+        errors.push(err.message); // une valeur invalide n'arrête que ce produit
+      }
+    }
     maxCost = maxBuyCost({ salePrice, amazonFees: fees.total, settings: costs, minRoi: criteria.minRoi, minProfit: criteria.minProfit });
   }
 
@@ -60,6 +67,9 @@ export async function analyzeItem(provider, item, settings) {
     cost: item.cost ?? null,
     quantity: item.quantity ?? null,
     source: item.source ?? null,
+    upc: item.upc ?? null,
+    candidates: item.candidates ?? 1,
+    altAsins: item.altAsins ?? [],
     profit,
     maxBuyCost: maxCost,
     errors,

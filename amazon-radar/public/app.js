@@ -117,7 +117,7 @@ $('#run').addEventListener('click', async () => {
     const buy = data.results.filter((r) => r.verdict === 'ACHETER').length;
     $('#runStatus').textContent = `${n} produit${n > 1 ? 's' : ''} analysé${n > 1 ? 's' : ''} · ${buy} à acheter`;
     if (data.skipped?.length) {
-      $('#skipped').append(el('p', { class: 'warn', text: `${data.skipped.length} ligne(s) ignorée(s) : ` + data.skipped.slice(0, 5).map((s) => `ligne ${s.line} (${s.reason})`).join(' ; ') }));
+      $('#skipped').append(el('p', { class: 'warn', text: `${data.skipped.length} ligne(s) ignorée(s) : ` + data.skipped.slice(0, 8).map((s) => (s.line ? `ligne ${s.line} (${s.reason})` : s.reason)).join(' ; ') + (data.skipped.length > 8 ? ' ; …' : '') }));
     }
   } catch (e) {
     $('#runStatus').textContent = '';
@@ -173,11 +173,12 @@ function renderResults() {
     card.querySelector('.add').addEventListener('click', () => {
       showTab('purchases');
       const f = $('#purchaseForm');
+      // Toujours écraser : un champ vide ne doit pas garder la valeur du produit précédent.
       f.asin.value = r.asin;
       f.title.value = r.title || '';
-      if (r.cost != null) f.unitCost.value = r.cost;
-      if (r.salePrice != null) f.expectedSalePrice.value = r.salePrice;
-      if (r.profit) f.expectedProfit.value = r.profit.profit;
+      f.unitCost.value = r.cost ?? '';
+      f.expectedSalePrice.value = r.salePrice ?? '';
+      f.expectedProfit.value = r.profit?.profit ?? '';
       f.quantity.focus();
     });
     box.append(card);
@@ -192,7 +193,7 @@ async function loadPurchases() {
   if (!sel.options.length) for (const p of PURCHASES.proofs) sel.append(el('option', { value: p, text: `Preuve : ${p}` }));
   const s = PURCHASES.summary;
   $('#summary').replaceChildren(
-    stat(money(s.invested), 'investis'),
+    stat(money(s.invested), s.taxIncluded ? 'investis (TPS/TVQ incluses)' : 'investis'),
     stat(s.units, 'unités achetées'),
     stat(money(s.expectedProfit), 'profit prévu'),
     stat(s.withoutInvoice, 'unités sans facture', s.withoutInvoice > 0),

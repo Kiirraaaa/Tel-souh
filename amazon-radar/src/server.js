@@ -1,7 +1,8 @@
 // Serveur local : http://127.0.0.1:8790 (accessible seulement depuis ton ordinateur).
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize, sep } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig, ROOT } from './config.js';
 import { JsonStore } from './core/store.js';
 import { hasHeaderRow, parsePastedList, rowsFromCsv } from './core/csv.js';
@@ -54,12 +55,25 @@ export function createApp(config, { provider, store } = {}) {
       const needCodes = [...new Set(parsed.items.filter((it) => !it.asin && it.upc).map((it) => it.upc))];
       if (needCodes.length > MAX_ITEMS) return httpError(400, `Maximum ${MAX_ITEMS} codes-barres par analyse (reçu ${needCodes.length}).`);
       let found = new Map();
-      if (needCodes.length) found = await prov.resolveCodes(needCodes);
+      if (needCodes.length) {
+        const res = await prov.resolveCodes(needCodes);
+        found = res.found;
+        for (const f of res.failed) skipped.push({ line: null, reason: `code-barres ${f.code} : recherche impossible (${f.error})` });
+      }
+      const failedCodes = new Set(skipped.filter((x) => x.reason.startsWith('code-barres')).map((x) => x.reason.split(' ')[1]));
       const resolved = [];
       for (const it of parsed.items) {
-        if (it.asin) resolved.push(it);
-        else if (found.has(it.upc)) resolved.push({ ...it, asin: found.get(it.upc).asin, title: it.title ?? found.get(it.upc).title });
-        else skipped.push({ line: it.line ?? null, reason: `code-barres ${it.upc} introuvable sur ${config.marketplace.domain}` });
+        if (it.asin) {
+          resolved.push(it);
+        } else if (found.has(it.upc)) {
+          const candidates = found.get(it.upc);
+          // Un code-barres peut correspondre à plusieurs fiches (unité, paquet…) : on les analyse toutes.
+          for (const c of candidates) {
+            resolved.push({ ...it, asin: c.asin, title: it.title ?? c.title, candidates: candidates.length, altAsins: candidates.filter((x) => x.asin !== c.asin).map((x) => x.asin) });
+          }
+        } else if (!failedCodes.has(it.upc)) {
+          skipped.push({ line: it.line ?? null, reason: `code-barres ${it.upc} introuvable sur ${config.marketplace.domain}` });
+        }
       }
 
       // Dédoublonne par ASIN (garde la première ligne).
@@ -81,7 +95,9 @@ export function createApp(config, { provider, store } = {}) {
 
     'GET /api/purchases': async () => {
       const list = await db.read('purchases', []);
-      return { purchases: list, summary: summarize(list), statuses: STATUSES, proofs: PROOFS };
+      const { costs } = await getSettings();
+      const taxRate = costs.taxRegistered || !costs.purchaseTaxable ? 0 : costs.taxRate;
+      return { purchases: list, summary: summarize(list, taxRate), statuses: STATUSES, proofs: PROOFS };
     },
     'POST /api/purchases': async ({ body }) => {
       const { purchase, errors } = createPurchase(body ?? {});
@@ -150,9 +166,15 @@ export function createApp(config, { provider, store } = {}) {
 
   return async function handle(req, res) {
     try {
+      // Protection contre le « DNS rebinding » : un site web qui fait pointer son nom vers
+      // 127.0.0.1 enverrait un Host étranger. Seuls les noms locaux sont acceptés.
+      if (!isLocalHost(req.headers.host, config.host)) {
+        res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Hôte refusé');
+        return;
+      }
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname.startsWith('/api/')) {
-        // Protection simple contre les requêtes venant d'autres sites (CSRF).
+        // Protection contre les requêtes envoyées par d'autres sites (CSRF).
         if (req.method !== 'GET' && req.headers.origin && !isLocalOrigin(req.headers.origin, req.headers.host)) {
           return send(res, 403, { error: 'Origine refusée' });
         }
@@ -160,7 +182,12 @@ export function createApp(config, { provider, store } = {}) {
           if (r.method !== req.method) continue;
           const m = url.pathname.match(r.re);
           if (!m) continue;
-          const params = Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])]));
+          let params;
+          try {
+            params = Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])]));
+          } catch {
+            return send(res, 400, { error: 'Adresse invalide' });
+          }
           const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJson(req) : undefined;
           const out = await r.handler({ body, params, query: url.searchParams });
           if (out instanceof HttpError) return send(res, out.status, { error: out.message, ...out.extra });
@@ -186,10 +213,30 @@ class HttpError {
 }
 const httpError = (status, message, extra) => new HttpError(status, message, extra);
 
-function isLocalOrigin(origin, host) {
+const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]', '::1'];
+
+function hostnameOf(hostHeader) {
+  try {
+    return new URL(`http://${hostHeader}`).hostname;
+  } catch {
+    return null;
+  }
+}
+
+export function isLocalHost(hostHeader, configuredHost) {
+  if (!hostHeader) return false;
+  const name = hostnameOf(hostHeader);
+  if (!name) return false;
+  if (LOOPBACK.includes(name)) return true;
+  // HOST réglé sur une adresse précise (ex. réseau local) : on l'accepte aussi.
+  return Boolean(configuredHost) && !['0.0.0.0', '::'].includes(configuredHost) && name === configuredHost;
+}
+
+function isLocalOrigin(origin, hostHeader) {
   try {
     const o = new URL(origin);
-    return o.host === host || ['127.0.0.1', 'localhost', '[::1]'].includes(o.hostname);
+    const h = new URL(`http://${hostHeader}`);
+    return o.hostname === h.hostname && o.port === h.port;
   } catch {
     return false;
   }
@@ -199,16 +246,20 @@ function readJson(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
+    let tooBig = false;
     req.on('data', (c) => {
+      if (tooBig) return; // on laisse finir l'envoi sans le garder, pour pouvoir répondre 413
       size += c.length;
       if (size > MAX_BODY) {
+        tooBig = true;
+        chunks.length = 0;
         reject(new HttpError(413, 'Fichier trop gros (max 5 Mo)'));
-        req.destroy();
         return;
       }
       chunks.push(c);
     });
     req.on('end', () => {
+      if (tooBig) return;
       if (chunks.length === 0) return resolve({});
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
@@ -242,8 +293,10 @@ async function serveStatic(pathname, res) {
   }
 }
 
-// Démarrage direct : `npm start`
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith(`src${sep}server.js`)) {
+// Démarrage direct : `npm start`, `node src/server.js` ou `node src/server`
+const self = fileURLToPath(import.meta.url);
+const entry = process.argv[1] ? resolve(process.argv[1]) : '';
+if (entry === self || `${entry}.js` === self) {
   const config = loadConfig();
   const server = createServer(createApp(config));
   server.listen(config.port, config.host, () => {

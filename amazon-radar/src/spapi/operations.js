@@ -65,18 +65,34 @@ export function parseCatalogItem(json, marketplaceId) {
 
 /**
  * Trouve les ASIN à partir de codes-barres (liste de prix d'un fournisseur).
- * Jusqu'à 20 codes du même type par appel.
- * @returns {Promise<Map<string, {asin: string, title: string|null}>>} code → premier ASIN trouvé
+ * Jusqu'à 20 codes du même type par appel ; suit la pagination, car un code peut
+ * correspondre à plusieurs ASIN (unité, paquet de 6, fiche en double…).
+ * @returns {Promise<Map<string, {asin: string, title: string|null}[]>>} code (sans zéros de tête) → candidats
  */
-export async function searchCatalogByIdentifiers(client, { codes, type, marketplaceId }) {
-  const json = await client.request({
-    operation: 'searchCatalogItems',
-    method: 'GET',
-    path: '/catalog/2022-04-01/items',
-    query: { identifiers: codes.join(','), identifiersType: type, marketplaceIds: marketplaceId, includedData: 'identifiers,summaries', pageSize: 20 },
-    limit: L.catalog,
-  });
-  return parseIdentifierSearch(json, marketplaceId);
+export async function searchCatalogByIdentifiers(client, { codes, type, marketplaceId, maxPages = 10 }) {
+  const map = new Map();
+  let pageToken;
+  for (let page = 0; page < maxPages; page++) {
+    const json = await client.request({
+      operation: 'searchCatalogItems',
+      method: 'GET',
+      path: '/catalog/2022-04-01/items',
+      query: { identifiers: codes.join(','), identifiersType: type, marketplaceIds: marketplaceId, includedData: 'identifiers,summaries', pageSize: 20, pageToken },
+      limit: L.catalog,
+    });
+    mergeCandidates(map, parseIdentifierSearch(json, marketplaceId));
+    pageToken = json?.pagination?.nextToken;
+    if (!pageToken) break;
+  }
+  return map;
+}
+
+function mergeCandidates(into, from) {
+  for (const [code, list] of from) {
+    const cur = into.get(code) ?? [];
+    for (const c of list) if (!cur.some((x) => x.asin === c.asin)) cur.push(c);
+    into.set(code, cur);
+  }
 }
 
 export function parseIdentifierSearch(json, marketplaceId) {
@@ -84,12 +100,13 @@ export function parseIdentifierSearch(json, marketplaceId) {
   for (const item of json?.items ?? []) {
     const summary = (item.summaries ?? []).find((x) => x.marketplaceId === marketplaceId) ?? item.summaries?.[0];
     const groups = (item.identifiers ?? []).filter((g) => !g.marketplaceId || g.marketplaceId === marketplaceId);
-    for (const g of groups) {
-      for (const id of g.identifiers ?? []) {
-        const code = String(id.identifier).replace(/^0+/, '');
-        // Clé sans zéros de tête : un UPC « 0629… » et un EAN « 00629… » désignent le même produit.
-        if (!map.has(code)) map.set(code, { asin: item.asin, title: summary?.itemName ?? null });
-      }
+    const codes = new Set();
+    for (const g of groups) for (const id of g.identifiers ?? []) codes.add(String(id.identifier).replace(/^0+/, ''));
+    // Clé sans zéros de tête : un UPC « 0629… » et un EAN « 00629… » désignent le même produit.
+    for (const code of codes) {
+      const list = map.get(code) ?? [];
+      if (!list.some((x) => x.asin === item.asin)) list.push({ asin: item.asin, title: summary?.itemName ?? null });
+      map.set(code, list);
     }
   }
   return map;
@@ -118,7 +135,10 @@ export function parseItemOffers(json, amazonSellerId) {
       .filter((n) => String(n.condition).toLowerCase() === 'new' && n.fulfillmentChannel === channel)
       .reduce((s, n) => s + (n.OfferCount ?? 0), 0);
   const winner = offers.find((o) => o.IsBuyBoxWinner);
-  const amazonOnListing = offers.some((o) => o.SellerId === amazonSellerId);
+  // Amazon ne renvoie que les 20 offres les moins chères : si Amazon n'y est pas et qu'il
+  // existe d'autres offres, on ne sait pas (null) plutôt que d'affirmer « non ».
+  const totalNew = summary.NumberOfOffers ? count('Amazon') + count('Merchant') : null;
+  const amazonOnListing = offers.some((o) => o.SellerId === amazonSellerId) ? true : totalNew !== null && totalNew > offers.length ? null : false;
   const landed = (p) => (p?.LandedPrice?.Amount ?? (p?.ListingPrice?.Amount != null ? p.ListingPrice.Amount + (p.Shipping?.Amount ?? 0) : null));
   return {
     buyBoxPrice: landed(newBuyBox),

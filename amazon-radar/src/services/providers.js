@@ -31,9 +31,14 @@ export class SpApiProvider {
     return op.getFeesEstimate(this.client, { asin, marketplaceId: this.mp.id, currency: this.mp.currency, price });
   }
 
-  /** codes-barres → ASIN, par lots de 20 du même type. */
+  /**
+   * codes-barres → ASIN candidats, par lots de 20 du même type.
+   * Un lot en erreur n'arrête pas les autres : ses codes sont listés dans `failed`.
+   * @returns {Promise<{found: Map<string, {asin:string,title:string|null}[]>, failed: {code:string, error:string}[]}>}
+   */
   async resolveCodes(codes) {
     const out = new Map();
+    const failed = [];
     const byType = new Map();
     for (const c of codes) {
       const t = identifierType(c);
@@ -43,14 +48,18 @@ export class SpApiProvider {
     for (const [type, list] of byType) {
       for (let i = 0; i < list.length; i += 20) {
         const batch = list.slice(i, i + 20);
-        const found = await op.searchCatalogByIdentifiers(this.client, { codes: batch, type, marketplaceId: this.mp.id });
-        for (const c of batch) {
-          const hit = found.get(c.replace(/^0+/, ''));
-          if (hit) out.set(c, hit);
+        try {
+          const found = await op.searchCatalogByIdentifiers(this.client, { codes: batch, type, marketplaceId: this.mp.id });
+          for (const c of batch) {
+            const hit = found.get(c.replace(/^0+/, ''));
+            if (hit?.length) out.set(c, hit);
+          }
+        } catch (err) {
+          for (const c of batch) failed.push({ code: c, error: err.message });
         }
       }
     }
-    return out;
+    return { found: out, failed };
   }
 
   async inventory() {
@@ -142,10 +151,12 @@ export class DemoProvider {
         const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789';
         let asin = 'B0';
         for (let i = 0; i < 8; i++) asin += chars[Math.floor(rnd() * chars.length)];
-        out.set(c, { asin, title: `DÉMO – Produit du code ${c}` });
+        const list = [{ asin, title: `DÉMO – Produit du code ${c}` }];
+        if (rnd() < 0.2) list.push({ asin: asin.slice(0, 9) + 'Z', title: `DÉMO – Paquet de 6 (code ${c})` });
+        out.set(c, list);
       }
     }
-    return out;
+    return { found: out, failed: [] };
   }
 
   async inventory() {

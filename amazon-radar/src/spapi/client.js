@@ -118,6 +118,7 @@ export class SpApiClient {
     }
     const bucket = this.bucket(operation, limit.rate, limit.burst);
 
+    let authRetried = false;
     for (let attempt = 0; ; attempt++) {
       await bucket.take();
       const token = await this.accessToken();
@@ -148,8 +149,13 @@ export class SpApiClient {
           continue;
         }
       }
-      if (res.status === 401 || res.status === 403) {
-        this.token = null; // jeton peut-être expiré ou rôle manquant
+      if ((res.status === 401 || res.status === 403) && !authRetried) {
+        // Jeton peut-être expiré : on en redemande un et on réessaie une seule fois.
+        // Si l'erreur revient, c'est un rôle manquant : on arrête là.
+        authRetried = true;
+        this.token = null;
+        await res.text().catch(() => {});
+        continue;
       }
 
       const text = await res.text();

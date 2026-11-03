@@ -149,3 +149,50 @@ test('texte collé avec en-têtes (Google Sheets)', () => {
   const { items } = rowsFromCsv('ASIN\tTitle\tCost Price\nB08N5WRWNW\tJouet\t5,25\n');
   assert.equal(items[0].cost, 5.25);
 });
+
+test('montants : milliers, devises, négatifs', () => {
+  assert.equal(parseMoney('1,299'), 1299);
+  assert.equal(parseMoney('$1,299.00'), 1299);
+  assert.equal(parseMoney('C$12.99'), 12.99);
+  assert.equal(parseMoney('1 299,99 $'), 1299.99);
+  assert.equal(parseMoney('12,99 €'), null);
+  assert.equal(parseMoney('USD 12'), null);
+  assert.equal(parseMoney('-3'), -3);
+});
+
+test('CSV : en-têtes français naturels', () => {
+  const r = rowsFromCsv("ASIN;Prix de vente;Prix d'achat\nB000000001;29,99;9,99");
+  assert.equal(r.items[0].cost, 9.99);
+  assert.equal(r.items[0].salePrice, 29.99);
+  const r2 = rowsFromCsv('ASIN;Prix;Prix fournisseur\nB000000001;29,99;9,99');
+  assert.equal(r2.items[0].cost, 9.99);
+});
+
+test('CSV : guillemet dans un titre (12" long) ne mange pas la suite', () => {
+  const r = rowsFromCsv('ASIN,Title,Cost\nB000000001,Ruler 12" long,5.00\nB000000002,Pen,1.00');
+  assert.equal(r.items.length, 2);
+  assert.equal(r.items[0].cost, 5);
+});
+
+test('CSV : virgule décimale avec séparateur virgule → ligne ignorée, jamais 12 $', () => {
+  const r = rowsFromCsv('ASIN,Coût\nB08N5WRWNW,12,99');
+  assert.equal(r.items.length, 0);
+  assert.equal(r.skipped.length, 1);
+});
+
+test('CSV : coût négatif ignoré, numéros de ligne réels', () => {
+  const r = rowsFromCsv('ASIN,Cost\n\nB000000001,-3\nBAD,2');
+  assert.deepEqual(r.skipped.map((x) => x.line), [3, 4]);
+});
+
+test('liste collée : formats variés', () => {
+  const { items, skipped } = parsePastedList('B08N5WRWNW, 12,99\nB08N5WRWNW 1 299,99\nB08N5WRWNW 12.99 3\nB08N5WRWNW -3\nB08N5WRWNW 12 USD');
+  assert.deepEqual(items.map((i) => i.cost), [12.99, 1299.99, 12.99]);
+  assert.equal(skipped.length, 2);
+});
+
+test("verdict : code-barres à plusieurs fiches et pas de Buy Box → À VÉRIFIER", () => {
+  assert.equal(decide({ ...base, candidates: 2, asin: 'B0A', altAsins: ['B0B'] }).verdict, VERDICT.CHECK);
+  assert.equal(decide({ ...base, salePriceSource: 'plus bas FBA' }).verdict, VERDICT.CHECK);
+  assert.equal(decide({ ...base, offers: { fbaOfferCount: 3, amazonOnListing: null } }).verdict, VERDICT.CHECK);
+});

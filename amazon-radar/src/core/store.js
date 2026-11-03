@@ -1,6 +1,7 @@
 // Stockage local en fichiers JSON (dossier data/). Pas de base de données à installer.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 export class JsonStore {
   constructor(dir) {
@@ -22,26 +23,34 @@ export class JsonStore {
     }
   }
 
-  async write(name, value) {
+  async writeNow(name, value) {
     await mkdir(this.dir, { recursive: true });
     const file = this.path(name);
-    const tmp = `${file}.${process.pid}.tmp`;
+    const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`; // nom unique : deux écritures ne se mélangent jamais
     await writeFile(tmp, JSON.stringify(value, null, 2));
     await rename(tmp, file); // remplacement atomique : jamais de fichier à moitié écrit
   }
 
-  /** Lit, modifie et réécrit un fichier, une opération à la fois par fichier. */
-  update(name, fallback, fn) {
+  /** Une opération à la fois par fichier, dans l'ordre d'arrivée. */
+  enqueue(name, task) {
     const prev = this.queue.get(name) ?? Promise.resolve();
-    const next = prev
-      .catch(() => {})
-      .then(async () => {
-        const current = await this.read(name, fallback);
-        const result = await fn(current);
-        await this.write(name, result === undefined ? current : result);
-        return result === undefined ? current : result;
-      });
+    const next = prev.catch(() => {}).then(task);
     this.queue.set(name, next);
     return next;
+  }
+
+  write(name, value) {
+    return this.enqueue(name, () => this.writeNow(name, value));
+  }
+
+  /** Lit, modifie et réécrit un fichier, sans qu'une autre écriture s'intercale. */
+  update(name, fallback, fn) {
+    return this.enqueue(name, async () => {
+      const current = await this.read(name, fallback);
+      const result = await fn(current);
+      const value = result === undefined ? current : result;
+      await this.writeNow(name, value);
+      return value;
+    });
   }
 }

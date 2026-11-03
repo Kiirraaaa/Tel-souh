@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SpApiClient, SpApiError, TokenBucket } from '../src/spapi/client.js';
-import { parseRestrictions, parseItemOffers, parseFeesEstimate, parseCatalogItem, getFeesEstimate, getRestrictions, parseIdentifierSearch } from '../src/spapi/operations.js';
+import { parseRestrictions, parseItemOffers, parseFeesEstimate, parseCatalogItem, getFeesEstimate, getRestrictions, parseIdentifierSearch, searchCatalogByIdentifiers } from '../src/spapi/operations.js';
 
 const CA = 'A2EUQ1WTGCTBG2';
 const AMZ_CA = 'A3DWYIK6Y9EEQB';
@@ -198,5 +198,36 @@ test('parse : recherche par code-barres', () => {
     },
     CA,
   );
-  assert.deepEqual(map.get('62911234567'), { asin: 'B0TEST0001', title: 'Savon' });
+  assert.deepEqual(map.get('62911234567'), [{ asin: 'B0TEST0001', title: 'Savon' }]);
+});
+
+test('recherche par code-barres : suit la pagination et garde tous les ASIN candidats', async () => {
+  const item = (asin, code, title) => ({ asin, identifiers: [{ marketplaceId: CA, identifiers: [{ identifierType: 'UPC', identifier: code }] }], summaries: [{ marketplaceId: CA, itemName: title }] });
+  let calls = 0;
+  const f = fakeFetch([
+    TOKEN,
+    ['/catalog/2022-04-01/items?', (u) => {
+      calls++;
+      const token = new URL(u).searchParams.get('pageToken');
+      return token
+        ? { body: { items: [item('B0PACK0006', '062911234567', 'Savon, paquet de 6'), item('B0THIRD001', '062900000003', 'Autre')] } }
+        : { body: { items: [item('B0UNIT0001', '062911234567', 'Savon')], pagination: { nextToken: 'p2' } } };
+    }],
+  ]);
+  const c = new SpApiClient({ creds, host: 'h', fetch: f });
+  const map = await searchCatalogByIdentifiers(c, { codes: ['062911234567', '062900000003'], type: 'UPC', marketplaceId: CA });
+  assert.equal(calls, 2);
+  assert.deepEqual(map.get('62911234567').map((x) => x.asin), ['B0UNIT0001', 'B0PACK0006']);
+  assert.deepEqual(map.get('62900000003').map((x) => x.asin), ['B0THIRD001']);
+  const page2 = f.calls.filter((x) => x.url.includes('/catalog/')).at(-1);
+  assert.equal(new URL(page2.url).searchParams.get('pageToken'), 'p2');
+  assert.equal(new URL(page2.url).searchParams.get('identifiers'), '062911234567,062900000003');
+});
+
+test('offres : Amazon absent des 20 offres renvoyées mais plus d\'offres existent → inconnu', () => {
+  const offers = Array.from({ length: 20 }, (_, i) => ({ SellerId: 'S' + i, IsFulfilledByAmazon: true }));
+  const r = parseItemOffers({ payload: { Summary: { NumberOfOffers: [{ condition: 'new', fulfillmentChannel: 'Amazon', OfferCount: 25 }] }, Offers: offers } }, AMZ_CA);
+  assert.equal(r.amazonOnListing, null);
+  const small = parseItemOffers({ payload: { Summary: { NumberOfOffers: [{ condition: 'new', fulfillmentChannel: 'Amazon', OfferCount: 2 }] }, Offers: offers.slice(0, 2) } }, AMZ_CA);
+  assert.equal(small.amazonOnListing, false);
 });

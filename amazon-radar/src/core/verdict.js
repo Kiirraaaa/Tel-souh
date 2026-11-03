@@ -35,6 +35,10 @@ export function decide(a, criteria = DEFAULT_CRITERIA) {
 
   // 2. Prix de vente connu ?
   if (a.salePrice == null) block("Pas de prix de vente (aucune offre active) : impossible d'estimer le profit.");
+  else if (a.salePriceSource === 'plus bas FBA') warn("Pas de Buy Box en ce moment : le prix utilisé est l'offre FBA la plus basse. Vérifie l'historique dans Keepa.");
+
+  // Code-barres partagé par plusieurs fiches
+  if (a.candidates > 1) warn(`Ce code-barres correspond à ${a.candidates} fiches (${[a.asin, ...(a.altAsins ?? [])].join(', ')}) : vérifie que c'est le même produit (quantité par paquet, marque).`);
 
   // 3. Rentabilité
   const p = a.profit;
@@ -51,6 +55,7 @@ export function decide(a, criteria = DEFAULT_CRITERIA) {
   const o = a.offers;
   if (o) {
     if (c.avoidAmazonOnListing && o.amazonOnListing) warn('Amazon vend lui-même ce produit : Buy Box difficile à obtenir.');
+    if (c.avoidAmazonOnListing && o.amazonOnListing === null) warn("Impossible de savoir si Amazon vend ce produit (plus de 20 offres) : regarde dans SAS.");
     if (o.fbaOfferCount != null && o.fbaOfferCount > c.maxFbaOffers) warn(`${o.fbaOfferCount} vendeurs FBA (max conseillé ${c.maxFbaOffers}).`);
     if (o.fbaOfferCount === 0 && !o.amazonOnListing) ok('Aucun vendeur FBA : opportunité, mais vérifie pourquoi.');
   } else {

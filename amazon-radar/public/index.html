@@ -68,9 +68,9 @@
         <input name="title" placeholder="Produit (facultatif)">
         <input name="supplier" placeholder="Fournisseur / magasin">
         <input name="quantity" type="number" min="1" step="1" placeholder="Qté" required>
-        <input name="unitCost" type="number" min="0" step="0.01" placeholder="Coût unitaire $" required>
-        <input name="expectedSalePrice" type="number" min="0" step="0.01" placeholder="Prix de vente prévu $">
-        <input name="expectedProfit" type="number" step="0.01" placeholder="Profit prévu / unité $">
+        <input name="unitCost" type="number" min="0" step="any" placeholder="Coût unitaire $ (avant taxes)" required>
+        <input name="expectedSalePrice" type="number" min="0" step="any" placeholder="Prix de vente prévu $">
+        <input name="expectedProfit" type="number" step="any" placeholder="Profit prévu / unité $">
         <select name="proof"></select>
         <input name="date" type="date">
         <button class="primary">Ajouter</button>
@@ -92,24 +92,24 @@
       <form id="settingsForm" class="settings">
         <fieldset>
           <legend>Critères d'achat</legend>
-          <label>ROI minimum (%) <input name="minRoi" type="number" min="0" step="1"></label>
-          <label>Profit minimum par unité ($) <input name="minProfit" type="number" min="0" step="0.5"></label>
-          <label>Vendeurs FBA maximum <input name="maxFbaOffers" type="number" min="0" step="1"></label>
-          <label>Rang des ventes maximum <input name="maxSalesRank" type="number" min="1" step="1000"></label>
+          <label>ROI minimum (%) <input name="minRoi" type="number" min="0" step="any" required></label>
+          <label>Profit minimum par unité ($) <input name="minProfit" type="number" min="0" step="any" required></label>
+          <label>Vendeurs FBA maximum <input name="maxFbaOffers" type="number" min="0" step="1" required></label>
+          <label>Rang des ventes maximum <input name="maxSalesRank" type="number" min="1" step="1" required></label>
           <label class="check"><input name="avoidAmazonOnListing" type="checkbox"> Signaler quand Amazon vend le produit</label>
         </fieldset>
         <fieldset>
           <legend>Coûts par unité</legend>
-          <label>Préparation ($) <input name="prepCost" type="number" min="0" step="0.05"></label>
-          <label>Envoi vers Amazon ($) <input name="inboundCost" type="number" min="0" step="0.05"></label>
-          <label>Entreposage prévu ($) <input name="storageCost" type="number" min="0" step="0.05"></label>
-          <label>Autres / retours ($) <input name="otherCost" type="number" min="0" step="0.05"></label>
+          <label>Préparation ($) <input name="prepCost" type="number" min="0" step="any" required></label>
+          <label>Envoi vers Amazon ($) <input name="inboundCost" type="number" min="0" step="any" required></label>
+          <label>Entreposage prévu ($) <input name="storageCost" type="number" min="0" step="any" required></label>
+          <label>Autres / retours ($) <input name="otherCost" type="number" min="0" step="any" required></label>
         </fieldset>
         <fieldset>
           <legend>Taxes (Québec)</legend>
           <label class="check"><input name="taxRegistered" type="checkbox"> Je suis inscrit à la TPS/TVQ (taxes récupérables)</label>
           <label class="check"><input name="purchaseTaxable" type="checkbox"> Mes achats sont taxés</label>
-          <label>Taux combiné (%) <input name="taxRate" type="number" min="0" max="30" step="0.001"></label>
+          <label>Taux combiné (%) <input name="taxRate" type="number" min="0" max="30" step="any" required></label>
           <p class="hint">Pas inscrit : la TPS/TVQ payée sur tes achats (14,975 %) devient un coût, et l'app l'ajoute au calcul. Inscrit : tu la récupères. Les frais Amazon par commande ne sont pas un coût de taxe dans les deux cas.</p>
         </fieldset>
         <div class="actions"><button class="primary">Enregistrer</button><span id="settingsStatus" class="muted"></span></div>
