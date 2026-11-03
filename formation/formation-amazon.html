@@ -1,0 +1,823 @@
+<title>Formation Amazon Québec</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,500..800&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Mise en page : une colonne de lecture ; chaque module s'ouvre sur une « étiquette d'expédition » (le monde du carton FBA). */
+:root {
+  --paper: #f2f4f3;
+  --sheet: #ffffff;
+  --ink: #17201c;
+  --muted: #56645e;
+  --line: #d6ddd9;
+  --kraft: #b8692a;      /* accent : ruban adhésif et carton */
+  --kraft-soft: #f5e6d8;
+  --good: #1d7a47;
+  --good-soft: #e1f2e8;
+  --warn: #8a5b00;
+  --warn-soft: #fbefd6;
+  --bad: #a53131;
+  --bad-soft: #f8e3e3;
+  --display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #121815; --sheet: #1b2320; --ink: #e8eeeb; --muted: #9fb0a8; --line: #2e3a35;
+    --kraft: #e2955a; --kraft-soft: #3a2a1d; --good: #6fd39b; --good-soft: #17342a;
+    --warn: #f0c063; --warn-soft: #3a2f16; --bad: #f19393; --bad-soft: #3d2020; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #121815; --sheet: #1b2320; --ink: #e8eeeb; --muted: #9fb0a8; --line: #2e3a35;
+  --kraft: #e2955a; --kraft-soft: #3a2a1d; --good: #6fd39b; --good-soft: #17342a;
+  --warn: #f0c063; --warn-soft: #3a2f16; --bad: #f19393; --bad-soft: #3d2020; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--paper); color: var(--ink); font: 16px/1.62 var(--body); }
+.wrap { max-width: 760px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 80px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(30px, 6vw, 44px); font-weight: 800; font-stretch: 85%; letter-spacing: -0.5px; }
+h2 { font-size: clamp(24px, 4.6vw, 32px); font-weight: 750; font-stretch: 90%; }
+h3 { font-size: 19px; font-weight: 700; font-stretch: 100%; margin-top: 8px; }
+p { margin: 0; }
+a { color: var(--kraft); }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, label:focus-within { outline: 2px solid var(--kraft); outline-offset: 2px; }
+.mono { font-family: var(--mono); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
+
+/* En-tête */
+.intro { display: grid; gap: 14px; padding-bottom: 22px; border-bottom: 2px solid var(--ink); }
+.intro .lede { font-size: 18px; color: var(--muted); max-width: 62ch; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 18px; font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.progress { display: grid; gap: 6px; margin-top: 4px; }
+.bar { height: 10px; background: var(--sheet); border: 1px solid var(--line); border-radius: 99px; overflow: hidden; }
+.bar span { display: block; height: 100%; width: 0; background: var(--kraft); transition: width .3s ease; }
+.progress small { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+
+/* Sommaire */
+.toc { display: grid; gap: 6px; margin: 22px 0 10px; padding: 0; list-style: none; counter-reset: none; }
+.toc a { display: grid; grid-template-columns: 54px 1fr auto; gap: 10px; align-items: baseline; padding: 10px 12px; text-decoration: none; color: var(--ink); background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; }
+.toc a:hover { border-color: var(--kraft); }
+.toc .n { font-family: var(--mono); color: var(--kraft); font-size: 13px; }
+.toc .t { font-weight: 600; }
+.toc .s { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.toc .s.done { color: var(--good); }
+
+/* Module */
+.module { margin-top: 44px; display: grid; gap: 18px; scroll-margin-top: 12px; }
+.label { background: var(--sheet); border: 2px solid var(--ink); border-radius: 6px; padding: 14px 16px 12px; display: grid; gap: 8px; position: relative; }
+.label::after { content: ""; position: absolute; right: 14px; top: 14px; width: 92px; height: 34px; opacity: .85;
+  background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 4px, var(--ink) 4px 5px, transparent 5px 8px, var(--ink) 8px 11px, transparent 11px 12px); }
+.label .code { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.label h2 { padding-right: 104px; }
+.label .goal { color: var(--muted); }
+.tape { height: 8px; background: var(--kraft); opacity: .35; border-radius: 2px; margin: -6px 24px 0; }
+.prose { display: grid; gap: 12px; }
+.prose ul, .prose ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+.box { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: grid; gap: 10px; }
+.box.key { border-left: 4px solid var(--kraft); }
+.box.trap { background: var(--bad-soft); border-color: transparent; }
+.box.trap h3 { color: var(--bad); }
+.box.note { background: var(--warn-soft); border-color: transparent; font-size: 15px; }
+.box h3 { margin: 0; font-size: 16px; font-stretch: 100%; }
+.tbl { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+td, th { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { font-family: var(--mono); font-weight: 500; font-size: 12px; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+td.num, th.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.total td { font-weight: 600; border-top: 2px solid var(--ink); border-bottom: 0; }
+
+/* Quiz */
+.quiz { display: grid; gap: 14px; }
+.q { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 10px; }
+.q p.ask { font-weight: 600; }
+.opts { display: grid; gap: 6px; }
+.opt { text-align: left; font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+.opt:hover:not(:disabled) { border-color: var(--kraft); }
+.opt:disabled { cursor: default; }
+.opt.right { background: var(--good-soft); border-color: var(--good); }
+.opt.wrong { background: var(--bad-soft); border-color: var(--bad); }
+.why { font-size: 15px; color: var(--muted); }
+
+/* Scénarios « acheter ou passer » */
+.cards { display: grid; gap: 12px; }
+.deal { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 10px; }
+.deal dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px 14px; margin: 0; }
+.deal dt { font-family: var(--mono); font-size: 11px; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); }
+.deal dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.deal .act { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn { font: 600 15px var(--body); padding: 9px 16px; border-radius: 8px; border: 1px solid var(--ink); background: var(--sheet); color: var(--ink); cursor: pointer; }
+.btn.solid { background: var(--ink); color: var(--paper); }
+.btn:disabled { opacity: .55; cursor: default; }
+.flag { display: inline-block; font-family: var(--mono); font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--bad-soft); color: var(--bad); }
+.flag.ok { background: var(--good-soft); color: var(--good); }
+.flag.mid { background: var(--warn-soft); color: var(--warn); }
+
+/* Calculateur */
+.calc { display: grid; gap: 14px; }
+.calc form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px 14px; }
+.calc label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.calc input[type=number] { font: 500 16px var(--mono); padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); width: 100%; }
+.calc .check { display: flex; align-items: center; gap: 8px; color: var(--ink); grid-column: 1 / -1; }
+.out { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.out div { background: var(--paper); border-radius: 8px; padding: 10px 12px; }
+.out b { display: block; font: 600 22px var(--mono); font-variant-numeric: tabular-nums; }
+.out span { font-size: 13px; color: var(--muted); }
+.out .pos b { color: var(--good); }
+.out .neg b { color: var(--bad); }
+
+/* Exercice et fin de module */
+.todo { display: grid; gap: 8px; }
+.todo label { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; cursor: pointer; }
+.todo input { width: 18px; height: 18px; margin-top: 4px; accent-color: var(--kraft); }
+.finish { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 6px; }
+.finish .state { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+pre.mail { white-space: pre-wrap; font: 14px/1.55 var(--mono); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin: 0; overflow-x: auto; }
+.gloss { display: grid; grid-template-columns: minmax(90px, max-content) 1fr; gap: 6px 16px; margin: 0; }
+.gloss dt { font-family: var(--mono); font-weight: 500; color: var(--kraft); }
+.gloss dd { margin: 0; }
+footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; display: grid; gap: 8px; }
+@media (max-width: 480px) {
+  .label::after { width: 60px; height: 26px; }
+  .label h2 { padding-right: 68px; }
+  .toc a { grid-template-columns: 44px 1fr; }
+  .toc .s { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) { .bar span { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header class="intro">
+    <span class="eyebrow">Formation privée · amazon.ca · Québec</span>
+    <h1>Lancer ta revente sur Amazon, du premier scan au wholesale</h1>
+    <p class="lede">Six modules courts pour passer de « j'ai un compte et SellerAmp » à « mon premier envoi est vendu ». Chaque module a un exemple chiffré en dollars canadiens, un quiz et un exercice à faire pour vrai.</p>
+    <div class="facts"><span>6 modules</span><span>≈ 3 h de lecture</span><span>Infos vérifiées en novembre 2026</span></div>
+    <div class="progress" aria-live="polite">
+      <div class="bar"><span id="barFill"></span></div>
+      <small id="barText">0 module terminé sur 6</small>
+    </div>
+  </header>
+
+  <nav aria-label="Modules">
+    <ol class="toc" id="toc">
+      <li><a href="#m1"><span class="n">M01</span><span class="t">Comment l'argent circule</span><span class="s" data-s="m1">à faire</span></a></li>
+      <li><a href="#m2"><span class="n">M02</span><span class="t">Préparer ton compte au Québec</span><span class="s" data-s="m2">à faire</span></a></li>
+      <li><a href="#m3"><span class="n">M03</span><span class="t">Lire SAS et Keepa comme un pro</span><span class="s" data-s="m3">à faire</span></a></li>
+      <li><a href="#m4"><span class="n">M04</span><span class="t">Ta première commande et ton premier envoi</span><span class="s" data-s="m4">à faire</span></a></li>
+      <li><a href="#m5"><span class="n">M05</span><span class="t">Passer au wholesale</span><span class="s" data-s="m5">à faire</span></a></li>
+      <li><a href="#m6"><span class="n">M06</span><span class="t">Tes chiffres et ta routine</span><span class="s" data-s="m6">à faire</span></a></li>
+    </ol>
+  </nav>
+
+  <!-- ===================== MODULE 1 ===================== -->
+  <section class="module" id="m1" data-module="m1">
+    <div class="label">
+      <span class="code">MODULE 01 · X00-BASES</span>
+      <h2>Comment l'argent circule</h2>
+      <p class="goal">Comprendre les trois façons de revendre, ce qu'Amazon garde sur chaque vente, et combien de temps ton argent est immobilisé.</p>
+    </div>
+    <div class="tape" aria-hidden="true"></div>
+
+    <div class="prose">
+      <h3>Trois modèles, un seul pour commencer</h3>
+      <ul>
+        <li><strong>Arbitrage</strong> (en ligne ou en magasin) : tu achètes des produits de marque en solde chez un détaillant et tu les revends plus cher sur une fiche Amazon qui existe déjà. Peu d'argent pour commencer, mais il faut chercher de nouvelles aubaines sans arrêt.</li>
+        <li><strong>Wholesale</strong> : tu achètes en quantité directement à la marque ou à son distributeur, et tu revends sur les fiches existantes. Plus d'argent au départ, mais des factures propres et des commandes qui se répètent.</li>
+        <li><strong>Marque privée</strong> : tu crées ton propre produit. C'est le modèle le plus risqué, et ce n'est pas le sujet de cette formation.</li>
+      </ul>
+      <p>Le chemin conseillé : <strong>arbitrage pendant 2 à 3 mois pour apprendre, puis wholesale</strong> avec les marques qui se sont bien vendues pour toi.</p>
+
+      <h3>FBA ou FBM</h3>
+      <p>Avec <strong>FBA</strong> (Expédié par Amazon), tu envoies ton stock dans un entrepôt Amazon. Amazon emballe, livre, gère le service client et les retours. Ton produit a le badge Prime. Avec <strong>FBM</strong>, tu expédies toi-même chaque commande. Pour débuter, FBA est presque toujours le bon choix : moins de risques pour la santé de ton compte et de meilleures ventes.</p>
+    </div>
+
+    <div class="box key">
+      <h3>Exemple : un jouet de 250 g vendu 24,99 $</h3>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>Ligne</th><th class="num">Montant</th></tr></thead>
+          <tbody>
+            <tr><td>Prix de vente (Buy Box)</td><td class="num">24,99 $</td></tr>
+            <tr><td>Commission Amazon (15 % pour Jouets)</td><td class="num">− 3,75 $</td></tr>
+            <tr><td>Frais FBA (6,36 $ + surcharge carburant de 3,5 %)</td><td class="num">− 6,58 $</td></tr>
+            <tr><td>Étiquette et sac (fait toi-même)</td><td class="num">− 0,25 $</td></tr>
+            <tr><td>Envoi vers l'entrepôt (part de la boîte)</td><td class="num">− 0,30 $</td></tr>
+            <tr><td>Entreposage</td><td class="num">− 0,06 $</td></tr>
+            <tr><td>Prix d'achat en magasin</td><td class="num">− 8,00 $</td></tr>
+            <tr><td>TPS/TVQ sur l'achat (si tu n'es pas inscrit)</td><td class="num">− 1,20 $</td></tr>
+            <tr class="total"><td>Profit par unité</td><td class="num">4,85 $</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>ROI = profit ÷ argent investi = 4,85 ÷ 9,75 = <strong>50 %</strong>. Si tu es inscrit à la TPS/TVQ, tu récupères les 1,20 $ de taxe : profit 6,05 $, ROI 71 %.</p>
+      <p class="why">Du 15 octobre au 14 janvier, Amazon ajoute des frais de période des Fêtes (environ 0,39 $ par unité). Amazon garde environ 40 % du prix de vente sur un petit produit. Retiens ce chiffre.</p>
+    </div>
+
+    <div class="box calc">
+      <h3>Calculateur : essaie avec un produit que tu as vu</h3>
+      <form id="calc" onsubmit="return false">
+        <label>Prix de vente $ <input id="c-price" type="number" step="0.01" min="0" value="24.99"></label>
+        <label>Commission % <input id="c-ref" type="number" step="0.5" min="0" value="15"></label>
+        <label>Frais FBA $ <input id="c-fba" type="number" step="0.01" min="0" value="6.58"></label>
+        <label>Prix d'achat $ <input id="c-cost" type="number" step="0.01" min="0" value="8"></label>
+        <label>Étiquette + envoi $/u <input id="c-prep" type="number" step="0.05" min="0" value="0.55"></label>
+        <label>Entreposage $/u <input id="c-store" type="number" step="0.01" min="0" value="0.06"></label>
+        <label class="check"><input id="c-reg" type="checkbox"> Je suis inscrit à la TPS/TVQ</label>
+      </form>
+      <div class="out" aria-live="polite">
+        <div id="o-profit"><b>—</b><span>profit par unité</span></div>
+        <div id="o-roi"><b>—</b><span>ROI</span></div>
+        <div><b id="o-max">—</b><span>prix d'achat max (ROI 30 %, profit 4 $)</span></div>
+      </div>
+      <p class="why">Les frais FBA réels dépendent du poids et de la taille. SAS et ton app les donnent pour chaque produit ; ici, c'est pour comprendre la mécanique.</p>
+    </div>
+
+    <div class="prose">
+      <h3>Le temps, c'est le vrai coût</h3>
+      <p>Entre le moment où tu paies un produit et le moment où l'argent arrive dans ton compte, compte <strong>6 à 12 semaines</strong> : livraison chez toi, préparation, envoi, réception par Amazon (plus lente en novembre et décembre), vente, puis paiement. Amazon paie environ toutes les 2 semaines et garde l'argent d'une vente environ 7 jours après la livraison au client. Ce que tu achètes en novembre revient surtout en décembre et janvier.</p>
+      <p>Règle : <strong>n'achète jamais d'inventaire avec de l'argent que tu ne pourras pas rembourser comptant</strong>. Le délai de grâce d'une carte de crédit ne couvre qu'une partie du cycle.</p>
+    </div>
+
+    <div class="quiz" data-quiz="m1">
+      <div class="q" data-answer="1">
+        <p class="ask">Ton jouet est vendu en FBA. Qui envoie le colis au client ?</p>
+        <div class="opts"><button class="opt">Toi, par Postes Canada</button><button class="opt">Amazon, depuis son entrepôt</button><button class="opt">Le magasin où tu l'as acheté</button></div>
+        <p class="why" hidden>En FBA, Amazon stocke, emballe et livre. Toi, tu prépares et tu envoies le stock à l'entrepôt une seule fois.</p>
+      </div>
+      <div class="q" data-answer="2">
+        <p class="ask">Tu achètes du stock le 5 novembre. Quand la plus grande partie de l'argent revient-elle, en général ?</p>
+        <div class="opts"><button class="opt">La semaine suivante</button><button class="opt">Dans 6 mois</button><button class="opt">Entre décembre et janvier</button></div>
+        <p class="why" hidden>Le cycle complet prend 6 à 12 semaines. Planifie ton budget en conséquence.</p>
+      </div>
+      <div class="q" data-answer="0">
+        <p class="ask">Profit 3 $, argent investi 10 $. Quel est le ROI ?</p>
+        <div class="opts"><button class="opt">30 %</button><button class="opt">13 %</button><button class="opt">300 %</button></div>
+        <p class="why" hidden>ROI = profit ÷ argent investi = 3 ÷ 10 = 30 %. C'est le minimum conseillé en arbitrage.</p>
+      </div>
+    </div>
+
+    <div class="box todo">
+      <h3>Exercice</h3>
+      <label><input type="checkbox" data-ex="m1-a"><span>Prends 3 produits chez toi, trouve-les sur amazon.ca et fais le calcul ci-dessus avec le prix que tu les paierais en magasin.</span></label>
+    </div>
+    <div class="finish"><button class="btn solid" data-done="m1">Marquer le module comme terminé</button><span class="state" data-state="m1"></span></div>
+  </section>
+
+  <!-- ===================== MODULE 2 ===================== -->
+  <section class="module" id="m2" data-module="m2">
+    <div class="label">
+      <span class="code">MODULE 02 · X00-COMPTE</span>
+      <h2>Préparer ton compte au Québec</h2>
+      <p class="goal">Un compte prêt à vendre, le bon choix pour les taxes et des papiers en ordre avant ton premier achat.</p>
+    </div>
+    <div class="tape" aria-hidden="true"></div>
+
+    <div class="prose">
+      <h3>Seller Central</h3>
+      <ul>
+        <li><strong>Forfait Professionnel : 29,99 $ par mois</strong> sur amazon.ca. Le forfait Individuel coûte 1,49 $ par unité vendue. Le Professionnel devient moins cher à partir d'environ 21 ventes par mois, et surtout, il est obligatoire pour demander l'approbation dans les catégories restreintes et pour créer l'accès qui fait fonctionner ton app.</li>
+        <li><strong>Commence sur amazon.ca seulement.</strong> Ton compte peut aussi vendre aux États-Unis, mais depuis août 2025 les États-Unis n'ont plus d'exemption pour les petits envois, les droits de douane sur les produits venant du Canada changent souvent, et Amazon ne sert pas d'importateur pour toi. On y pensera plus tard, avec un courtier en douane.</li>
+        <li><strong>Même nom, même adresse partout</strong> : pièce d'identité, compte bancaire, Seller Central et factures de fournisseurs. Une différence fait refuser tes factures quand Amazon en demande.</li>
+      </ul>
+
+      <h3>Ton nom d'entreprise</h3>
+      <p>Si tu vends sous ton propre prénom et nom, tu n'as pas besoin de t'immatriculer. Si tu utilises un autre nom (par exemple « Trouvailles MTL »), tu dois t'immatriculer au Registraire des entreprises et tu obtiens un NEQ (environ 40 $, plus une mise à jour annuelle). Le NEQ aide aussi à ouvrir des comptes chez des distributeurs plus tard.</p>
+
+      <h3>TPS et TVQ : la décision qui change ta marge</h3>
+      <ul>
+        <li>Tu es « petit fournisseur » tant que tes ventes ne dépassent pas <strong>30 000 $</strong> sur quatre trimestres. L'inscription est alors volontaire.</li>
+        <li><strong>Pas inscrit</strong> : Amazon perçoit et verse la TPS et la TVQ sur tes ventes à ta place. Simple, mais les <strong>14,975 %</strong> que tu paies sur chaque achat d'inventaire sont perdus. Un achat de 20 $ te coûte vraiment 22,99 $.</li>
+        <li><strong>Inscrit</strong> (auprès de Revenu Québec, pour les deux taxes en même temps) : tu récupères les taxes payées sur ton inventaire et tes outils. En échange, tu fais des déclarations (une fois par an est possible sous 1,5 M$ de revenus) et tu dois rester inscrit au moins un an.</li>
+      </ul>
+      <p>Pour un revendeur qui achète en magasin au Québec, l'inscription est souvent rentable. <strong>Valide-le avec un comptable avant ton premier gros achat</strong> : une rencontre de 30 minutes suffit.</p>
+
+      <h3>Impôt</h3>
+      <p>Au début, reste travailleur autonome : tes revenus vont sur le formulaire TP-80 (Québec) et T2125 (fédéral). Incorporer une entreprise d'une seule personne au Québec est rarement avantageux au début. Garde toutes tes factures 6 ans. L'inventaire n'est pas une dépense quand tu l'achètes : il le devient quand il se vend.</p>
+    </div>
+
+    <div class="box trap">
+      <h3>Piège : la santé de ton compte</h3>
+      <p>Amazon peut suspendre un compte pour des plaintes de propriété intellectuelle ou d'authenticité, même si ton produit est vrai. Surveille chaque semaine Performance → Santé du compte : taux de défauts de commande sous 1 %, note de santé de 200 ou plus. La meilleure protection, c'est une facture de fournisseur à ton nom pour chaque produit.</p>
+    </div>
+
+    <div class="quiz" data-quiz="m2">
+      <div class="q" data-answer="0">
+        <p class="ask">Tu vends sous le nom « Trouvailles MTL ». Dois-tu t'immatriculer au Registraire des entreprises ?</p>
+        <div class="opts"><button class="opt">Oui, ce n'est pas ton prénom et nom</button><button class="opt">Non, jamais pour une vente en ligne</button><button class="opt">Seulement après 30 000 $ de ventes</button></div>
+        <p class="why" hidden>Une personne qui exploite une entreprise sous un autre nom que le sien doit s'immatriculer. Les 30 000 $ concernent la TPS/TVQ, pas le NEQ.</p>
+      </div>
+      <div class="q" data-answer="1">
+        <p class="ask">Tu n'es pas inscrit à la TPS/TVQ et tu achètes un produit 20 $ chez Walmart. Quel coût entres-tu dans SAS ?</p>
+        <div class="opts"><button class="opt">20,00 $</button><button class="opt">22,99 $</button><button class="opt">17,39 $</button></div>
+        <p class="why" hidden>20 $ × 1,14975 = 22,99 $. Sans inscription, la taxe ne se récupère pas : elle fait partie de ton coût. Un ROI de 30 % calculé sur 20 $ tombe à environ 13 % en réalité.</p>
+      </div>
+      <div class="q" data-answer="2">
+        <p class="ask">Amazon reçoit une plainte « produit pas authentique » sur une de tes offres. Quelle preuve a le plus de chances d'être acceptée ?</p>
+        <div class="opts"><button class="opt">Une photo du produit</button><button class="opt">Un reçu de caisse Winners</button><button class="opt">Une facture d'un distributeur, à ton nom et ton adresse</button></div>
+        <p class="why" hidden>Amazon veut pouvoir vérifier la chaîne d'approvisionnement : nom, adresse et coordonnées du fournisseur. Les reçus de détaillants sont souvent refusés.</p>
+      </div>
+    </div>
+
+    <div class="box todo">
+      <h3>Exercice</h3>
+      <label><input type="checkbox" data-ex="m2-a"><span>Dans Seller Central, confirme que la vérification est terminée, que tu es au forfait Professionnel et que le marché actif est le Canada.</span></label>
+      <label><input type="checkbox" data-ex="m2-b"><span>Décide sous quel nom tu vends (le tien ou un nom d'entreprise avec NEQ).</span></label>
+      <label><input type="checkbox" data-ex="m2-c"><span>Prends rendez-vous avec un comptable pour la question TPS/TVQ.</span></label>
+    </div>
+    <div class="finish"><button class="btn solid" data-done="m2">Marquer le module comme terminé</button><span class="state" data-state="m2"></span></div>
+  </section>
+
+  <!-- ===================== MODULE 3 ===================== -->
+  <section class="module" id="m3" data-module="m3">
+    <div class="label">
+      <span class="code">MODULE 03 · X00-SAS</span>
+      <h2>Lire SAS et Keepa comme un pro</h2>
+      <p class="goal">Régler SellerAmp correctement et savoir en 60 secondes si un produit vaut la peine.</p>
+    </div>
+    <div class="tape" aria-hidden="true"></div>
+
+    <div class="prose">
+      <h3>Réglages à faire une seule fois</h3>
+      <ol>
+        <li><strong>Marché amazon.ca</strong> : dans SAS, modifie ton profil actif. Seller Central doit aussi être sur le Canada, sinon les résultats d'admissibilité sont faux.</li>
+        <li><strong>Connecte Seller Central</strong> dans le panneau Alertes. Sans ça, SAS ne peut pas te dire si un produit est restreint <em>pour toi</em> (« Not Eligible », « Restricted Gated »).</li>
+        <li><strong>ROI minimum 30 %</strong> et <strong>profit minimum 4 $</strong>. SAS calcule alors le « Max Cost » : le prix maximum que tu peux payer.</li>
+        <li><strong>Affiche le profit et le prix d'équilibre</strong> dans Quick Info : ils sont cachés par défaut.</li>
+        <li><strong>Entre tes coûts par unité</strong> : étiquette et sac (~0,25 $), envoi (~0,30 à 0,50 $). Si tu n'es pas inscrit aux taxes, ajoute 14,975 % au prix d'achat, car SAS ne gère pas la TVQ.</li>
+      </ol>
+
+      <h3>Les 7 questions à te poser pour chaque produit</h3>
+      <ol>
+        <li><strong>Ai-je le droit de le vendre ?</strong> « Not Eligible » = tu passes. N'achète jamais en espérant être approuvé plus tard.</li>
+        <li><strong>Une alerte rouge ?</strong> Alerte PI jaune ou rouge, marque « Generic », marque privée, matière dangereuse, produit qui fond : tu passes.</li>
+        <li><strong>Le prix d'achat est-il sous le Max Cost ?</strong> Après rabais et remise en argent, mais avec les taxes si tu n'es pas inscrit.</li>
+        <li><strong>Le prix est-il stable ?</strong> Sur Keepa (90 jours), la ligne Buy Box ne doit pas avoir chuté de plus de 15 à 20 %. Méfie-toi d'un prix gonflé par une rupture de stock passagère.</li>
+        <li><strong>Combien de vendeurs ?</strong> Au plus 8 vendeurs FBA près du prix Buy Box. Seuls les vendeurs FBA sont de vrais concurrents.</li>
+        <li><strong>Amazon vend-il lui-même ?</strong> S'il a la Buy Box la plupart du temps, tu passes : il ne la perd presque jamais sur le prix.</li>
+        <li><strong>Combien vais-je en vendre ?</strong> Ta « part » par mois = ventes estimées par mois ÷ (vendeurs FBA proches du prix + toi). N'achète pas plus d'un mois de ta part.</li>
+      </ol>
+    </div>
+
+    <div class="box key">
+      <h3>Lire un graphique Keepa en 3 lignes</h3>
+      <ul>
+        <li><strong>Rang des ventes (BSR)</strong> : plus il est bas, plus ça se vend. Des pics vers le bas fréquents = des ventes régulières. Une ligne plate = pas de ventes.</li>
+        <li><strong>Prix Buy Box</strong> : stable, c'est bon signe. En escalier qui descend, c'est une guerre de prix.</li>
+        <li><strong>Nombre d'offres</strong> : s'il passe de 4 à 30 en deux semaines pendant que le prix baisse, l'aubaine s'est répandue. Tu arrives trop tard.</li>
+      </ul>
+      <p class="why">Sur une fiche avec variations (tailles, couleurs), les ventes affichées sont celles de toutes les variations ensemble. Évite les variations au début.</p>
+    </div>
+
+    <div class="prose"><h3>À toi de jouer : acheter ou passer ?</h3><p>Ton profil : ROI minimum 30 %, profit minimum 4 $.</p></div>
+    <div class="cards" id="deals"></div>
+
+    <div class="quiz" data-quiz="m3">
+      <div class="q" data-answer="2">
+        <p class="ask">Un produit a un ROI de 80 %, mais SAS affiche une alerte PI rouge. Que fais-tu ?</p>
+        <div class="opts"><button class="opt">J'achète : le ROI compense le risque</button><button class="opt">J'achète, mais seulement 2 unités</button><button class="opt">Je passe</button></div>
+        <p class="why" hidden>Une alerte PI rouge veut dire que la marque se plaint souvent des revendeurs. Une seule plainte peut coûter ton compte : aucun ROI ne vaut ça.</p>
+      </div>
+      <div class="q" data-answer="0">
+        <p class="ask">60 ventes par mois, 5 vendeurs FBA près du prix Buy Box. Combien d'unités au maximum pour un premier achat ?</p>
+        <div class="opts"><button class="opt">Environ 10</button><button class="opt">60</button><button class="opt">30</button></div>
+        <p class="why" hidden>60 ÷ (5 + toi) = 10 ventes par mois pour toi. Un mois de ta part, c'est 10 unités.</p>
+      </div>
+    </div>
+
+    <div class="box todo">
+      <h3>Exercice</h3>
+      <label><input type="checkbox" data-ex="m3-a"><span>Fais les 5 réglages SAS ci-dessus.</span></label>
+      <label><input type="checkbox" data-ex="m3-b"><span>Scanne 20 produits (chez toi ou en magasin) et note pour chacun : acheter ou passer, et pourquoi.</span></label>
+      <label><input type="checkbox" data-ex="m3-c"><span>Passe ta liste dans l'onglet « Analyser » de ton app et compare avec SAS.</span></label>
+    </div>
+    <div class="finish"><button class="btn solid" data-done="m3">Marquer le module comme terminé</button><span class="state" data-state="m3"></span></div>
+  </section>
+
+  <!-- ===================== MODULE 4 ===================== -->
+  <section class="module" id="m4" data-module="m4">
+    <div class="label">
+      <span class="code">MODULE 04 · X00-ENVOI</span>
+      <h2>Ta première commande et ton premier envoi</h2>
+      <p class="goal">Acheter 10 à 15 produits, les préparer et les envoyer à Amazon sans erreur.</p>
+    </div>
+    <div class="tape" aria-hidden="true"></div>
+
+    <div class="prose">
+      <h3>Le test : petit et varié</h3>
+      <p><strong>10 à 15 produits différents, 3 à 5 unités chacun, environ 500 à 1 000 $.</strong> Le but n'est pas de faire beaucoup d'argent tout de suite, mais d'apprendre tout le cycle avec un risque limité. Garde la moitié de ton budget pour janvier, quand la concurrence se calme.</p>
+
+      <h3>Où acheter</h3>
+      <ul>
+        <li><strong>Préfère les magasins dont le reçu nomme le produit</strong> : Walmart.ca, Canadian Tire, Best Buy, Indigo. Les reçus de Winners ou HomeSense ne montrent souvent qu'un code de rayon : impossible à défendre en cas de plainte.</li>
+        <li>Sur Walmart.ca, achète ce qui est vendu <strong>par Walmart</strong>, pas par un vendeur tiers du marketplace.</li>
+        <li>Achète en quantités raisonnables : Walmart et Canadian Tire peuvent annuler les commandes qui ressemblent à de la revente. N'utilise jamais plusieurs comptes pour contourner une limite.</li>
+        <li>La remise en argent (Rakuten.ca, cartes de crédit) est un bonus : ne la compte pas dans ton ROI minimum.</li>
+      </ul>
+
+      <h3>Ce que tu n'achètes pas au début</h3>
+      <ul>
+        <li>Emballage en anglais seulement (souvent acheté aux États-Unis) : au Canada, l'étiquette doit être bilingue, et au Québec la Charte de la langue française exige le français sur le produit et l'emballage.</li>
+        <li>Épicerie, suppléments et cosmétiques avec date d'expiration : il faut au moins la durée d'utilisation plus 90 jours restants à l'arrivée chez Amazon.</li>
+        <li>Produits de Noël uniquement : après le 25 décembre, ils ne se vendent plus.</li>
+        <li>Batteries au lithium, aérosols, parfums, vernis : matières dangereuses, procédure spéciale.</li>
+      </ul>
+    </div>
+
+    <div class="box note">
+      <h3>Novembre 2026 : ce qui change pour toi</h3>
+      <p>Les dates limites d'Amazon pour le Black Friday sont passées (fin octobre). Un envoi fait maintenant peut encore attraper les ventes de décembre. Achète seulement des produits qui se vendent vite (moins de 30 jours), envoie le plus tôt possible, et prévois les retours : les achats du 1er novembre au 31 décembre peuvent être retournés jusqu'au 31 janvier.</p>
+    </div>
+
+    <div class="prose">
+      <h3>Préparer : chaque unité porte ton étiquette</h3>
+      <p>Depuis 2026, deux règles ont changé. Amazon a <strong>arrêté son service de préparation et d'étiquetage au Canada le 1er juillet 2026</strong>. Et depuis le 31 mars 2026, un revendeur doit coller une <strong>étiquette FNSKU</strong> (un code qui commence par X00) sur chaque unité, même si le produit a déjà un code-barres. L'étiquette doit cacher le code-barres d'origine.</p>
+      <p>Matériel : une imprimante thermique d'étiquettes, des étiquettes, des sacs transparents (avec avertissement de suffocation si l'ouverture fait 12,7 cm ou plus), du papier bulle, des boîtes et une balance. Compte 100 à 300 $. À partir d'environ 300 unités par mois, un centre de préparation à Montréal (environ 0,80 à 1,25 $ par unité) peut devenir intéressant.</p>
+
+      <h3>Envoyer : « Envoyer à Amazon »</h3>
+      <ol>
+        <li><strong>Crée tes offres</strong> sur les fiches existantes : Catalogue → Ajouter un produit → ASIN → état Neuf → Expédié par Amazon. Ne crée jamais une nouvelle fiche pour une marque connue : depuis juin 2026, c'est réservé à la marque et à ses revendeurs autorisés.</li>
+        <li><strong>Choisis l'inventaire</strong> et indique comment il est emballé.</li>
+        <li><strong>Confirme le transport</strong> : le transporteur partenaire d'Amazon au Canada est UPS, environ 15 $ par boîte de 20 kg (le prix exact s'affiche à cette étape). Boîtes de 22,7 kg maximum.</li>
+        <li><strong>Imprime les étiquettes de boîte</strong> et dépose les boîtes chez UPS.</li>
+      </ol>
+      <p>Il n'y a plus d'entrepôt Amazon au Québec depuis 2025 : Amazon enverra ton stock en Ontario, et c'est lui qui choisit l'entrepôt. En novembre et décembre, la réception peut prendre une à deux semaines.</p>
+    </div>
+
+    <div class="quiz" data-quiz="m4">
+      <div class="q" data-answer="1">
+        <p class="ask">Le produit a déjà un code-barres UPC. Dois-tu mettre une étiquette FNSKU ?</p>
+        <div class="opts"><button class="opt">Non, le code-barres suffit</button><button class="opt">Oui, sur chaque unité</button><button class="opt">Seulement sur la boîte d'expédition</button></div>
+        <p class="why" hidden>Depuis le 31 mars 2026, les revendeurs doivent étiqueter chaque unité avec leur FNSKU, même si le produit a un UPC.</p>
+      </div>
+      <div class="q" data-answer="2">
+        <p class="ask">Tu trouves une super aubaine sur un produit à l'emballage anglais seulement. Tu l'achètes pour amazon.ca ?</p>
+        <div class="opts"><button class="opt">Oui, Amazon ne vérifie pas</button><button class="opt">Oui, si le ROI dépasse 50 %</button><button class="opt">Non, l'étiquetage doit être bilingue</button></div>
+        <p class="why" hidden>Les produits emballés vendus au Canada doivent avoir l'information obligatoire en anglais et en français. Amazon retire les fiches qui ne sont pas conformes.</p>
+      </div>
+      <div class="q" data-answer="0">
+        <p class="ask">Ton envoi part de Laval. Où va-t-il ?</p>
+        <div class="opts"><button class="opt">Dans un entrepôt en Ontario choisi par Amazon</button><button class="opt">À l'entrepôt de Lachine</button><button class="opt">Où tu veux</button></div>
+        <p class="why" hidden>Amazon a fermé ses entrepôts du Québec en 2025, dont celui de Lachine. C'est Amazon qui choisit la destination.</p>
+      </div>
+    </div>
+
+    <div class="box todo">
+      <h3>Exercice</h3>
+      <label><input type="checkbox" data-ex="m4-a"><span>Achète le matériel d'étiquetage.</span></label>
+      <label><input type="checkbox" data-ex="m4-b"><span>Fais ton achat test (10 à 15 produits) et note chaque achat dans le journal de l'app, avec la preuve.</span></label>
+      <label><input type="checkbox" data-ex="m4-c"><span>Crée ton premier envoi et dépose tes boîtes chez UPS.</span></label>
+    </div>
+    <div class="finish"><button class="btn solid" data-done="m4">Marquer le module comme terminé</button><span class="state" data-state="m4"></span></div>
+  </section>
+
+  <!-- ===================== MODULE 5 ===================== -->
+  <section class="module" id="m5" data-module="m5">
+    <div class="label">
+      <span class="code">MODULE 05 · X00-GROS</span>
+      <h2>Passer au wholesale</h2>
+      <p class="goal">Ouvrir tes premiers comptes chez des marques ou des distributeurs canadiens, et savoir analyser une liste de prix.</p>
+    </div>
+    <div class="tape" aria-hidden="true"></div>
+
+    <div class="prose">
+      <h3>Quand tu es prêt</h3>
+      <ul>
+        <li>2 à 3 mois d'achats rentables qui se répètent ;</li>
+        <li>5 000 à 10 000 $ dont tu n'as pas besoin pour vivre (un premier compte coûte souvent 1 500 à 3 000 $, et il faut prévoir le réassort) ;</li>
+        <li>NEQ et numéros de TPS/TVQ (les distributeurs les demandent) ;</li>
+        <li>un courriel à ton nom de domaine (prenom@tonentreprise.ca, pas Gmail) et un site simple.</li>
+      </ul>
+
+      <h3>Trouver des marques</h3>
+      <ol>
+        <li>Pars de ce qui se vend déjà bien pour toi en arbitrage.</li>
+        <li>Cherche des fiches avec plusieurs vendeurs FBA et sans Amazon : la marque tolère les revendeurs.</li>
+        <li>Sur le site de la marque, cherche « wholesale », « devenir détaillant » ou « distributeurs », ou demande qui est son distributeur au Canada.</li>
+        <li>Salons professionnels : le Toronto Gift + Home Market (fin janvier 2027) pour les cadeaux, la maison et les jouets ; SIAL Canada pour l'alimentation.</li>
+        <li>Privilégie l'emballage bilingue : les marques et distributeurs canadiens plutôt que du stock américain.</li>
+      </ol>
+      <p><strong>Pas Faire.com</strong> : ses conditions interdisent de revendre sur Amazon, et Amazon n'accepte pas ses factures.</p>
+
+      <h3>Attends-toi à des refus</h3>
+      <p>Un vendeur canadien rapporte environ 95 refus sur 100 distributeurs contactés. Un rythme de 20 contacts par semaine donne en général 2 ou 3 oui. C'est normal : c'est un jeu de volume, comme la prospection.</p>
+    </div>
+
+    <div class="box">
+      <h3>Modèle de courriel</h3>
+      <pre class="mail" id="mail">Objet : Demande de compte grossiste – [Ton entreprise], détaillant en ligne au Québec
+
+Bonjour,
+
+Je m'appelle [Prénom Nom], de [Ton entreprise] (NEQ [numéro], inscrite à la TPS/TVQ), un détaillant en ligne basé à [ville], au Québec.
+
+Nous vendons [type de produits] en ligne à travers le Canada, avec des fiches complètes en français et en anglais pour la clientèle québécoise. Vos produits [nom de la gamme] correspondent bien à ce que nos clients recherchent.
+
+Nous aimerions ouvrir un compte grossiste. Pourriez-vous nous envoyer :
+- votre liste de prix de gros ;
+- la commande minimum et les conditions de paiement ;
+- votre politique de vente en ligne (prix minimum annoncé, places de marché autorisées, dont Amazon.ca).
+
+Nous respectons les politiques de prix des marques et nous protégeons la qualité de leurs fiches.
+
+Merci, et au plaisir d'échanger,
+[Prénom Nom]
+[Téléphone] · [courriel] · [site web]</pre>
+      <div class="finish"><button class="btn" id="copyMail">Copier le courriel</button><span class="state" id="copyState"></span></div>
+      <p class="why">Envoie-le à l'équipe des ventes, pas au service client. Relance par téléphone, puis par un deuxième courriel une semaine plus tard. Présente-toi comme détaillant en ligne : mentionner Amazon en premier fait souvent fuir les marques.</p>
+    </div>
+
+    <div class="box key">
+      <h3>Exemple : une liste de prix arrive</h3>
+      <p>Un produit se vend 29,99 $ (catégorie à 15 %). Commission 4,50 $, frais FBA environ 6,97 $, étiquette 0,25 $, envoi 0,50 $. Pour un ROI de 30 %, ton prix de gros maximum est d'environ <strong>13,49 $</strong> si tu es inscrit à la TPS/TVQ, ou <strong>11,73 $</strong> si tu ne l'es pas.</p>
+      <p>Avec ton app, importe la liste de prix du fournisseur (codes-barres et prix) : elle trouve les ASIN, vérifie si tu peux vendre chaque produit et calcule le profit. Ensuite, vérifie un par un les meilleurs produits dans SAS (Keepa, alertes).</p>
+    </div>
+
+    <div class="prose">
+      <h3>Les factures qui débloquent les catégories</h3>
+      <p>Pour être approuvé dans une catégorie ou une marque restreinte, Amazon veut généralement une facture :</p>
+      <ul>
+        <li>d'un fabricant ou d'un distributeur autorisé (jamais un détaillant ni un liquidateur) ;</li>
+        <li>datée de moins de 180 jours, payée, et non modifiée (tu peux masquer les prix) ;</li>
+        <li>à ton nom et ton adresse <strong>exacts</strong> de Seller Central, avec les coordonnées complètes du fournisseur ;</li>
+        <li>souvent pour 10 unités ou plus. Certaines marques en demandent beaucoup plus : ouvre la demande d'approbation avant de commander pour voir ce qu'Amazon exige.</li>
+      </ul>
+      <p>Demande aussi au fournisseur un courriel daté qui confirme que tu peux vendre sur Amazon.ca. Respecte les prix minimums annoncés (MAP) : un fournisseur peut fermer ton compte si tu vends en dessous.</p>
+    </div>
+
+    <div class="quiz" data-quiz="m5">
+      <div class="q" data-answer="1">
+        <p class="ask">Tu trouves une belle marque sur Faire.com. Tu peux commander là pour revendre sur Amazon ?</p>
+        <div class="opts"><button class="opt">Oui, c'est un site de gros</button><button class="opt">Non, Faire l'interdit et Amazon refuse ses factures</button><button class="opt">Oui, si la marque est canadienne</button></div>
+        <p class="why" hidden>Contacte plutôt la marque directement pour ouvrir un compte et obtenir une permission écrite.</p>
+      </div>
+      <div class="q" data-answer="2">
+        <p class="ask">Une marque inscrite au Brand Registry n'a pas encore de fiche sur amazon.ca. Peux-tu créer la fiche ?</p>
+        <div class="opts"><button class="opt">Oui, le premier qui la crée la contrôle</button><button class="opt">Oui, avec une facture</button><button class="opt">Non, sauf si la marque t'a donné un rôle de vendeur</button></div>
+        <p class="why" hidden>Depuis juin 2026, seuls les vendeurs à qui la marque a donné un rôle dans le Brand Registry peuvent créer des fiches pour elle.</p>
+      </div>
+    </div>
+
+    <div class="box todo">
+      <h3>Exercice (quand tu y arrives)</h3>
+      <label><input type="checkbox" data-ex="m5-a"><span>Fais une liste de 20 marques à partir de tes meilleures ventes.</span></label>
+      <label><input type="checkbox" data-ex="m5-b"><span>Envoie tes 5 premiers courriels avec le modèle.</span></label>
+    </div>
+    <div class="finish"><button class="btn solid" data-done="m5">Marquer le module comme terminé</button><span class="state" data-state="m5"></span></div>
+  </section>
+
+  <!-- ===================== MODULE 6 ===================== -->
+  <section class="module" id="m6" data-module="m6">
+    <div class="label">
+      <span class="code">MODULE 06 · X00-CHIFFRES</span>
+      <h2>Tes chiffres et ta routine</h2>
+      <p class="goal">Un budget réaliste, une routine de travail et les 6 chiffres à regarder chaque semaine.</p>
+    </div>
+    <div class="tape" aria-hidden="true"></div>
+
+    <div class="tbl box">
+      <h3>Budget de départ (estimation)</h3>
+      <table>
+        <thead><tr><th>Poste</th><th class="num">Arbitrage</th><th class="num">Wholesale</th></tr></thead>
+        <tbody>
+          <tr><td>Inventaire de départ</td><td class="num">500 – 1 500 $</td><td class="num">3 000 – 10 000 $</td></tr>
+          <tr><td>Matériel (étiquettes, sacs, boîtes)</td><td class="num">100 – 300 $</td><td class="num">100 – 300 $</td></tr>
+          <tr><td>Forfait Amazon</td><td class="num">29,99 $/mois</td><td class="num">29,99 $/mois</td></tr>
+          <tr><td>SellerAmp (tu l'as déjà) et Keepa</td><td class="num">≈ 30 – 60 $/mois</td><td class="num">≈ 30 – 60 $/mois</td></tr>
+          <tr><td>Réserve pour imprévus</td><td class="num">30 % de l'inventaire</td><td class="num">2× la 1re commande</td></tr>
+        </tbody>
+      </table>
+      <p class="why">Ces fourchettes viennent de calculs et de guides de vendeurs, pas de statistiques officielles. Ton premier mois rentable au total (en comptant les outils) arrive en général entre le 3e et le 6e mois, parce que tu réinvestis ton argent.</p>
+    </div>
+
+    <div class="prose">
+      <h3>Ta semaine type (10 à 20 heures)</h3>
+      <ul>
+        <li><strong>Recherche</strong> : scanner en ligne et en magasin, passer les meilleurs dans l'app.</li>
+        <li><strong>Achats</strong> : noter chaque achat et sa preuve dans le journal.</li>
+        <li><strong>Préparation et envoi</strong> : un envoi par semaine ou aux deux semaines.</li>
+        <li><strong>Bilan du dimanche</strong> : 30 minutes avec les 6 chiffres ci-dessous.</li>
+      </ul>
+
+      <h3>Les 6 chiffres de ton bilan</h3>
+      <ol>
+        <li><strong>Argent investi et argent revenu</strong> : la seule façon de savoir si l'entreprise tourne.</li>
+        <li><strong>ROI réel comparé au ROI prévu</strong>, par produit : tes prévisions sont-elles bonnes ?</li>
+        <li><strong>Unités par âge</strong> : 0-60 jours, 61-90, 91-180, plus de 180 (frais d'entreposage prolongé).</li>
+        <li><strong>Retours</strong> : surtout en janvier.</li>
+        <li><strong>Santé du compte</strong> : défauts de commande sous 1 %, aucune plainte sans réponse.</li>
+        <li><strong>Unités sans facture</strong> : l'app les compte. Ce chiffre doit baisser avec le temps.</li>
+      </ol>
+
+      <h3>Les règles qui protègent ton argent</h3>
+      <ul>
+        <li>Rachète seulement ce qui s'est vendu en moins de 30 jours au prix prévu.</li>
+        <li>Baisse le prix de ce qui ne bouge pas après 45 à 60 jours. Ne garde pas un produit pour son prix idéal.</li>
+        <li>Si un produit ne peut pas se vendre avant le 15 janvier au-dessus de ton ROI minimum, ne l'achète pas pour la période des Fêtes.</li>
+        <li>Garde 50 % de ton budget pour janvier et février.</li>
+      </ul>
+    </div>
+
+    <div class="quiz" data-quiz="m6">
+      <div class="q" data-answer="0">
+        <p class="ask">Un produit ne s'est pas vendu après 60 jours. Que fais-tu ?</p>
+        <div class="opts"><button class="opt">Je baisse le prix pour récupérer mon argent</button><button class="opt">J'attends : il finira par se vendre</button><button class="opt">J'en rachète pour baisser mon coût moyen</button></div>
+        <p class="why" hidden>L'argent bloqué ne travaille pas, et après 180 jours les frais d'entreposage augmentent. Mieux vaut un petit profit (ou une petite perte) maintenant.</p>
+      </div>
+      <div class="q" data-answer="1">
+        <p class="ask">Après 2 mois, tu as fait 6 achats rentables qui se répètent et tu as 2 000 $ disponibles. Tu passes au wholesale ?</p>
+        <div class="opts"><button class="opt">Oui, tout de suite</button><button class="opt">Pas encore : vise 5 000 $ et tes numéros de taxes d'abord</button><button class="opt">Jamais, l'arbitrage suffit</button></div>
+        <p class="why" hidden>Avec 2 000 $, une seule commande de gros bloque tout ton argent. Continue l'arbitrage, fais grossir ton capital et prépare tes papiers.</p>
+      </div>
+    </div>
+
+    <div class="box todo">
+      <h3>Exercice</h3>
+      <label><input type="checkbox" data-ex="m6-a"><span>Écris ton budget de départ et ta réserve.</span></label>
+      <label><input type="checkbox" data-ex="m6-b"><span>Bloque 30 minutes chaque dimanche dans ton agenda pour ton bilan.</span></label>
+    </div>
+    <div class="finish"><button class="btn solid" data-done="m6">Marquer le module comme terminé</button><span class="state" data-state="m6"></span></div>
+  </section>
+
+  <section class="module" id="lexique">
+    <div class="label">
+      <span class="code">ANNEXE · X00-LEXIQUE</span>
+      <h2>Lexique</h2>
+      <p class="goal">Les mots que tu verras partout.</p>
+    </div>
+    <dl class="gloss">
+      <dt>ASIN</dt><dd>Le numéro unique d'un produit sur Amazon (ex. B08N5WRWNW).</dd>
+      <dt>FNSKU</dt><dd>Ton code d'étiquette pour un produit en FBA (commence par X00). À coller sur chaque unité.</dd>
+      <dt>Buy Box</dt><dd>Le bouton « Ajouter au panier ». Le vendeur qui l'a fait presque toutes les ventes.</dd>
+      <dt>BSR</dt><dd>Rang des ventes dans une catégorie. Plus il est bas, plus le produit se vend.</dd>
+      <dt>ROI</dt><dd>Profit ÷ argent investi. Minimum conseillé : 30 % en arbitrage.</dd>
+      <dt>FBA / FBM</dt><dd>Expédié par Amazon / expédié par toi.</dd>
+      <dt>Ungating</dt><dd>L'approbation d'Amazon pour vendre dans une catégorie ou une marque restreinte.</dd>
+      <dt>Alerte PI</dt><dd>Alerte de SAS : la marque se plaint souvent des revendeurs (propriété intellectuelle).</dd>
+      <dt>Keepa</dt><dd>L'historique du prix, du rang et du nombre de vendeurs d'un produit (intégré à SAS).</dd>
+      <dt>Max Cost</dt><dd>Dans SAS : le prix d'achat maximum pour respecter ton ROI et ton profit minimums.</dd>
+      <dt>NEQ</dt><dd>Numéro d'entreprise du Québec, obtenu en s'immatriculant au Registraire des entreprises.</dd>
+      <dt>CTI / RTI</dt><dd>Crédits de TPS et remboursements de TVQ : ce que tu récupères si tu es inscrit.</dd>
+      <dt>MOQ</dt><dd>Commande minimum d'un fournisseur.</dd>
+      <dt>MAP</dt><dd>Prix minimum annoncé imposé par une marque.</dd>
+      <dt>SP-API</dt><dd>L'accès technique à ton compte Seller Central, utilisé par ton app.</dd>
+    </dl>
+  </section>
+
+  <footer>
+    <p>Basé sur des recherches de novembre 2026 : pages d'Amazon, de Revenu Québec, de SellerAmp, forums de vendeurs et guides spécialisés. Les règles et les frais d'Amazon changent souvent. Avant une décision d'argent, vérifie dans Seller Central (Aide) et, pour les taxes, avec un comptable.</p>
+    <p>Points encore incertains : les montants exacts des frais FBA par poids au Canada, le maintien de la surcharge carburant de 3,5 %, et la fenêtre exacte de retours des Fêtes sur amazon.ca.</p>
+    <p><button class="btn" id="reset">Recommencer la formation</button> <span class="state" id="resetState"></span></p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var KEY = 'formation-amazon-v1';
+  var state = { done: {}, ex: {}, quiz: {}, deals: {} };
+  try { var raw = localStorage.getItem(KEY); if (raw) { var s = JSON.parse(raw); state.done = s.done || {}; state.ex = s.ex || {}; state.quiz = s.quiz || {}; state.deals = s.deals || {}; } } catch (e) {}
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  var MODULES = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'];
+
+  function money(n) { return n.toLocaleString('fr-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $'; }
+
+  // ---- Progression ----
+  function renderProgress() {
+    var n = MODULES.filter(function (m) { return state.done[m]; }).length;
+    document.getElementById('barFill').style.width = (n / MODULES.length * 100) + '%';
+    document.getElementById('barText').textContent = n + (n > 1 ? ' modules terminés' : ' module terminé') + ' sur ' + MODULES.length;
+    MODULES.forEach(function (m) {
+      var tag = document.querySelector('[data-s="' + m + '"]');
+      var btn = document.querySelector('[data-done="' + m + '"]');
+      var st = document.querySelector('[data-state="' + m + '"]');
+      var d = !!state.done[m];
+      tag.textContent = d ? 'terminé' : 'à faire';
+      tag.classList.toggle('done', d);
+      btn.textContent = d ? 'Rouvrir le module' : 'Marquer le module comme terminé';
+      btn.classList.toggle('solid', !d);
+      st.textContent = d ? 'Terminé. Passe au module suivant.' : '';
+    });
+  }
+  document.querySelectorAll('[data-done]').forEach(function (b) {
+    b.addEventListener('click', function () { var m = b.getAttribute('data-done'); state.done[m] = !state.done[m]; save(); renderProgress(); });
+  });
+
+  // ---- Exercices ----
+  document.querySelectorAll('[data-ex]').forEach(function (cb) {
+    var id = cb.getAttribute('data-ex');
+    cb.checked = !!state.ex[id];
+    cb.addEventListener('change', function () { state.ex[id] = cb.checked; save(); });
+  });
+
+  // ---- Quiz ----
+  document.querySelectorAll('.q').forEach(function (q, qi) {
+    var answer = Number(q.getAttribute('data-answer'));
+    var opts = q.querySelectorAll('.opt');
+    var why = q.querySelector('.why');
+    var id = 'q' + qi;
+    function reveal(choice) {
+      opts.forEach(function (o, i) {
+        o.disabled = true;
+        if (i === answer) o.classList.add('right');
+        if (i === choice && i !== answer) o.classList.add('wrong');
+      });
+      why.hidden = false;
+      why.textContent = (choice === answer ? 'Exact. ' : 'Pas tout à fait. ') + why.textContent.replace(/^(Exact\. |Pas tout à fait\. )/, '');
+    }
+    opts.forEach(function (o, i) {
+      o.type = 'button';
+      o.addEventListener('click', function () { state.quiz[id] = i; save(); reveal(i); });
+    });
+    if (state.quiz[id] !== undefined) reveal(state.quiz[id]);
+  });
+
+  // ---- Scénarios ----
+  var DEALS = [
+    { title: 'Jeu de société familial', facts: [['Admissible', 'Oui'], ['Prix Buy Box', '34,99 $'], ['Ton coût (taxes incl.)', '14,90 $'], ['ROI', '42 %'], ['Profit', '6,30 $'], ['Vendeurs FBA', '4'], ['Amazon sur la fiche', 'Non'], ['Keepa 90 j', 'Prix stable']], flags: [], answer: 'buy',
+      why: 'Tout passe : admissible, au-dessus de tes minimums, peu de vendeurs, Amazon absent, prix stable. Achète, en respectant ta part du marché.' },
+    { title: 'Écouteurs sans fil de marque', facts: [['Admissible', 'Oui'], ['Prix Buy Box', '79,99 $'], ['Ton coût (taxes incl.)', '38,00 $'], ['ROI', '61 %'], ['Profit', '23,10 $'], ['Vendeurs FBA', '3'], ['Amazon sur la fiche', 'Non'], ['Keepa 90 j', 'Stable']], flags: ['Alerte PI rouge', 'Batterie au lithium'], answer: 'skip',
+      why: 'Alerte PI rouge et batterie au lithium (matière dangereuse) : deux raisons de passer, peu importe le profit.' },
+    { title: 'Lot de contenants de cuisine', facts: [['Admissible', 'Oui'], ['Prix Buy Box', '27,99 $'], ['Ton coût (taxes incl.)', '9,20 $'], ['ROI', '78 %'], ['Profit', '7,90 $'], ['Vendeurs FBA', '28 (4 il y a 2 semaines)'], ['Amazon sur la fiche', 'Non'], ['Keepa 90 j', 'Buy Box en baisse']], flags: [], answer: 'skip',
+      why: 'Le nombre de vendeurs a explosé et le prix descend : l\'aubaine s\'est répandue. Quand ton stock arrivera, le prix aura encore baissé.' },
+    { title: 'Crème pour les mains (épicerie fine)', facts: [['Admissible', 'Non (approbation requise)'], ['Prix Buy Box', '18,99 $'], ['Ton coût (taxes incl.)', '5,75 $'], ['ROI', '66 %'], ['Profit', '4,40 $'], ['Vendeurs FBA', '2'], ['Amazon sur la fiche', 'Non'], ['Keepa 90 j', 'Stable']], flags: ['Date d\'expiration'], answer: 'skip',
+      why: 'Tu n\'as pas le droit de la vendre aujourd\'hui, et un reçu de magasin ne suffira pas pour être approuvé. N\'achète jamais en espérant l\'approbation.' },
+  ];
+  var box = document.getElementById('deals');
+  DEALS.forEach(function (d, i) {
+    var card = document.createElement('article'); card.className = 'deal';
+    var h = document.createElement('h3'); h.textContent = d.title; card.appendChild(h);
+    var flagsRow = document.createElement('div');
+    if (d.flags.length) d.flags.forEach(function (f) { var s = document.createElement('span'); s.className = 'flag'; s.textContent = f; flagsRow.appendChild(s); flagsRow.appendChild(document.createTextNode(' ')); });
+    else { var s = document.createElement('span'); s.className = 'flag ok'; s.textContent = 'Aucune alerte SAS'; flagsRow.appendChild(s); }
+    card.appendChild(flagsRow);
+    var dl = document.createElement('dl');
+    d.facts.forEach(function (f) { var w = document.createElement('div'); var dt = document.createElement('dt'); dt.textContent = f[0]; var dd = document.createElement('dd'); dd.textContent = f[1]; w.appendChild(dt); w.appendChild(dd); dl.appendChild(w); });
+    card.appendChild(dl);
+    var act = document.createElement('div'); act.className = 'act';
+    var buy = document.createElement('button'); buy.className = 'btn'; buy.type = 'button'; buy.textContent = 'Acheter';
+    var skip = document.createElement('button'); skip.className = 'btn'; skip.type = 'button'; skip.textContent = 'Passer';
+    act.appendChild(buy); act.appendChild(skip); card.appendChild(act);
+    var why = document.createElement('p'); why.className = 'why'; why.hidden = true; card.appendChild(why);
+    function show(choice) {
+      buy.disabled = skip.disabled = true;
+      var ok = choice === d.answer;
+      why.hidden = false;
+      why.textContent = (ok ? 'Bonne décision. ' : 'À revoir. ') + d.why;
+      if (ok) (choice === 'buy' ? buy : skip).classList.add('solid');
+    }
+    buy.addEventListener('click', function () { state.deals[i] = 'buy'; save(); show('buy'); });
+    skip.addEventListener('click', function () { state.deals[i] = 'skip'; save(); show('skip'); });
+    if (state.deals[i]) show(state.deals[i]);
+    box.appendChild(card);
+  });
+
+  // ---- Calculateur (même formule que l'app Amazon Radar) ----
+  var TAX = 0.14975;
+  function num(id) { var v = parseFloat(document.getElementById(id).value); return isFinite(v) && v >= 0 ? v : 0; }
+  function calc() {
+    var price = num('c-price'), ref = num('c-ref') / 100, fba = num('c-fba'), cost = num('c-cost'), extra = num('c-prep'), store = num('c-store');
+    var reg = document.getElementById('c-reg').checked;
+    var fees = Math.max(price * ref, price > 0 ? 0.40 : 0) + fba;
+    var t = reg ? 0 : TAX;
+    var invested = cost * (1 + t) + extra;
+    var profit = price - fees - store - invested;
+    var roi = invested > 0 ? profit / invested : 0;
+    var P = price - fees - store;
+    var max = Math.min((P / 1.3 - extra) / (1 + t), (P - 4 - extra) / (1 + t));
+    var po = document.getElementById('o-profit'), ro = document.getElementById('o-roi');
+    po.querySelector('b').textContent = money(profit);
+    ro.querySelector('b').textContent = Math.round(roi * 100) + ' %';
+    po.className = profit >= 4 ? 'pos' : 'neg';
+    ro.className = roi >= 0.3 ? 'pos' : 'neg';
+    document.getElementById('o-max').textContent = max > 0 ? money(Math.floor(max * 100) / 100) : 'aucun';
+  }
+  document.querySelectorAll('#calc input').forEach(function (i) { i.addEventListener('input', calc); });
+  calc();
+
+  // ---- Copier le courriel ----
+  document.getElementById('copyMail').addEventListener('click', function () {
+    var text = document.getElementById('mail').textContent;
+    var st = document.getElementById('copyState');
+    function fallback() {
+      var r = document.createRange(); r.selectNodeContents(document.getElementById('mail'));
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      st.textContent = 'Texte sélectionné : copie-le avec Ctrl+C ou Cmd+C.';
+    }
+    try {
+      navigator.clipboard.writeText(text).then(function () { st.textContent = 'Copié.'; }, fallback);
+    } catch (e) { fallback(); }
+  });
+
+  // ---- Recommencer (confirmation dans la page) ----
+  var resetBtn = document.getElementById('reset'), armed = false;
+  resetBtn.addEventListener('click', function () {
+    if (!armed) { armed = true; resetBtn.textContent = 'Confirmer : tout effacer'; document.getElementById('resetState').textContent = 'Tes réponses et ta progression seront effacées.'; return; }
+    state = { done: {}, ex: {}, quiz: {}, deals: {} }; save(); location.reload();
+  });
+
+  renderProgress();
+})();
+</script>
