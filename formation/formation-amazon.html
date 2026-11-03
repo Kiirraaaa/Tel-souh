@@ -209,11 +209,12 @@ footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
             <tr><td>Entreposage</td><td class="num">− 0,06 $</td></tr>
             <tr><td>Prix d'achat en magasin</td><td class="num">− 8,00 $</td></tr>
             <tr><td>TPS/TVQ sur l'achat (si tu n'es pas inscrit)</td><td class="num">− 1,20 $</td></tr>
-            <tr class="total"><td>Profit par unité</td><td class="num">4,85 $</td></tr>
+            <tr><td>TPS/TVQ sur étiquette, envoi et entreposage (si tu n'es pas inscrit)</td><td class="num">− 0,09 $</td></tr>
+            <tr class="total"><td>Profit par unité</td><td class="num">4,76 $</td></tr>
           </tbody>
         </table>
       </div>
-      <p>ROI = profit ÷ argent investi = 4,85 ÷ 9,75 = <strong>50 %</strong>. Si tu es inscrit à la TPS/TVQ, tu récupères les 1,20 $ de taxe : profit 6,05 $, ROI 71 %.</p>
+      <p>ROI = profit ÷ argent investi = 4,76 ÷ 9,83 = <strong>48 %</strong>. Si tu es inscrit à la TPS/TVQ, tu récupères toutes ces taxes : profit 6,05 $, ROI 71 %. Note : la commission et les frais FBA ne sont normalement pas taxés pour toi, mais l'abonnement, l'entreposage et l'envoi le sont.</p>
       <p class="why">Du 15 octobre au 14 janvier, Amazon ajoute des frais de période des Fêtes (environ 0,39 $ par unité). Amazon garde environ 40 % du prix de vente sur un petit produit. Retiens ce chiffre.</p>
     </div>
 
@@ -441,7 +442,7 @@ footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
       <ol>
         <li><strong>Crée tes offres</strong> sur les fiches existantes : Catalogue → Ajouter un produit → ASIN → état Neuf → Expédié par Amazon. Ne crée jamais une nouvelle fiche pour une marque connue : depuis juin 2026, c'est réservé à la marque et à ses revendeurs autorisés.</li>
         <li><strong>Choisis l'inventaire</strong> et indique comment il est emballé.</li>
-        <li><strong>Confirme le transport</strong> : le transporteur partenaire d'Amazon au Canada est UPS, environ 15 $ par boîte de 20 kg (le prix exact s'affiche à cette étape). Amazon peut aussi ajouter des frais de placement (environ 0,27 $ par unité) : regarde l'estimation à cette étape. Boîtes de 22,5 kg (50 lb) et 63,5 cm par côté au maximum, avec une étiquette « charge lourde » au-dessus de 15 kg.</li>
+        <li><strong>Confirme le transport</strong> : le transporteur partenaire d'Amazon au Canada est UPS, environ 15 $ par boîte de 20 kg (le prix exact s'affiche à cette étape). Amazon peut aussi ajouter des frais de placement (environ 0,27 $ par unité) : regarde l'estimation à cette étape. Si l'option UPS partenaire ne t'est pas offerte, choisis ton propre transporteur (UPS, Purolator, Canpar) et entre les numéros de suivi. Boîtes de 22,5 kg (50 lb) et 63,5 cm par côté au maximum, avec une étiquette « charge lourde » au-dessus de 15 kg.</li>
         <li><strong>Imprime les étiquettes de boîte</strong> et dépose les boîtes chez UPS.</li>
       </ol>
       <p>Il n'y a plus d'entrepôt Amazon au Québec depuis 2025 : Amazon enverra ton stock en Ontario, et c'est lui qui choisit l'entrepôt. En novembre et décembre, la réception peut prendre une à deux semaines.</p>
@@ -532,7 +533,7 @@ Merci, et au plaisir d'échanger,
 
     <div class="box key">
       <h3>Exemple : une liste de prix arrive</h3>
-      <p>Un produit se vend 29,99 $ (catégorie à 15 %). Commission 4,50 $, frais FBA environ 6,97 $, étiquette 0,25 $, envoi 0,50 $. Pour un ROI de 30 %, ton prix de gros maximum est d'environ <strong>13,49 $</strong> si tu es inscrit à la TPS/TVQ, ou <strong>11,73 $</strong> si tu ne l'es pas.</p>
+      <p>Un produit se vend 29,99 $ (catégorie à 15 %). Commission 4,50 $, frais FBA environ 6,97 $, étiquette 0,25 $, envoi 0,50 $. Pour un ROI de 30 %, ton prix de gros maximum est d'environ <strong>13,49 $</strong> si tu es inscrit à la TPS/TVQ, ou <strong>11,64 $</strong> si tu ne l'es pas.</p>
       <p>Avec ton app, importe la liste de prix du fournisseur (codes-barres et prix) : elle trouve les ASIN, vérifie si tu peux vendre chaque produit et calcule le profit. Ensuite, vérifie un par un les meilleurs produits dans SAS (Keepa, alertes).</p>
     </div>
 
@@ -783,11 +784,12 @@ Merci, et au plaisir d'échanger,
     var reg = document.getElementById('c-reg').checked;
     var fees = Math.max(price * ref, price > 0 ? 0.40 : 0) + fba;
     var t = reg ? 0 : TAX;
-    var invested = cost * (1 + t) + extra;
-    var profit = price - fees - store - invested;
+    var invested = cost * (1 + t) + extra * (1 + t);
+    var profit = price - fees - store * (1 + t) - invested;
     var roi = invested > 0 ? profit / invested : 0;
-    var P = price - fees - store;
-    var max = Math.min((P / 1.3 - extra) / (1 + t), (P - 4 - extra) / (1 + t));
+    var P = price - fees - store * (1 + t);
+    var ex = extra * (1 + t);
+    var max = Math.min((P / 1.3 - ex) / (1 + t), (P - 4 - ex) / (1 + t));
     var po = document.getElementById('o-profit'), ro = document.getElementById('o-roi');
     po.querySelector('b').textContent = money(profit);
     ro.querySelector('b').textContent = Math.round(roi * 100) + ' %';

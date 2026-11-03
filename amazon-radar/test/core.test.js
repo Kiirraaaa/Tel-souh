@@ -217,3 +217,14 @@ test('CSV : colonnes de la feuille Google Sheets de SAS', () => {
   assert.equal(items[0].source, 'https://www.walmart.ca/p/1');
   assert.equal(items[0].notes, 'à vérifier');
 });
+
+test('profit : non inscrit, taxe sur préparation, envoi et entreposage', () => {
+  const s = { prepCost: 0.25, inboundCost: 0.3, storageCost: 0.06 };
+  const p = computeProfit({ salePrice: 24.99, amazonFees: 10.33, buyCost: 8, settings: s });
+  assert.equal(p.serviceTax, 0.09);
+  assert.equal(p.landedCost, 9.83); // 8 + 1,20 + 0,25 + 0,30 + taxe sur 0,55
+  assert.equal(p.profit, 4.76);
+  const reg = computeProfit({ salePrice: 24.99, amazonFees: 10.33, buyCost: 8, settings: { ...s, taxRegistered: true } });
+  assert.equal(reg.serviceTax, 0);
+  assert.equal(reg.profit, 6.05);
+});

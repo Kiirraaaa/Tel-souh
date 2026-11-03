@@ -165,7 +165,8 @@ function renderResults() {
     add('Amazon vend ?', r.offers ? (r.offers.amazonOnListing === null ? 'Inconnu' : r.offers.amazonOnListing ? 'Oui' : 'Non') : '—');
     if (r.estSales != null) add('Ventes / mois (SAS)', r.estSales);
     if (r.fairShare != null) add('Ta part / mois', String(r.fairShare).replace('.', ','));
-    if (r.profit?.purchaseTax || r.profit?.feeTax) add('Taxes non récupérées', money((r.profit.purchaseTax || 0) + (r.profit.feeTax || 0)));
+    const lostTax = r.profit ? (r.profit.purchaseTax || 0) + (r.profit.serviceTax || 0) + (r.profit.feeTax || 0) : 0;
+    if (lostTax > 0) add('Taxes non récupérées', money(lostTax));
 
     const ul = card.querySelector('.reasons');
     for (const reason of r.reasons) ul.append(el('li', { class: reason.level, text: reason.text }));
