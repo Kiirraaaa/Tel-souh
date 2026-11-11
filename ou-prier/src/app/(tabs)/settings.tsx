@@ -3,7 +3,16 @@ import { useState, type ReactNode } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 
 import { ChoiceRow, type Choice } from '@/components/ChoiceRow';
-import { Banner, Card, ListRow, RowDivider, Screen, SegmentedControl, Text } from '@/components/ui';
+import {
+  Banner,
+  Card,
+  ListRow,
+  RowDivider,
+  Screen,
+  SegmentedControl,
+  Text,
+  TAB_SCREEN_EDGES,
+} from '@/components/ui';
 import { useLocation } from '@/features/location/LocationProvider';
 import { usePlaces } from '@/features/places/PlacesProvider';
 import { isPlaceError } from '@/features/places/types';
@@ -94,7 +103,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <Screen testID="settings-screen">
+    <Screen edges={TAB_SCREEN_EDGES} testID="settings-screen">
       <Section title={t('settings.prayerSection')}>
         <Card padded={false}>
           <ChoiceRow

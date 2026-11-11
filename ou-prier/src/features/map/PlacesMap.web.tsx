@@ -56,8 +56,12 @@ export function PlacesMap({ ref, style, testID, ...props }: Props) {
 
   return (
     <View
-      style={[styles.container, { backgroundColor: props.colors.background }, style]}
-      pointerEvents={props.interactive === false ? 'none' : 'auto'}
+      style={[
+        styles.container,
+        { backgroundColor: props.colors.background },
+        props.interactive === false && styles.inert,
+        style,
+      ]}
       testID={testID}>
       {createElement('iframe', {
         ref: frame,
@@ -75,5 +79,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     overflow: 'hidden',
+  },
+  /** A preview map lets clicks through to whatever is underneath (the scrolling page). */
+  inert: {
+    pointerEvents: 'none',
   },
 });

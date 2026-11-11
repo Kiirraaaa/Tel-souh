@@ -45,6 +45,8 @@ export const PAGE_SCRIPT = String.raw`
 
   var reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var finePointer = !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+  var appleTouch = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var tiles = config.tiles || {};
   var maxZoom = num(tiles.maxZoom) ? tiles.maxZoom : 19;
   var start = validLatLng(config.initialCenter) ? config.initialCenter : { lat: 0, lng: 0 };
@@ -57,6 +59,9 @@ export const PAGE_SCRIPT = String.raw`
     zoomControl: false,
     worldCopyJump: true,
     zoomSnap: 0.5,
+    // Leaflet only simulates the long press where it recognises Safari. An iPhone WebView
+    // does not call itself Safari, yet needs the simulation just the same.
+    tapHold: appleTouch || (L.Browser.touchNative && L.Browser.safari && L.Browser.mobile),
     fadeAnimation: !reduceMotion,
     zoomAnimation: !reduceMotion,
     markerZoomAnimation: !reduceMotion
@@ -306,13 +311,14 @@ export const PAGE_SCRIPT = String.raw`
     }
   }
 
-  var HANDLERS = ['dragging', 'touchZoom', 'doubleClickZoom', 'scrollWheelZoom', 'boxZoom', 'keyboard'];
+  var HANDLERS = ['dragging', 'touchZoom', 'doubleClickZoom', 'scrollWheelZoom', 'boxZoom', 'keyboard', 'tapHold'];
   function setInteractive(enabled) {
     for (var i = 0; i < HANDLERS.length; i++) {
       var handler = map[HANDLERS[i]];
-      if (handler) { if (enabled) handler.enable(); else handler.disable(); }
+      // Only what the map was created with comes back (the long-press simulation is off
+      // wherever the system reports long presses itself).
+      if (handler) { if (enabled && map.options[HANDLERS[i]] !== false) handler.enable(); else handler.disable(); }
     }
-    if (map.tap) { if (enabled) map.tap.enable(); else map.tap.disable(); }
     document.body.style.pointerEvents = enabled ? '' : 'none';
   }
 
@@ -343,8 +349,23 @@ export const PAGE_SCRIPT = String.raw`
   map.on('click', function (e) {
     post({ type: 'mapPress', position: { lat: e.latlng.lat, lng: wrapLng(e.latlng.lng) } });
   });
+  // One long press must count once, even where the system and Leaflet both notice it — and
+  // however late the system says so (some only do when the finger lifts).
+  var fingerDown = false;
+  var lastFingerUp = 0;
+  var pressReported = false;
+  var lastLongPress = 0;
+  function fingerUp(e) { fingerDown = !!(e.touches && e.touches.length); lastFingerUp = Date.now(); }
+  document.addEventListener('touchstart', function () { fingerDown = true; pressReported = false; }, true);
+  document.addEventListener('touchend', fingerUp, true);
+  document.addEventListener('touchcancel', fingerUp, true);
   map.on('contextmenu', function (e) {
     if (e.originalEvent && e.originalEvent.preventDefault) e.originalEvent.preventDefault();
+    var now = Date.now();
+    var byFinger = fingerDown || now - lastFingerUp < 700;
+    if (byFinger ? pressReported : now - lastLongPress < 800) return;
+    if (byFinger) pressReported = true;
+    lastLongPress = now;
     post({ type: 'longPress', position: { lat: e.latlng.lat, lng: wrapLng(e.latlng.lng) } });
   });
 
@@ -364,6 +385,11 @@ export const PAGE_SCRIPT = String.raw`
           var zoom = num(command.zoom) ? Math.max(3, Math.min(maxZoom, command.zoom)) : map.getZoom();
           if (reduceMotion) map.setView([command.center.lat, command.center.lng], zoom, { animate: false });
           else map.flyTo([command.center.lat, command.center.lng], zoom, { duration: 0.6 });
+        }
+        break;
+      case 'setView':
+        if (validLatLng(command.center) && num(command.zoom)) {
+          map.setView([command.center.lat, command.center.lng], Math.max(3, Math.min(maxZoom, command.zoom)), { animate: false });
         }
         break;
       case 'fitBounds':

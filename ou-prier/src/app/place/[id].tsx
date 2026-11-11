@@ -37,7 +37,7 @@ import { usePrayerStatus } from '@/features/prayer/usePrayerStatus';
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
 import { confirmAsync, directionsUrl, openLink, publicMapUrl, shareText } from '@/lib/actions';
-import { APP_ORIGIN } from '@/lib/config';
+import { APP_URL } from '@/lib/config';
 import { radius, spacing, useTheme } from '@/theme';
 
 const TILES = getDefaultTiles();
@@ -150,9 +150,7 @@ export default function PlaceScreen() {
   };
 
   const onShare = async () => {
-    const link = APP_ORIGIN
-      ? `${APP_ORIGIN}/place/${encodeURIComponent(place.id)}`
-      : publicMapUrl(place);
+    const link = APP_URL ? `${APP_URL}/place/${encodeURIComponent(place.id)}` : publicMapUrl(place);
     const outcome = await shareText(`${t('place.shareText', { name: title })}\n${link}`);
     if (outcome === 'copied') setNotice(link);
   };

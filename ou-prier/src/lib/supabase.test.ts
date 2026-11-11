@@ -235,4 +235,28 @@ describe('SupabaseLite', () => {
       'aborted',
     );
   });
+
+  it('uses the platform fetch the way browsers require (never as a method of the client)', async () => {
+    const original = globalThis.fetch;
+    const receivers: unknown[] = [];
+    // Browsers throw "Illegal invocation" when fetch runs with a `this` other than the window.
+    globalThis.fetch = function (this: unknown) {
+      receivers.push(this);
+      if (this !== undefined && this !== globalThis) {
+        return Promise.reject(new TypeError('Illegal invocation'));
+      }
+      return Promise.resolve({ ok: true, status: 200, text: async () => '[]' });
+    } as unknown as typeof fetch;
+    try {
+      const client = new SupabaseLite({
+        url: 'https://project.supabase.co',
+        key: 'k'.repeat(30),
+        store: { load: async () => null, save: async () => true, clear: async () => undefined },
+      });
+      await expect(client.rpc('places_in_bounds', {})).resolves.toEqual([]);
+      expect(receivers).toHaveLength(1);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });

@@ -33,6 +33,8 @@ export const prayer: Messages['prayer'] = {
   qiblaTurn: 'Turn until the arrow points up.',
   qiblaStatic: 'The top of the dial is north.',
   compassEnable: 'Enable the compass',
+  compassNeedsLocation:
+    'To turn, the phone compass needs access to your position. It stays on your device.',
   compassCalibrate:
     'Compass accuracy is low: move the phone in a figure of 8, away from metal objects.',
   compassAccessibility: 'Compass: the qibla is at {bearing}',

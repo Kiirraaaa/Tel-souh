@@ -394,9 +394,7 @@ export default function MapScreen() {
           style={StyleSheet.absoluteFill}
         />
 
-        <View
-          pointerEvents="box-none"
-          style={[styles.top, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={[styles.top, { paddingTop: insets.top + spacing.sm }]}>
           <PrayerBanner live={live} onPress={() => router.navigate('/prayers')} />
 
           <View style={styles.searchRow}>
@@ -474,7 +472,7 @@ export default function MapScreen() {
           ) : null}
         </View>
 
-        <View pointerEvents="box-none" style={styles.fabs}>
+        <View style={styles.fabs}>
           <IconButton
             icon="crosshairs-gps"
             variant="floating"
@@ -570,6 +568,7 @@ const styles = StyleSheet.create({
   },
   top: {
     position: 'absolute',
+    pointerEvents: 'box-none',
     top: 0,
     left: 0,
     right: 0,
@@ -605,6 +604,7 @@ const styles = StyleSheet.create({
   },
   fabs: {
     position: 'absolute',
+    pointerEvents: 'box-none',
     right: spacing.md,
     bottom: spacing.xl,
     alignItems: 'flex-end',

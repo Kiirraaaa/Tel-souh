@@ -102,7 +102,9 @@ export class SupabaseLite {
   constructor(options: SupabaseOptions) {
     this.url = options.url.replace(/\/+$/, '');
     this.key = options.key;
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    // Wrapped, never stored bare: browsers refuse to run their `fetch` as a method of
+    // another object ("Illegal invocation"), which calling `this.fetchImpl(...)` would do.
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
     this.store = options.store ?? defaultStore;
     this.now = options.now ?? Date.now;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;

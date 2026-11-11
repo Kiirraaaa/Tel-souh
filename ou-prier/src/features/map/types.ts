@@ -102,6 +102,8 @@ export type MapCommand =
   | { type: 'setInteractive'; enabled: boolean }
   | { type: 'setTheme'; colorScheme: 'light' | 'dark'; colors: MapColors }
   | { type: 'flyTo'; center: LatLng; zoom?: number }
+  /** Moves at once, without animation (restoring the view after the page restarted). */
+  | { type: 'setView'; center: LatLng; zoom: number }
   | { type: 'fitBounds'; bounds: Bounds; paddingPx?: number };
 
 /** Sent by the page to the app. */

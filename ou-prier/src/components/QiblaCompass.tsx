@@ -1,5 +1,5 @@
 import { useIsFocused } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import { Banner, Button, Card, Icon, Text } from '@/components/ui';
 import { useLocation } from '@/features/location/LocationProvider';
@@ -21,12 +21,17 @@ const ALIGNED_WITHIN = 5;
  * dial stays north-up and the bearing is given in degrees.
  */
 export function QiblaCompass() {
-  const { effective } = useLocation();
+  const location = useLocation();
+  const { effective } = location;
   const { colors } = useTheme();
   const { t, bearing } = useI18n();
   const focused = useIsFocused();
-  // The sensor only runs while this screen is visible.
-  const compass = useHeading(focused && effective != null);
+  // On phones the system only shares the compass with apps allowed to use the position —
+  // including for someone who chose a city by hand. Say so instead of showing a dial that
+  // silently never turns. (Browsers have their own, separate compass permission.)
+  const compassBlocked = Platform.OS !== 'web' && location.status !== 'granted';
+  // The sensor only runs while this screen is visible; it starts as soon as it is allowed.
+  const compass = useHeading(focused && effective != null && !compassBlocked);
 
   if (!effective) return null;
 
@@ -81,6 +86,21 @@ export function QiblaCompass() {
             onPress={() => void compass.requestPermission()}
           />
         ) : null}
+        {compassBlocked ? (
+          <View style={styles.permission} testID="compass-permission">
+            <Text variant="caption" color="textSecondary" align="center">
+              {t('prayer.compassNeedsLocation')}
+            </Text>
+            {location.canAskAgain && location.status !== 'unavailable' ? (
+              <Button
+                title={t('map.locationAllow')}
+                icon="crosshairs-gps"
+                variant="secondary"
+                onPress={() => void location.request()}
+              />
+            ) : null}
+          </View>
+        ) : null}
         {lowAccuracy ? <Banner tone="warning" message={t('prayer.compassCalibrate')} /> : null}
       </View>
     </Card>
@@ -89,6 +109,10 @@ export function QiblaCompass() {
 
 const styles = StyleSheet.create({
   content: {
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  permission: {
     alignItems: 'center',
     gap: spacing.sm,
   },

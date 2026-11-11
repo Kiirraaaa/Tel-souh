@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useCallback, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -19,8 +19,10 @@ export type ScreenProps = {
   /** Add the standard horizontal and vertical padding. Turn off for full-bleed content like the map. */
   padded?: boolean;
   /**
-   * Safe-area edges to respect. Screens under a navigation header should leave out `top`,
-   * screens above the tab bar should leave out `bottom`.
+   * Safe-area edges to respect. The default suits a screen under a navigation header: sides
+   * and bottom (so nothing ends up under the Android navigation bar or the iPhone home
+   * indicator). Screens above the tab bar must leave out `bottom` — the tab bar already
+   * accounts for it — and screens without a header add `top`.
    */
   edges?: readonly Edge[];
   /** Move the content up when the keyboard opens (forms). */
@@ -31,7 +33,40 @@ export type ScreenProps = {
   contentStyle?: StyleProp<ViewStyle>;
 };
 
-const DEFAULT_EDGES: readonly Edge[] = ['left', 'right'];
+const DEFAULT_EDGES: readonly Edge[] = ['left', 'right', 'bottom'];
+
+/** Edges for a screen shown above the tab bar, which takes care of the bottom inset itself. */
+export const TAB_SCREEN_EDGES: readonly Edge[] = ['left', 'right'];
+
+/**
+ * Keeps its content above the on-screen keyboard, on iOS and on Android.
+ *
+ * Android apps are now drawn edge to edge, so the system no longer shrinks the window when
+ * the keyboard opens: the padding has to be added here on both platforms. React Native works
+ * out the overlap from the view's position inside its parent, so it must be told how far the
+ * view really is from the top of the window (navigation header, status bar) — measured here
+ * rather than guessed, since that distance differs between devices and presentation styles.
+ */
+function AboveKeyboard({ children }: { children: ReactNode }) {
+  const wrapper = useRef<ComponentRef<typeof View>>(null);
+  const [offset, setOffset] = useState(0);
+  const measure = useCallback(() => {
+    wrapper.current?.measureInWindow((_x, y) => {
+      if (Number.isFinite(y)) setOffset(Math.max(0, y));
+    });
+  }, []);
+
+  // Browsers move the page themselves when their keyboard opens.
+  if (Platform.OS === 'web') return <>{children}</>;
+
+  return (
+    <View ref={wrapper} style={styles.flex} onLayout={measure}>
+      <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={offset}>
+        {children}
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
 
 export function Screen({
   children,
@@ -80,16 +115,7 @@ export function Screen({
       edges={edges}
       style={[styles.flex, { backgroundColor: colors.background }]}
       testID={testID}>
-      {keyboardAvoiding ? (
-        <KeyboardAvoidingView
-          style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}>
-          {content}
-        </KeyboardAvoidingView>
-      ) : (
-        content
-      )}
+      {keyboardAvoiding ? <AboveKeyboard>{content}</AboveKeyboard> : content}
     </SafeAreaView>
   );
 }

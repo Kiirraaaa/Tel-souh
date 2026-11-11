@@ -72,12 +72,13 @@ function Navigation() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: t('common.appName') }} />
         <Stack.Screen name="welcome" options={{ headerShown: false, title: t('common.appName') }} />
         <Stack.Screen name="place/[id]" options={{ title: '' }} />
-        <Stack.Screen name="add" options={{ title: t('add.titleNew'), presentation: 'modal' }} />
-        <Stack.Screen
-          name="report/[id]"
-          options={{ title: t('report.title'), presentation: 'modal' }}
-        />
-        <Stack.Screen name="search" options={{ title: t('search.title'), presentation: 'modal' }} />
+        {/*
+          Plain pushed screens, not modal sheets: on iPhone a sheet is dismissed by dragging
+          down — the very gesture used to move a map — and it has no back button.
+        */}
+        <Stack.Screen name="add" options={{ title: t('add.titleNew') }} />
+        <Stack.Screen name="report/[id]" options={{ title: t('report.title') }} />
+        <Stack.Screen name="search" options={{ title: t('search.title') }} />
         <Stack.Screen name="my-places" options={{ title: t('myPlaces.title') }} />
         <Stack.Screen name="guidelines" options={{ title: t('guidelines.title') }} />
         <Stack.Screen name="privacy" options={{ title: t('privacy.title') }} />

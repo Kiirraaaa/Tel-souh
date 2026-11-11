@@ -1,11 +1,12 @@
-import { useCallback, useImperativeHandle, useRef, type Ref } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { useCallback, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { Linking, Platform, StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
 import { APP_ORIGIN, APP_VERSION } from '@/lib/config';
 
 import { commandScript, useMapBridge } from './bridge';
+import { decideNavigation } from './navigation-policy';
 import type { MapCommand, PlacesMapHandle, PlacesMapProps } from './types';
 
 /**
@@ -19,8 +20,6 @@ import type { MapCommand, PlacesMapHandle, PlacesMapProps } from './types';
  */
 const BASE_URL = `${APP_ORIGIN || 'https://localhost'}/`;
 
-const sameAddress = (a: string, b: string) => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
-
 type Props = PlacesMapProps & { ref?: Ref<PlacesMapHandle> };
 
 /**
@@ -33,6 +32,9 @@ type NoExtraProps = Record<never, never>;
 /** The map on iOS and Android: Leaflet inside a WebView. The web version is `PlacesMap.web.tsx`. */
 export function PlacesMap({ ref, style, testID, ...props }: Props) {
   const webview = useRef<WebView<NoExtraProps>>(null);
+  /** Changing the key creates a brand-new WebView: the only reliable way to restart the page. */
+  const [generation, setGeneration] = useState(0);
+  const firstLoadPending = useRef(true);
 
   const send = useCallback((command: MapCommand) => {
     webview.current?.injectJavaScript(commandScript(command));
@@ -48,25 +50,39 @@ export function PlacesMap({ ref, style, testID, ...props }: Props) {
 
   /** The page itself may load; anything else (attribution links) opens in the browser. */
   const onShouldStartLoad = useCallback((request: ShouldStartLoadRequest) => {
-    const { url } = request;
-    if (sameAddress(url, BASE_URL) || url.startsWith('about:')) return true;
-    if (request.isTopFrame === false) return false;
-    if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => undefined);
-    return false;
+    const decision = decideNavigation(request, {
+      baseUrl: BASE_URL,
+      firstLoadPending: firstLoadPending.current,
+      platform: Platform.OS,
+    });
+    firstLoadPending.current = false;
+    if (decision === 'external') void Linking.openURL(request.url).catch(() => undefined);
+    return decision === 'allow';
   }, []);
 
-  /** The system may kill a WebView's process to free memory: reload and replay the state. */
+  /**
+   * The system may kill a WebView's process to free memory (typically while the user is in
+   * another app, such as the maps app opened for directions). `reload()` cannot bring back a
+   * page that was given as a string, so the WebView is replaced; the bridge then replays the
+   * markers and returns the map to where it was.
+   */
   const recover = useCallback(() => {
     markReloading();
-    webview.current?.reload();
+    firstLoadPending.current = true;
+    setGeneration((current) => current + 1);
   }, [markReloading]);
 
   return (
     <View
-      style={[styles.container, { backgroundColor: props.colors.background }, style]}
-      pointerEvents={props.interactive === false ? 'none' : 'auto'}
+      style={[
+        styles.container,
+        { backgroundColor: props.colors.background },
+        props.interactive === false && styles.inert,
+        style,
+      ]}
       testID={testID}>
       <WebView<NoExtraProps>
+        key={generation}
         ref={webview}
         source={{ html, baseUrl: BASE_URL }}
         originWhitelist={['*']}
@@ -99,6 +115,10 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     overflow: 'hidden',
+  },
+  /** A preview map lets touches through to whatever is underneath (the scrolling page). */
+  inert: {
+    pointerEvents: 'none',
   },
   webview: {
     flex: 1,

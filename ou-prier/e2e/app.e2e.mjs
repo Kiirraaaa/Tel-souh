@@ -336,19 +336,84 @@ try {
   });
 
   console.log('adding a place');
-  await check('refuses an incomplete place and says what is missing', async () => {
+  const pickFrame = () => page.frameLocator('[data-testid="pick-map"] iframe');
+  /** Metres between the picked position and where the phone is, read from what is shown. */
+  const shownMetres = (screen) => {
+    const match = /(\d+(?:[.,]\d+)?)\s*(m|km)\b/.exec(screen);
+    if (!match) return null;
+    const value = Number(match[1].replace(',', '.'));
+    return match[2] === 'km' ? value * 1000 : value;
+  };
+
+  await check('starts with the position, on a full-screen map with a fixed pin', async () => {
     await id('add-place').click();
+    await id('position-picker').waitFor();
+    expect((await id('add-screen').count()) === 0, 'the form is shown at the same time');
+    await pickFrame().locator('#pick').waitFor({ state: 'visible' });
+    expect((await pickFrame().locator('.pm').count()) === 0, 'other places clutter the picker');
+    const box = await id('pick-map').boundingBox();
+    expect(box.height > 400, `the map is only ${Math.round(box.height)} px tall`);
+    expect(
+      (await text(id('position-picker'))).includes('Déplacez la carte'),
+      'the hint is missing',
+    );
+    await shot('04-pick-position');
+  });
+
+  await check('dragging the map under the pin chooses another position', async () => {
+    const box = await id('pick-map').boundingBox();
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    // 180 px to the right at zoom 17 moves the pin about 150 m to the west.
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 180, from.y, { steps: 12 });
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    await settle();
+    await id('confirm-position').click();
     await id('add-screen').waitFor();
+    expect((await id('position-picker').count()) === 0, 'the picker stayed on screen');
+    await page.frameLocator('[data-testid="position-preview"] iframe').locator('.pm').waitFor();
+    await settle(300);
+    await shot('04-add-form');
+  });
+
+  await check('refuses an incomplete place and says what is missing', async () => {
     await id('submit-place').click();
     await id('form-errors').waitFor();
     const screen = await text(id('add-screen'));
-    expect(screen.includes('Ce champ est obligatoire.'), 'field error missing');
+    expect(screen.split('Ce champ est obligatoire.').length - 1 === 2, 'name and kind expected');
+  });
+
+  await check('a corrected field stops being shown as wrong', async () => {
+    await id('field-name').fill('  Librairie   du Savoir ');
+    const screen = await text(id('add-screen'));
+    expect(
+      screen.split('Ce champ est obligatoire.').length - 1 === 1,
+      'the name is still marked as missing',
+    );
+    await id('category-shop').click();
+    await id('form-errors').waitFor({ state: 'detached' });
+    expect(
+      !(await text(id('add-screen'))).includes('Ce champ est obligatoire.'),
+      'an error message stayed after everything was corrected',
+    );
+  });
+
+  await check('the position can be adjusted without losing what was typed', async () => {
+    await id('adjust-position').click();
+    await id('position-picker').waitFor();
+    await pickFrame().locator('#pick').waitFor({ state: 'visible' });
+    await id('cancel-position').click();
+    await id('add-screen').waitFor();
+    expect(
+      (await id('field-name').inputValue()) === '  Librairie   du Savoir ',
+      'the name was lost',
+    );
   });
 
   let placeUrl = '';
   await check('saves a place on the device and opens it', async () => {
-    await id('field-name').fill('  Librairie   du Savoir ');
-    await id('category-shop').click();
     await id('amenity-ask_staff').click();
     await id('amenity-wudu').click();
     await id('field-notes').fill('Demander à la caisse, salle au fond.');
@@ -358,6 +423,9 @@ try {
     await id('place-screen').waitFor();
     const screen = await text(id('place-screen'));
     expect(screen.includes('Librairie du Savoir'), 'name not normalized');
+    // The place is where the pin was dragged to, not where the phone is.
+    const metres = shownMetres(screen);
+    expect(metres != null && metres >= 110 && metres <= 190, `distance shown: ${metres} m`);
     expect(screen.includes('Commerce'), 'category');
     expect(screen.includes('Sur cet appareil'), 'trust badge');
     expect(screen.includes('Accord du responsable'), 'owner consent');

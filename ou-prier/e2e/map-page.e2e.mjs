@@ -29,9 +29,9 @@ function loadMapModules() {
   for (const name of ['map-html', 'page-script', 'leaflet-assets.generated', 'bridge-command']) {
     const source =
       name === 'bridge-command'
-        ? // Only commandScript is needed from bridge.ts; the rest of that file imports React.
+        ? // Only commandScript is needed from bridge-core.ts; the rest of it imports app modules.
           /export function commandScript[\s\S]*?\n}\n/.exec(
-            readFileSync(join(root, 'src/features/map/bridge.ts'), 'utf8'),
+            readFileSync(join(root, 'src/features/map/bridge-core.ts'), 'utf8'),
           )[0]
         : readFileSync(join(root, `src/features/map/${name}.ts`), 'utf8');
     const { outputText } = ts.transpileModule(source, {
@@ -211,8 +211,8 @@ async function openWeb(browser, mapHtml, tileLog, contextOptions) {
 }
 
 /** The map as the native apps show it: top-level page + ReactNativeWebView bridge. */
-async function openNative(browser, mapHtml, tileLog) {
-  const context = await newContext(browser, tileLog);
+async function openNative(browser, mapHtml, tileLog, contextOptions) {
+  const context = await newContext(browser, tileLog, contextOptions);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -249,6 +249,70 @@ async function waitFor(api, predicate, what, timeout = 5000) {
 const lastRegion = (events) =>
   [...events].reverse().find((event) => event.type === 'regionChange')?.region;
 const count = (api, selector) => api.frame().locator(selector).count();
+
+/** How an iPhone's in-app web view names itself: an iPhone, but not "Safari". */
+const IPHONE_WEBVIEW =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 OuPrier/1.0.0';
+const ANDROID_WEBVIEW =
+  'Mozilla/5.0 (Linux; Android 15; Pixel 8 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 OuPrier/1.0.0';
+
+/** Puts one finger on the page; the returned function lifts it. */
+async function fingerDown(api, at) {
+  const client = await api.context.newCDPSession(api.page);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  return {
+    slideTo: async (to) => {
+      for (let step = 1; step <= 8; step += 1) {
+        await sleep(16);
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [
+            { x: at.x + ((to.x - at.x) * step) / 8, y: at.y + ((to.y - at.y) * step) / 8 },
+          ],
+        });
+      }
+    },
+    lift: async () => {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await client.detach();
+    },
+  };
+}
+/** One finger: down, optionally slid, held for a while, then lifted. */
+async function finger(api, from, holdMs, to) {
+  const touch = await fingerDown(api, from);
+  if (to) await touch.slideTo(to);
+  await sleep(holdMs);
+  await touch.lift();
+}
+
+/** Records every "context menu" event the page receives, and whether Leaflet made it up. */
+const watchContextMenu = (api) =>
+  api.frame().evaluate(() => {
+    window.__menus = [];
+    if (window.__menusWatched) return;
+    window.__menusWatched = true;
+    window.addEventListener(
+      'contextmenu',
+      (event) => window.__menus.push(event._simulated ? 'simulated' : 'system'),
+      true,
+    );
+  });
+const menusSeen = (api) => api.frame().evaluate(() => window.__menus.slice());
+/**
+ * What a phone's system does when it notices a long press itself: it sends the page a
+ * "context menu" event. (Headless Chromium does not do it for emulated fingers.)
+ */
+const systemLongPress = (api, at) =>
+  api.frame().evaluate(({ x, y }) => {
+    document
+      .elementFromPoint(x, y)
+      .dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+      );
+  }, at);
+const longPresses = async (api) =>
+  (await api.events()).filter((event) => event.type === 'longPress');
 
 /* ---------- scenarios shared by both transports ---------- */
 
@@ -467,6 +531,31 @@ async function commonScenarios(label, api, tileLog) {
     await waitFor(api, (list) => lastRegion(list)?.zoom === 15, 'back home');
   });
 
+  await check(`${label}: setView jumps to a saved view at once`, async () => {
+    await api.clearEvents();
+    const started = Date.now();
+    await api.send({ type: 'setView', center: { lat: 48.8566, lng: 2.3522 }, zoom: 13.5 });
+    const events = await waitFor(
+      api,
+      (list) => {
+        const region = lastRegion(list);
+        return region && Math.abs(region.center.lat - 48.8566) < 0.0005 && region.zoom === 13.5;
+      },
+      'setView region',
+    );
+    const region = lastRegion(events);
+    expect(Math.abs(region.center.lng - 2.3522) < 0.0005, `lng ${region.center.lng}`);
+    // No animation: the report comes as soon as the map's own short delay allows.
+    expect(Date.now() - started < 600, `took ${Date.now() - started} ms`);
+    // A zoom outside what the tiles offer is brought back inside.
+    await api.clearEvents();
+    await api.send({ type: 'setView', center: CENTER, zoom: 99 });
+    await waitFor(api, (list) => lastRegion(list)?.zoom === 19, 'clamped zoom');
+    await api.clearEvents();
+    await api.send({ type: 'setView', center: CENTER, zoom: 15 });
+    await waitFor(api, (list) => lastRegion(list)?.zoom === 15, 'back home');
+  });
+
   await check(`${label}: pick mode shows the centre pin and hides the places`, async () => {
     await api.send({ type: 'setPickMode', enabled: true });
     await api.frame().locator('#pick').waitFor({ state: 'visible' });
@@ -482,6 +571,8 @@ async function commonScenarios(label, api, tileLog) {
   });
 
   await check(`${label}: malformed commands are ignored without breaking the page`, async () => {
+    await sleep(300);
+    await api.clearEvents();
     for (const bad of [
       null,
       42,
@@ -499,6 +590,9 @@ async function commonScenarios(label, api, tileLog) {
         ],
       },
       { type: 'flyTo', center: { lat: 999, lng: 0 } },
+      { type: 'setView', center: { lat: 999, lng: 0 }, zoom: 12 },
+      { type: 'setView', center: { lat: 10, lng: 10 } },
+      { type: 'setView', center: { lat: 10, lng: 10 }, zoom: '12' },
       { type: 'fitBounds', bounds: { south: 'a' } },
       { type: 'setUserLocation', location: { lat: null } },
       {
@@ -509,8 +603,12 @@ async function commonScenarios(label, api, tileLog) {
     ]) {
       await api.send(bad);
     }
-    await sleep(150);
+    await sleep(300);
     expect(api.errors.length === 0, `page errors: ${api.errors.join(' | ')}`);
+    expect(
+      !(await api.events()).some((event) => event.type === 'regionChange'),
+      'a malformed command moved the map',
+    );
     // The last valid list is still what is shown, except the invalid entries of the bad list.
     await api.send({ type: 'setMarkers', markers: MARKERS });
     await api.send({ type: 'setTheme', colorScheme: 'light', colors: COLORS });
@@ -713,6 +811,148 @@ try {
     expect(animation === 'none', `animation: ${animation}`);
     await api.context.close();
   });
+
+  console.log('fingers');
+  const PRESS = { x: 120, y: 260 };
+  for (const [device, userAgent] of [
+    ['iPhone', IPHONE_WEBVIEW],
+    ['Android', ANDROID_WEBVIEW],
+  ]) {
+    const api = await openNative(browser, html(), [], {
+      hasTouch: true,
+      isMobile: true,
+      userAgent,
+    });
+    await waitFor(api, (list) => list.some((event) => event.type === 'regionChange'), 'region');
+    await watchContextMenu(api);
+
+    await check(`${device}: a short tap is a tap, not a long press`, async () => {
+      await api.clearEvents();
+      await finger(api, PRESS, 60);
+      const events = await waitFor(
+        api,
+        (list) => list.some((event) => event.type === 'mapPress'),
+        'mapPress',
+      );
+      await sleep(900);
+      expect(events.filter((event) => event.type === 'mapPress').length === 1, 'tap count');
+      expect((await longPresses(api)).length === 0, 'a tap was reported as a long press');
+    });
+
+    await check(`${device}: sliding the finger moves the map and is not a long press`, async () => {
+      await api.clearEvents();
+      await finger(api, { x: 200, y: 400 }, 900, { x: 120, y: 300 });
+      await waitFor(api, (list) => list.some((event) => event.type === 'regionChange'), 'move');
+      await sleep(900);
+      expect((await longPresses(api)).length === 0, 'a drag was reported as a long press');
+      await api.send({ type: 'setView', center: CENTER, zoom: 15 });
+      await sleep(300);
+    });
+
+    if (device === 'iPhone') {
+      // An iPhone never tells a page about a long press: only the map's own timer can notice
+      // it. Leaflet starts that timer for Safari only, and an in-app web view is not "Safari".
+      await check(
+        'iPhone: a long press is noticed by the map itself, once, where the finger is',
+        async () => {
+          await watchContextMenu(api);
+          await api.clearEvents();
+          await finger(api, PRESS, 1100);
+          await sleep(900);
+          const menus = await menusSeen(api);
+          expect(
+            menus.length === 1 && menus[0] === 'simulated',
+            `events seen: ${menus.join(', ') || 'none'}`,
+          );
+          const presses = await longPresses(api);
+          expect(presses.length === 1, `long presses reported: ${presses.length}`);
+          // The finger is left of and above the centre: west and north of it.
+          expect(
+            presses[0].position.lng < CENTER.lng &&
+              presses[0].position.lat > CENTER.lat &&
+              Math.abs(presses[0].position.lat - CENTER.lat) < 0.01,
+            `position ${JSON.stringify(presses[0].position)}`,
+          );
+          expect(
+            !(await api.events()).some((event) => event.type === 'mapPress'),
+            'lifting the finger after a long press also counted as a tap',
+          );
+        },
+      );
+
+      await check(
+        'iPhone: a system that also reports the press, even late, does not double it',
+        async () => {
+          await api.clearEvents();
+          const touch = await fingerDown(api, PRESS);
+          await sleep(1700);
+          await systemLongPress(api, PRESS); // 1.7 s after the finger went down, still down
+          await sleep(300);
+          await touch.lift();
+          await systemLongPress(api, PRESS); // "on release", as some systems do
+          await sleep(300);
+          expect((await longPresses(api)).length === 1, 'the same press was reported twice');
+          // A right-click with a mouse a moment later is something else and still counts.
+          await sleep(800);
+          await systemLongPress(api, PRESS);
+          await sleep(200);
+          expect((await longPresses(api)).length === 2, 'a later right-click was swallowed');
+        },
+      );
+
+      await check(
+        'iPhone: a frozen map ignores long presses, a released one hears them again',
+        async () => {
+          await api.send({ type: 'setInteractive', enabled: false });
+          await api.clearEvents();
+          await finger(api, PRESS, 1100);
+          await sleep(400);
+          expect((await longPresses(api)).length === 0, 'a frozen map reported a long press');
+          await api.send({ type: 'setInteractive', enabled: true });
+          await api.clearEvents();
+          await finger(api, PRESS, 1100);
+          await sleep(900);
+          expect((await longPresses(api)).length === 1, 'no long press after re-enabling');
+        },
+      );
+    } else {
+      // Android tells the page about a long press itself, so the map's own timer stays off
+      // there (two reports of one press would open the "add a place" screen twice).
+      await check("Android: the system's report of a long press is passed on, once", async () => {
+        await watchContextMenu(api);
+        await api.clearEvents();
+        const touch = await fingerDown(api, PRESS);
+        await sleep(500);
+        await systemLongPress(api, PRESS);
+        await sleep(900);
+        await touch.lift();
+        await sleep(300);
+        const menus = await menusSeen(api);
+        expect(!menus.includes('simulated'), `events seen: ${menus.join(', ')}`);
+        expect((await longPresses(api)).length === 1, 'long press count');
+      });
+
+      await check(
+        'Android: re-enabling the gestures does not start the made-up long press',
+        async () => {
+          await api.send({ type: 'setInteractive', enabled: false });
+          await api.send({ type: 'setInteractive', enabled: true });
+          await watchContextMenu(api);
+          await api.clearEvents();
+          await finger(api, PRESS, 1100);
+          await sleep(900);
+          const menus = await menusSeen(api);
+          expect(menus.length === 0, `events seen: ${menus.join(', ')}`);
+          expect((await longPresses(api)).length === 0, 'a long press was made up');
+        },
+      );
+    }
+
+    await check(`${device}: no script error with fingers`, async () => {
+      expect(api.errors.length === 0, api.errors.join(' | '));
+    });
+    await api.context.close();
+  }
 
   await check('shows zoom buttons only with a mouse', async () => {
     const tiles = [];

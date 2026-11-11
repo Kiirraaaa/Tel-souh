@@ -31,6 +31,8 @@ export const prayer = {
   qiblaTurn: "Tournez-vous jusqu'à ce que la flèche pointe vers le haut.",
   qiblaStatic: 'Le haut du cadran représente le nord.',
   compassEnable: 'Activer la boussole',
+  compassNeedsLocation:
+    "Pour tourner, la boussole du téléphone a besoin de l'accès à la position. Celle-ci reste sur votre appareil.",
   compassCalibrate:
     'Boussole peu précise : décrivez un 8 avec le téléphone, loin des objets métalliques.',
   compassAccessibility: 'Boussole : la qibla est à {bearing}',

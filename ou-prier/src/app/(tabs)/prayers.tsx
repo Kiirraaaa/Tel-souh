@@ -11,6 +11,7 @@ import {
   Screen,
   Text,
   type IconName,
+  TAB_SCREEN_EDGES,
 } from '@/components/ui';
 import { useLocation } from '@/features/location/LocationProvider';
 import { METHOD_ANGLES } from '@/features/prayer/methods';
@@ -42,7 +43,7 @@ export default function PrayersScreen() {
 
   if (!live.hasPosition) {
     return (
-      <Screen edges={['left', 'right']} testID="prayers-screen">
+      <Screen edges={TAB_SCREEN_EDGES} testID="prayers-screen">
         <EmptyState
           icon="crosshairs-gps"
           title={t('prayer.todayTitle')}
@@ -68,7 +69,7 @@ export default function PrayersScreen() {
 
   if (!status) {
     return (
-      <Screen testID="prayers-screen">
+      <Screen edges={TAB_SCREEN_EDGES} testID="prayers-screen">
         <Banner tone="warning" message={t('prayer.unavailable')} />
       </Screen>
     );
@@ -84,7 +85,7 @@ export default function PrayersScreen() {
     prayer === 'dhuhr' && friday ? t('prayer.jumua') : t(`prayer.${prayer}`);
 
   return (
-    <Screen testID="prayers-screen">
+    <Screen edges={TAB_SCREEN_EDGES} testID="prayers-screen">
       <Card tone="primary">
         <View style={styles.hero} accessibilityRole="summary">
           <Text variant="smallStrong" color="onPrimarySoft">
