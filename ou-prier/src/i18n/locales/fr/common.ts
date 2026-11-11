@@ -90,6 +90,9 @@ export const trust = {
   confirmed: 'Confirmé',
   new: 'Nouveau · non vérifié',
   stale: 'À revérifier',
+  hidden: 'Masqué',
+  hiddenHint:
+    "Ce lieu a été masqué à la suite de signalements : les autres personnes ne le voient plus. Vous pouvez le corriger ou le supprimer ; il ne réapparaîtra qu'après vérification par la modération.",
   ownerConsent: 'Accord du responsable',
   confirmations_one: '{count} personne a prié ici',
   confirmations_other: '{count} personnes ont prié ici',

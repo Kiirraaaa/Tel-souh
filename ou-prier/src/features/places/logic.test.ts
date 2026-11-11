@@ -28,6 +28,7 @@ const place = (overrides: Partial<Place>): Place => ({
   mine: false,
   confirmedByMe: false,
   reportedByMe: false,
+  hidden: false,
   website: null,
   osmUrl: null,
   ...overrides,
@@ -49,6 +50,18 @@ describe('trustLevel', () => {
     expect(
       trustLevel(place({ confirmations: 2, lastConfirmedAt: '2026-11-10T00:00:00Z' }), NOW),
     ).toBe('confirmed');
+  });
+
+  it('says so when a place was taken off the map, whatever else is true of it', () => {
+    expect(
+      trustLevel(
+        place({ hidden: true, confirmations: 5, lastConfirmedAt: '2026-11-10T00:00:00Z' }),
+        NOW,
+      ),
+    ).toBe('hidden');
+    expect(trustLevel(place({ hidden: true, createdAt: '2020-01-01T00:00:00Z' }), NOW)).toBe(
+      'hidden',
+    );
   });
 
   it('turns stale after six months without a sign of life', () => {
@@ -108,6 +121,20 @@ describe('mergePlaces', () => {
       lng: -73.57005,
     });
     expect(mergePlaces([osmMosque], [contributed]).map((p) => p.id)).toEqual(['c:9']);
+  });
+
+  it('does not list a place hidden by moderation, nor let it replace the OSM entry', () => {
+    const hiddenTwin = place({
+      id: 'c:9',
+      category: 'mosque',
+      name: 'Centre islamique',
+      lat: 45.50005,
+      lng: -73.57005,
+      mine: true,
+      hidden: true,
+    });
+    expect(mergePlaces([osmMosque], [hiddenTwin]).map((p) => p.id)).toEqual(['osm:way/1']);
+    expect(mergePlaces([], [hiddenTwin])).toEqual([]);
   });
 
   it('matches by name for other categories', () => {

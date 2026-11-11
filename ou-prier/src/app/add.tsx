@@ -40,6 +40,7 @@ import {
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
 import { isValidLatLng, type LatLng } from '@/lib/geo';
+import { leaveScreen } from '@/lib/navigation';
 import { elevation, radius, spacing, useTheme } from '@/theme';
 
 const TILES = getDefaultTiles();
@@ -84,7 +85,11 @@ export default function AddPlaceScreen() {
     const fallback = defaultCenterForRegion(resolved.regionCode);
     return (
       parsePosition(params.lat, params.lng) ??
-      location.effective ?? { lat: fallback.lat, lng: fallback.lng }
+      location.effective ??
+      // Position not known (yet): where the map was last looking, else the region's main city.
+      (settings.lastView
+        ? { lat: settings.lastView.lat, lng: settings.lastView.lng }
+        : { lat: fallback.lat, lng: fallback.lng })
     );
   });
   // A new place starts with the position; an existing one opens on its form.
@@ -92,6 +97,23 @@ export default function AddPlaceScreen() {
   /** Where the picker map is looking right now; becomes the position when confirmed. */
   const [draft, setDraft] = useState<LatLng | null>(null);
   const [positionConfirmed, setPositionConfirmed] = useState(editingId != null);
+  /**
+   * Opened before the phone knew where it is (a reloaded page, a link): the picker goes there
+   * once it does — unless the person has already moved the map themselves.
+   */
+  const awaitingPosition = useRef(
+    editingId == null && parsePosition(params.lat, params.lng) == null && !location.effective,
+  );
+  const pickerMoves = useRef(0);
+  const devicePosition = location.effective;
+  useEffect(() => {
+    if (!awaitingPosition.current || !devicePosition) return;
+    awaitingPosition.current = false;
+    // The first report is the map opening; any further one is the person moving it.
+    if (!picking || positionConfirmed || pickerMoves.current > 1) return;
+    // The map then reports where it is, which becomes the position once confirmed.
+    pickerMap.current?.flyTo(devicePosition, 17);
+  }, [devicePosition, picking, positionConfirmed]);
 
   const [name, setName] = useState('');
   const [category, setCategory] = useState<PlaceCategory | null>(null);
@@ -116,7 +138,7 @@ export default function AddPlaceScreen() {
       .then((place) => {
         if (cancelled) return;
         if (!place || !place.mine) {
-          router.back();
+          leaveScreen();
           return;
         }
         setName(place.name);
@@ -130,7 +152,7 @@ export default function AddPlaceScreen() {
         setLoading(false);
       })
       .catch(() => {
-        if (!cancelled) router.back();
+        if (!cancelled) leaveScreen();
       });
     return () => {
       cancelled = true;
@@ -213,7 +235,7 @@ export default function AddPlaceScreen() {
       if (editingId) {
         // The place's page is right underneath and refreshes itself when it comes back into view.
         await places.update(editingId, input);
-        router.back();
+        leaveScreen();
       } else {
         const saved = await places.create(input);
         // Replace the form by the new place, so that "back" returns to the map.
@@ -279,7 +301,10 @@ export default function AddPlaceScreen() {
             colors={mapColors}
             tiles={TILES}
             lang={lang}
-            onRegionChange={(region) => setDraft(region.center)}
+            onRegionChange={(region) => {
+              pickerMoves.current += 1;
+              setDraft(region.center);
+            }}
             style={StyleSheet.absoluteFill}
             testID="pick-map"
           />

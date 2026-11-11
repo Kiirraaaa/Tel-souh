@@ -17,8 +17,9 @@ import type { Amenity, Place } from './types';
  * - `confirmed`: several people prayed there recently.
  * - `new`: published but not yet confirmed by others.
  * - `stale`: nobody confirmed it for a long time — check before going.
+ * - `hidden`: taken off the map after reports; only its author still sees it.
  */
-export type TrustLevel = 'reference' | 'personal' | 'confirmed' | 'new' | 'stale';
+export type TrustLevel = 'reference' | 'personal' | 'confirmed' | 'new' | 'stale' | 'hidden';
 
 export const CONFIRMATIONS_TO_TRUST = 2;
 export const STALE_AFTER_DAYS = 180;
@@ -28,6 +29,7 @@ const DAY_MS = 86_400_000;
 export function trustLevel(place: Place, now: Date = new Date()): TrustLevel {
   if (place.source === 'osm') return 'reference';
   if (place.source === 'device') return 'personal';
+  if (place.hidden) return 'hidden';
 
   const lastSignal = Date.parse(place.lastConfirmedAt ?? place.updatedAt ?? place.createdAt ?? '');
   const isOld = !Number.isNaN(lastSignal) && now.getTime() - lastSignal > STALE_AFTER_DAYS * DAY_MS;
@@ -65,13 +67,17 @@ function describesSamePlace(osm: Place, contributed: Place): boolean {
 /**
  * Merges the read-only OpenStreetMap layer with contributed places. When both describe the
  * same place, the contributed one wins because it carries practical details and confirmations.
+ *
+ * A place hidden by moderation is not listed, even for its author (who finds it under "my
+ * places"), and it does not take the place of the OpenStreetMap entry it duplicated.
  */
 export function mergePlaces(osmPlaces: readonly Place[], contributed: readonly Place[]): Place[] {
+  const listed = contributed.filter((place) => !place.hidden);
   const keptOsm = osmPlaces.filter(
-    (osm) => !contributed.some((place) => describesSamePlace(osm, place)),
+    (osm) => !listed.some((place) => describesSamePlace(osm, place)),
   );
   const seen = new Set<string>();
-  return [...contributed, ...keptOsm].filter((place) => {
+  return [...listed, ...keptOsm].filter((place) => {
     if (seen.has(place.id)) return false;
     seen.add(place.id);
     return true;

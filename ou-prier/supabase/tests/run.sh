@@ -10,46 +10,16 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-migration="$(ls "$here"/../migrations/*.sql | sort | tail -n 1)"
+# shellcheck source=db.sh
+source "$here/db.sh"
 
-bindir="${PGBIN:-}"
-if [ -z "$bindir" ]; then
-  if command -v pg_config >/dev/null 2>&1; then bindir="$(pg_config --bindir)"; fi
-  if [ ! -x "$bindir/initdb" ]; then
-    bindir="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
-  fi
-fi
-if [ ! -x "$bindir/initdb" ]; then
-  echo "PostgreSQL server binaries not found. Set PGBIN to the directory containing initdb." >&2
-  exit 2
-fi
-
-work="$(mktemp -d)"
 port="${PGTEST_PORT:-54391}"
+work="$(db_start "$port")"
+trap 'db_stop "$work"' EXIT
+migration_copy="$work/$(basename "$(db_migration)")"
 
-# PostgreSQL refuses to run as root: use the "postgres" system user in that case.
-if [ "$(id -u)" = "0" ]; then
-  chown postgres "$work"
-  cp "$here"/*.sql "$migration" "$work"/
-  chown postgres "$work"/*.sql
-  as_pg() { runuser -u postgres -- "$@"; }
-else
-  cp "$here"/*.sql "$migration" "$work"/
-  as_pg() { "$@"; }
-fi
-migration_copy="$work/$(basename "$migration")"
-
-cleanup() {
-  as_pg "$bindir/pg_ctl" -D "$work/data" -m immediate stop >/dev/null 2>&1 || true
-  rm -rf "$work"
-}
-trap cleanup EXIT
-
-as_pg "$bindir/initdb" -D "$work/data" -U postgres -A trust >/dev/null
-as_pg "$bindir/pg_ctl" -D "$work/data" -o "-p $port -c listen_addresses='' -k $work" -w -l "$work/server.log" start >/dev/null
 sql() {
-  as_pg env PGOPTIONS='-c client_min_messages=warning' "$bindir/psql" -h "$work" -p "$port" -U postgres \
-    -d postgres -v ON_ERROR_STOP=1 -q "$@"
+  db_psql "$work" "$port" -v ON_ERROR_STOP=1 "$@"
 }
 
 echo "PostgreSQL $(sql -At -c 'show server_version')"

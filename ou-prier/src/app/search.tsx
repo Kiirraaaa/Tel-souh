@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -21,6 +20,7 @@ import {
 import { useLocation } from '@/features/location/LocationProvider';
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n } from '@/i18n';
+import { leaveScreen } from '@/lib/navigation';
 import { spacing } from '@/theme';
 
 type SearchState =
@@ -68,13 +68,13 @@ export default function SearchScreen() {
       ? `${result.title}, ${result.subtitle.split(', ')[0]}`
       : result.title;
     update({ manualLocation: { lat: result.lat, lng: result.lng, label } });
-    router.back();
+    leaveScreen();
   };
 
   const useDevice = () => {
     update({ manualLocation: null });
     if (location.status !== 'granted') void location.request();
-    router.back();
+    leaveScreen();
   };
 
   return (

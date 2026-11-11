@@ -133,6 +133,7 @@ function toPlace(record: OsmRecord, language: string): Place {
     mine: false,
     confirmedByMe: false,
     reportedByMe: false,
+    hidden: false,
     website: record.website ?? null,
     osmUrl: `https://www.openstreetmap.org/${record.ref}`,
   };

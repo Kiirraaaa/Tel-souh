@@ -70,6 +70,7 @@ function revive(raw: unknown): Place | null {
     mine: true,
     confirmedByMe,
     reportedByMe: false,
+    hidden: false,
     website: null,
     osmUrl: null,
   };
@@ -174,6 +175,7 @@ export class DevicePlaceRepository implements PlaceRepository {
         mine: true,
         confirmedByMe: false,
         reportedByMe: false,
+        hidden: false,
         website: null,
         osmUrl: null,
       };

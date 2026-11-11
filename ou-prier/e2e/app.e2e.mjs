@@ -11,11 +11,12 @@
  *
  * Requires Playwright with a Chromium build (`npm i -D playwright` if it is not installed).
  */
-import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, extname, join, normalize } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { createRunner, serveBuild, tileSvg } from './support.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -25,32 +26,8 @@ if (!existsSync(join(dist, 'index.html'))) {
   console.error('No web build found. Run "npm run build:web" first.');
   process.exit(2);
 }
-
-/* ---------- static server with single-page-app fallback ---------- */
-
-const TYPES = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.json': 'application/json',
-  '.png': 'image/png',
-  '.ico': 'image/x-icon',
-  '.ttf': 'font/ttf',
-  '.svg': 'image/svg+xml',
-};
-const server = createServer((request, response) => {
-  const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)).replace(
-    /^(\.\.[/\\])+/,
-    '',
-  );
-  let file = join(dist, path);
-  if (!file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory())
-    file = join(dist, 'index.html');
-  response.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' });
-  createReadStream(file).pipe(response);
-});
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const origin = `http://localhost:${server.address().port}`;
+const server = await serveBuild(dist);
+const { origin } = server;
 
 /* ---------- fixtures ---------- */
 
@@ -126,32 +103,9 @@ const PHOTON = {
 };
 const CORS = { 'access-control-allow-origin': '*' };
 
-function tileSvg(url) {
-  const [, z, x, y] = /\/(\d+)\/(\d+)\/(\d+)\.png/.exec(url) ?? [];
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#EAE6DC"/><path d="M0 64H256M0 192H256M64 0V256M192 0V256" stroke="#fff" stroke-width="10"/><path d="M0 128H256M128 0V256" stroke="#F7D488" stroke-width="14"/><rect x="76" y="76" width="40" height="40" fill="#CDE6C5"/><text x="8" y="250" font-size="10" fill="#B8B2A5" font-family="sans-serif">${z}/${x}/${y}</text></svg>`;
-}
-
 /* ---------- tiny test runner ---------- */
 
-const results = [];
-async function check(name, fn) {
-  try {
-    await fn();
-    results.push({ name, ok: true });
-    console.log(`  ok    ${name}`);
-  } catch (error) {
-    results.push({ name, ok: false });
-    console.log(
-      `  FAIL  ${name}\n        ${String(error?.message ?? error)
-        .split('\n')
-        .slice(0, 3)
-        .join('\n        ')}`,
-    );
-  }
-}
-function expect(condition, message) {
-  if (!condition) throw new Error(message);
-}
+const { check, expect, summary } = createRunner();
 
 const shotsDir = process.argv.includes('--screenshots')
   ? process.argv[process.argv.indexOf('--screenshots') + 1]
@@ -641,6 +595,4 @@ try {
   server.close();
 }
 
-const failed = results.filter((result) => !result.ok);
-console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
-process.exit(failed.length === 0 ? 0 : 1);
+process.exit(summary());

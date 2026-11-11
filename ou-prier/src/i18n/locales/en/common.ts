@@ -92,6 +92,9 @@ export const trust: Messages['trust'] = {
   confirmed: 'Confirmed',
   new: 'New · unverified',
   stale: 'Needs checking',
+  hidden: 'Hidden',
+  hiddenHint:
+    'This place was hidden after reports: other people no longer see it. You can correct or delete it; it will only reappear once moderation has reviewed it.',
   ownerConsent: 'Manager agreed',
   confirmations_one: '{count} person prayed here',
   confirmations_other: '{count} people prayed here',

@@ -100,9 +100,18 @@ describe('placeFromRow', () => {
       mine: false,
       confirmedByMe: true,
       reportedByMe: false,
+      hidden: false,
       website: null,
       osmUrl: null,
     });
+  });
+
+  it('knows when the server says the place was taken off the map', () => {
+    expect(placeFromRow(row({ hidden: true, mine: true }))?.hidden).toBe(true);
+    // Only a real "true" counts.
+    for (const value of [false, null, undefined, 'true', 1]) {
+      expect(placeFromRow(row({ hidden: value }))?.hidden).toBe(false);
+    }
   });
 
   it('repairs what it can and drops what it cannot trust', () => {

@@ -84,6 +84,7 @@ export function placeFromRow(row: unknown): Place | null {
     mine: r.mine === true,
     confirmedByMe: r.confirmed_by_me === true,
     reportedByMe: r.reported_by_me === true,
+    hidden: r.hidden === true,
     website: null,
     osmUrl: null,
   };

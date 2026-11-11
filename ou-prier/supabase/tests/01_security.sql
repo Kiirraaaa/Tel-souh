@@ -279,10 +279,27 @@ commit;
 begin;
 select test.as_user(:B);
 select test.throws($$select public.create_place('  café DU coin ', 'restaurant', 45.5201, -73.5801)$$, 'OP409', 'the same name a few metres away is a duplicate');
+select test.throws($$select public.create_place('CAFÉ  du-coin !', 'restaurant', 45.5201, -73.5801)$$, 'OP409', 'accents, capitals and punctuation do not make a different name');
+select test.throws($$select public.create_place('Cafe du coin', 'restaurant', 45.5201, -73.5801)$$, 'OP409', 'a name typed without its accents is the same name');
 select test.ok(public.create_place('Café du Coin', 'restaurant', 45.53, -73.58) is not null, 'the same name a kilometre away is fine');
 insert into test.ids select 'pb', (public.create_place('Chez B', 'restaurant', 45.5202, -73.5802) ->> 'id')::uuid;
 select test.throws(format($$select public.update_place(%L, 'Café du Coin', 'restaurant', 45.5202, -73.5802)$$, (select id from test.ids where key = 'pb')), 'OP409', 'renaming into a duplicate is refused');
 select test.ok(public.update_place((select id from test.ids where key = 'pb'), 'Chez B', 'restaurant', 45.5202, -73.5802, null, 'Nouveau.') ->> 'notes' = 'Nouveau.', 'a place is not a duplicate of itself');
+commit;
+
+-- Names in other scripts are compared as they are: never confused with one another.
+begin;
+select test.as_user(:C);
+select test.ok(public.create_place('مسجد النور', 'mosque', 45.5201, -73.5801) is not null, 'a name in Arabic is accepted next to a French one');
+select test.ok(public.create_place('مسجد الهدى', 'mosque', 45.5201, -73.5801) is not null, 'two different Arabic names at the same spot are two places');
+select test.throws($$select public.create_place(' مسجد  النور ', 'mosque', 45.5201, -73.5801)$$, 'OP409', 'the same Arabic name at the same spot is a duplicate');
+commit;
+
+begin;
+select test.as_admin();
+select test.ok(private.name_key('  ÉPICERIE-du  COIN!! ') = 'epicerie du coin', 'names are compared without case, accents, punctuation or extra spaces', private.name_key('  ÉPICERIE-du  COIN!! '));
+select test.ok(private.name_key('مسجد النور') = 'مسجد النور', 'names in other scripts are kept as they are', private.name_key('مسجد النور'));
+select test.ok(char_length('Épicerie') = 8 and (select char_length(name) from public.places where name = 'مسجد النور') = 10, 'text lengths count characters, as on Supabase (UTF-8 database)');
 commit;
 
 -- ---------------------------------------------------------------------------------------------

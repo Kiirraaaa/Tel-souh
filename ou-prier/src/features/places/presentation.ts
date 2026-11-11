@@ -55,6 +55,7 @@ export const TRUST_TONES: Record<
   confirmed: 'success',
   new: 'accent',
   stale: 'warning',
+  hidden: 'warning',
 };
 
 export const TRUST_ICONS: Record<TrustLevel, IconName> = {
@@ -63,6 +64,7 @@ export const TRUST_ICONS: Record<TrustLevel, IconName> = {
   confirmed: 'check-circle-outline',
   new: 'information-outline',
   stale: 'alert-circle-outline',
+  hidden: 'eye-off-outline',
 };
 
 export const categoryKey = (category: PlaceCategory): TKey => `category.${category}`;

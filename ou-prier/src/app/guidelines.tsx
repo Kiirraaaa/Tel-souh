@@ -1,9 +1,9 @@
-import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { Banner, Button, Card, Screen, Text } from '@/components/ui';
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
+import { leaveScreen } from '@/lib/navigation';
 import { radius, spacing, useTheme } from '@/theme';
 
 const RULES: TKey[] = [
@@ -37,7 +37,7 @@ export default function GuidelinesScreen() {
             fullWidth
             onPress={() => {
               update({ guidelinesAcceptedAt: new Date().toISOString() });
-              if (router.canGoBack()) router.back();
+              leaveScreen();
             }}
             testID="accept-guidelines"
           />

@@ -75,6 +75,11 @@ export interface Place {
   mine: boolean;
   confirmedByMe: boolean;
   reportedByMe: boolean;
+  /**
+   * Taken off the map after reports or by moderation. Such a place is only ever received by
+   * its author (who can still correct or delete it); nobody else is sent it at all.
+   */
+  hidden: boolean;
   website: string | null;
   /** Link to the object on openstreetmap.org, for OSM places only. */
   osmUrl: string | null;

@@ -38,6 +38,7 @@ import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
 import { confirmAsync, directionsUrl, openLink, publicMapUrl, shareText } from '@/lib/actions';
 import { APP_URL } from '@/lib/config';
+import { leaveScreen } from '@/lib/navigation';
 import { radius, spacing, useTheme } from '@/theme';
 
 const TILES = getDefaultTiles();
@@ -125,7 +126,7 @@ export default function PlaceScreen() {
           title={t('place.notFoundTitle')}
           message={t('place.notFoundBody')}
           actionLabel={t('place.backToMap')}
-          onAction={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+          onAction={leaveScreen}
           testID="place-missing"
         />
       </Screen>
@@ -167,7 +168,7 @@ export default function PlaceScreen() {
         place.id,
       ],
     });
-    router.back();
+    leaveScreen();
   };
 
   const onDelete = async () => {
@@ -181,7 +182,7 @@ export default function PlaceScreen() {
     if (!confirmed) return;
     await run(async () => {
       await places.remove(place.id);
-      router.back();
+      leaveScreen();
     });
   };
 
@@ -228,6 +229,9 @@ export default function PlaceScreen() {
         </Text>
       ) : null}
       {level === 'stale' ? <Banner tone="warning" message={t('trust.staleHint')} /> : null}
+      {level === 'hidden' ? (
+        <Banner tone="warning" message={t('trust.hiddenHint')} testID="hidden-notice" />
+      ) : null}
       {level === 'new' && !place.mine ? <Banner tone="info" message={t('trust.newHint')} /> : null}
 
       {entry.meters != null && entry.walkMinutes != null ? (

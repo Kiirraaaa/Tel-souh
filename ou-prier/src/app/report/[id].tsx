@@ -12,6 +12,7 @@ import {
   type ReportReason,
 } from '@/features/places/types';
 import { useI18n, type TKey } from '@/i18n';
+import { leaveScreen } from '@/lib/navigation';
 import { HIT_TARGET, spacing } from '@/theme';
 
 /** Flags a community place for review, or lets a host ask for their place to be delisted. */
@@ -54,7 +55,7 @@ export default function ReportScreen() {
     return (
       <Screen testID="report-screen">
         <Banner tone="info" message={t('report.deviceOnly')} />
-        <Button title={t('common.back')} variant="secondary" onPress={() => router.back()} />
+        <Button title={t('common.back')} variant="secondary" onPress={leaveScreen} />
       </Screen>
     );
   }

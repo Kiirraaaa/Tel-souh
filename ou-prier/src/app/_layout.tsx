@@ -9,7 +9,7 @@ import { SettingsProvider, useSettings } from '@/features/settings/SettingsProvi
 import { useI18n } from '@/i18n';
 import { AppThemeProvider, useTheme } from '@/theme';
 
-// Keep the splash screen up until the saved settings are read, to avoid a flash of defaults.
+// Keep the splash screen up until the saved settings are read (see ThemedApp).
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 export default function RootLayout() {
@@ -26,6 +26,11 @@ function ThemedApp() {
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync().catch(() => undefined);
   }, [ready]);
+
+  // Nothing is drawn until the saved settings are known. Screens read them once, when they
+  // open (rules already accepted, last map view, chosen city…): a screen opened first — a
+  // reloaded web page, a link — would otherwise start from the defaults and stay there.
+  if (!ready) return null;
 
   return (
     <AppThemeProvider preference={settings.theme}>

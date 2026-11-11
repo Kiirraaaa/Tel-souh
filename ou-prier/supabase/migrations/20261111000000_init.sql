@@ -215,7 +215,19 @@ language sql stable set search_path = '' as $$
   )
 $$;
 
--- Same name (ignoring case and spacing) within about 40 metres of another listed place.
+-- What makes two names "the same name": case, common accents, punctuation and spacing are
+-- ignored ("Café du Coin" = "CAFE  du-coin"). The accented letters are spelled out so that
+-- the result does not depend on the language settings of the database server.
+create or replace function private.name_key(p_name text) returns text
+language sql immutable as $$
+  select btrim(regexp_replace(
+    lower(translate(coalesce(p_name, ''),
+      'ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿ',
+      'AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyy')),
+    '[[:space:][:punct:]]+', ' ', 'g'))
+$$;
+
+-- Same name (see above) within about 40 metres of another listed place.
 create or replace function private.is_duplicate(p_name text, p_lat double precision, p_lng double precision, p_except uuid)
 returns boolean
 language sql stable set search_path = '' as $$
@@ -223,7 +235,7 @@ language sql stable set search_path = '' as $$
     select 1 from public.places o
     where o.status = 'active'
       and (p_except is null or o.id <> p_except)
-      and lower(o.name) = lower(p_name)
+      and private.name_key(o.name) = private.name_key(p_name)
       and abs(o.lat - p_lat) < 0.00036
       and abs(o.lng - p_lng) < 0.00036 / greatest(cos(radians(p_lat)), 0.01)
   )
