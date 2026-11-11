@@ -11,6 +11,7 @@ import {
   isValidLatLng,
   normalizeLng,
   scaleBounds,
+  snapBoundsOutward,
   walkingMinutes,
 } from './geo';
 
@@ -95,6 +96,48 @@ describe('bounds helpers', () => {
     expect(boundsContainBounds(outer, { south: 45.2, north: 45.8, west: -73.2, east: -73.8 })).toBe(
       false,
     );
+  });
+
+  it('snaps a box outwards to a grid, hiding where exactly the viewer is', () => {
+    const around = (lat: number, lng: number) =>
+      snapBoundsOutward(
+        { south: lat - 0.004, north: lat + 0.004, west: lng - 0.006, east: lng + 0.006 },
+        0.05,
+      );
+    const box = around(45.5019, -73.5674);
+    expect(box).toEqual({ south: 45.45, north: 45.55, west: -73.6, east: -73.55 });
+    // Someone a kilometre away, in the same grid square, asks for exactly the same box.
+    expect(around(45.5102, -73.5761)).toEqual(around(45.5119, -73.5822));
+    // The original view is always inside the snapped one.
+    const view = { south: 45.4981, north: 45.5057, west: -73.5734, east: -73.5614 };
+    expect(boundsContainBounds(snapBoundsOutward(view, 0.05), view)).toBe(true);
+    // A box already on the grid is unchanged.
+    expect(
+      snapBoundsOutward({ south: 45.45, north: 45.5, west: -73.6, east: -73.55 }, 0.05),
+    ).toEqual({
+      south: 45.45,
+      north: 45.5,
+      west: -73.6,
+      east: -73.55,
+    });
+  });
+
+  it('keeps snapped boxes valid at the edges of the world', () => {
+    expect(
+      snapBoundsOutward({ south: -89.99, north: 89.99, west: -179.99, east: 179.99 }, 0.05),
+    ).toEqual({
+      south: -90,
+      north: 90,
+      west: -180,
+      east: 180,
+    });
+    const fiji = snapBoundsOutward(
+      { south: -17.72, north: -17.68, west: 179.97, east: -179.97 },
+      0.05,
+    );
+    expect(fiji.west).toBe(179.95);
+    expect(fiji.east).toBe(-179.95);
+    expect(boundsContain(fiji, { lat: -17.7, lng: 180 })).toBe(true);
   });
 
   it('never leaves the valid latitude range', () => {

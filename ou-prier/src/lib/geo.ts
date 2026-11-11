@@ -102,6 +102,26 @@ export function scaleBounds(bounds: Bounds, factor: number): Bounds {
   };
 }
 
+/**
+ * Grows a box outwards to the lines of a fixed grid (`stepDeg` degrees). Two people standing
+ * anywhere in the same grid square ask for the same box, so a server that receives it cannot
+ * tell where inside the square they are.
+ */
+export function snapBoundsOutward(bounds: Bounds, stepDeg: number): Bounds {
+  const round = (value: number) => Math.round(value * 1e6) / 1e6;
+  const down = (value: number) => round(Math.floor(value / stepDeg + 1e-9) * stepDeg);
+  const up = (value: number) => round(Math.ceil(value / stepDeg - 1e-9) * stepDeg);
+  const south = Math.max(-90, down(bounds.south));
+  const north = Math.min(90, up(bounds.north));
+  const west = down(bounds.west);
+  const east = up(bounds.east);
+  // Snapping may have made the box as wide as the world: say so plainly.
+  const crosses = bounds.west > bounds.east;
+  const width = crosses ? east + 360 - west : east - west;
+  if (width >= 360) return { south, north, west: -180, east: 180 };
+  return { south, north, west: Math.max(-180, west), east: Math.min(180, east) };
+}
+
 /** Length of the box diagonal in metres — a cheap measure of "how zoomed out is this view". */
 export function boundsDiagonalMeters(bounds: Bounds): number {
   return distanceMeters(

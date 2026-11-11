@@ -10,7 +10,12 @@ import {
 } from 'react';
 
 import { useSettings } from '@/features/settings/SettingsProvider';
-import { boundsContainBounds, boundsDiagonalMeters, scaleBounds } from '@/lib/geo';
+import {
+  boundsContainBounds,
+  boundsDiagonalMeters,
+  scaleBounds,
+  snapBoundsOutward,
+} from '@/lib/geo';
 
 import { DevicePlaceRepository } from './device-repository';
 import { mergePlaces } from './logic';
@@ -77,6 +82,8 @@ const MAX_REGION_DIAGONAL_M = 160_000;
 /** Load a bit more than the visible area so that small pans need no new request. */
 const REGION_MARGIN = 1.4;
 const REGION_FRESH_MS = 5 * 60_000;
+/** About 5 km: the precision at which the area being looked at is shared with servers. */
+const REGION_GRID_DEG = 0.05;
 
 const IDLE_REGION: RegionState = {
   loading: false,
@@ -139,7 +146,9 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
       controller.current = abort;
       const mine = ++generation.current;
       const isCurrent = () => generation.current === mine && !abort.signal.aborted;
-      const bounds = scaleBounds(view, REGION_MARGIN);
+      // Snapped to a coarse grid: neither OpenStreetMap's servers nor the shared database can
+      // work out the viewer's position from the box they are asked for.
+      const bounds = snapBoundsOutward(scaleBounds(view, REGION_MARGIN), REGION_GRID_DEG);
 
       setRegion((current) => ({ ...current, loading: true, tooLarge: false }));
 
