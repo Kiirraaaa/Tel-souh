@@ -43,18 +43,38 @@ describe('trustLevel', () => {
 
   it('needs two confirmations to be trusted', () => {
     expect(trustLevel(place({ confirmations: 0 }), NOW)).toBe('new');
-    expect(trustLevel(place({ confirmations: 1, lastConfirmedAt: '2026-11-10T00:00:00Z' }), NOW)).toBe('new');
-    expect(trustLevel(place({ confirmations: 2, lastConfirmedAt: '2026-11-10T00:00:00Z' }), NOW)).toBe('confirmed');
+    expect(
+      trustLevel(place({ confirmations: 1, lastConfirmedAt: '2026-11-10T00:00:00Z' }), NOW),
+    ).toBe('new');
+    expect(
+      trustLevel(place({ confirmations: 2, lastConfirmedAt: '2026-11-10T00:00:00Z' }), NOW),
+    ).toBe('confirmed');
   });
 
   it('turns stale after six months without a sign of life', () => {
-    expect(trustLevel(place({ confirmations: 5, lastConfirmedAt: '2026-03-01T00:00:00Z' }), NOW)).toBe('stale');
     expect(
-      trustLevel(place({ confirmations: 0, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }), NOW),
+      trustLevel(place({ confirmations: 5, lastConfirmedAt: '2026-03-01T00:00:00Z' }), NOW),
+    ).toBe('stale');
+    expect(
+      trustLevel(
+        place({
+          confirmations: 0,
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        }),
+        NOW,
+      ),
     ).toBe('stale');
     // A recent confirmation revives an old place.
     expect(
-      trustLevel(place({ confirmations: 2, createdAt: '2025-01-01T00:00:00Z', lastConfirmedAt: '2026-10-01T00:00:00Z' }), NOW),
+      trustLevel(
+        place({
+          confirmations: 2,
+          createdAt: '2025-01-01T00:00:00Z',
+          lastConfirmedAt: '2026-10-01T00:00:00Z',
+        }),
+        NOW,
+      ),
     ).toBe('confirmed');
   });
 
@@ -72,19 +92,43 @@ describe('normalizeName', () => {
 });
 
 describe('mergePlaces', () => {
-  const osmMosque = place({ id: 'osm:way/1', source: 'osm', category: 'mosque', name: 'Mosquée Al Rawdah' });
+  const osmMosque = place({
+    id: 'osm:way/1',
+    source: 'osm',
+    category: 'mosque',
+    name: 'Mosquée Al Rawdah',
+  });
 
   it('drops the OSM entry when a contributed place describes the same spot', () => {
-    const contributed = place({ id: 'c:9', category: 'mosque', name: 'Centre islamique', lat: 45.50005, lng: -73.57005 });
+    const contributed = place({
+      id: 'c:9',
+      category: 'mosque',
+      name: 'Centre islamique',
+      lat: 45.50005,
+      lng: -73.57005,
+    });
     expect(mergePlaces([osmMosque], [contributed]).map((p) => p.id)).toEqual(['c:9']);
   });
 
   it('matches by name for other categories', () => {
-    const osmRoom = place({ id: 'osm:node/2', source: 'osm', category: 'multifaith', name: 'Salle de recueillement' });
-    const cafe = place({ id: 'c:3', category: 'restaurant', name: 'Café Salle de Recueillement du Centre' });
+    const osmRoom = place({
+      id: 'osm:node/2',
+      source: 'osm',
+      category: 'multifaith',
+      name: 'Salle de recueillement',
+    });
+    const cafe = place({
+      id: 'c:3',
+      category: 'restaurant',
+      name: 'Café Salle de Recueillement du Centre',
+    });
     const other = place({ id: 'c:4', category: 'restaurant', name: 'Café Olympico' });
     expect(mergePlaces([osmRoom], [cafe]).map((p) => p.id)).toEqual(['c:3']);
-    expect(mergePlaces([osmRoom], [other]).map((p) => p.id).sort()).toEqual(['c:4', 'osm:node/2']);
+    expect(
+      mergePlaces([osmRoom], [other])
+        .map((p) => p.id)
+        .sort(),
+    ).toEqual(['c:4', 'osm:node/2']);
   });
 
   it('keeps both when they are far apart', () => {
@@ -99,7 +143,12 @@ describe('mergePlaces', () => {
 
 describe('filterPlaces', () => {
   const places = [
-    place({ id: 'osm:node/1', source: 'osm', category: 'mosque', amenities: ['women_space', 'wudu'] }),
+    place({
+      id: 'osm:node/1',
+      source: 'osm',
+      category: 'mosque',
+      amenities: ['women_space', 'wudu'],
+    }),
     place({ id: 'c:1', category: 'shop', amenities: ['wudu'] }),
     place({ id: 'c:2', category: 'restaurant', amenities: [] }),
     place({ id: 'c:3', category: 'multifaith', amenities: ['women_space'] }),
@@ -111,8 +160,14 @@ describe('filterPlaces', () => {
   });
 
   it('filters by group', () => {
-    expect(filterPlaces(places, { group: 'mosques', amenities: [] }).map((p) => p.id)).toEqual(['osm:node/1', 'c:3']);
-    expect(filterPlaces(places, { group: 'others', amenities: [] }).map((p) => p.id)).toEqual(['c:1', 'c:2']);
+    expect(filterPlaces(places, { group: 'mosques', amenities: [] }).map((p) => p.id)).toEqual([
+      'osm:node/1',
+      'c:3',
+    ]);
+    expect(filterPlaces(places, { group: 'others', amenities: [] }).map((p) => p.id)).toEqual([
+      'c:1',
+      'c:2',
+    ]);
   });
 
   it('requires every selected amenity', () => {
@@ -123,7 +178,11 @@ describe('filterPlaces', () => {
 
   it('drops places the user hid or reported', () => {
     const withReported = [...places, place({ id: 'c:7', reportedByMe: true })];
-    expect(filterPlaces(withReported, NO_FILTER, ['c:1']).map((p) => p.id)).toEqual(['osm:node/1', 'c:2', 'c:3']);
+    expect(filterPlaces(withReported, NO_FILTER, ['c:1']).map((p) => p.id)).toEqual([
+      'osm:node/1',
+      'c:2',
+      'c:3',
+    ]);
   });
 });
 
@@ -147,7 +206,14 @@ describe('withDistance', () => {
 });
 
 describe('place input validation', () => {
-  const base = { name: 'Café', category: 'restaurant' as const, lat: 45.5, lng: -73.5, amenities: [], ownerConsent: false };
+  const base = {
+    name: 'Café',
+    category: 'restaurant' as const,
+    lat: 45.5,
+    lng: -73.5,
+    amenities: [],
+    ownerConsent: false,
+  };
 
   it('accepts a minimal valid place', () => {
     expect(validatePlaceInput(base)).toEqual({});
@@ -159,7 +225,9 @@ describe('place input validation', () => {
     expect(validatePlaceInput({ ...base, name: 'x'.repeat(81) })).toEqual({ name: 'too_long' });
     expect(validatePlaceInput({ ...base, lat: Number.NaN })).toEqual({ location: 'invalid' });
     expect(validatePlaceInput({ ...base, lng: 181 })).toEqual({ location: 'invalid' });
-    expect(validatePlaceInput({ ...base, address: 'x'.repeat(161) })).toEqual({ address: 'too_long' });
+    expect(validatePlaceInput({ ...base, address: 'x'.repeat(161) })).toEqual({
+      address: 'too_long',
+    });
     expect(validatePlaceInput({ ...base, hours: 'x'.repeat(121) })).toEqual({ hours: 'too_long' });
     // @ts-expect-error — an unknown category must be rejected at runtime too.
     expect(validatePlaceInput({ ...base, category: 'castle' })).toEqual({ category: 'required' });

@@ -61,7 +61,8 @@ export const PAGE_SCRIPT = String.raw`
     zoomAnimation: !reduceMotion,
     markerZoomAnimation: !reduceMotion
   });
-  if (finePointer) L.control.zoom({ position: 'bottomright' }).addTo(map);
+  // Bottom left: the app draws its own buttons over the bottom-right corner.
+  if (finePointer) L.control.zoom({ position: 'bottomleft' }).addTo(map);
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
 
   // Attribution links must leave the map page; the app opens them in the browser.

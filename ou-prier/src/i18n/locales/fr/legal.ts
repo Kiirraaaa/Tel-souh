@@ -1,7 +1,7 @@
 export const guidelines = {
   title: 'Charte de contribution',
   intro:
-    "Cette carte repose sur la confiance : celle des personnes qui cherchent un lieu, et celle des responsables qui ouvrent leur porte. En contribuant, vous vous engagez à ce qui suit.",
+    'Cette carte repose sur la confiance : celle des personnes qui cherchent un lieu, et celle des responsables qui ouvrent leur porte. En contribuant, vous vous engagez à ce qui suit.',
   rule1:
     "N'ajoutez que des lieux où la prière est réellement possible, de préférence après en avoir parlé au responsable.",
   rule2:
@@ -10,7 +10,8 @@ export const guidelines = {
     "Aucune donnée personnelle : pas de nom de personne, pas de numéro de téléphone privé, pas d'adresse de domicile.",
   rule4:
     "Décrivez le lieu avec vos propres mots. Ne recopiez pas d'informations depuis Google Maps ou d'autres services.",
-  rule5: 'Restez respectueux : pas d’insulte, de publicité ni de contenu sans rapport avec la prière.',
+  rule5:
+    'Restez respectueux : pas d’insulte, de publicité ni de contenu sans rapport avec la prière.',
   rule6:
     "Le responsable d'un lieu peut demander son retrait à tout moment ; le lieu est alors retiré de la carte.",
   rule7:

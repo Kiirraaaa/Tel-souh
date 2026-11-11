@@ -46,15 +46,21 @@ function isOutOfUse(tags: Record<string, unknown>): boolean {
 }
 
 function categoryOf(tags: Record<string, unknown>): OsmRecord['category'] {
-  const religions = tag(tags, 'religion').toLowerCase().split(';').map((part) => part.trim());
+  const religions = tag(tags, 'religion')
+    .toLowerCase()
+    .split(';')
+    .map((part) => part.trim());
   // A room shared between faiths is a room, even when "muslim" is also listed.
   if (religions.includes('multifaith') || religions.length > 1) return 'multifaith';
-  if (tag(tags, 'place_of_worship') === 'musalla' || tag(tags, 'indoor') === 'room') return 'prayer_room';
+  if (tag(tags, 'place_of_worship') === 'musalla' || tag(tags, 'indoor') === 'room')
+    return 'prayer_room';
   return 'mosque';
 }
 
 function addressOf(tags: Record<string, unknown>): string {
-  const street = [tag(tags, 'addr:housenumber'), tag(tags, 'addr:street')].filter(Boolean).join(' ');
+  const street = [tag(tags, 'addr:housenumber'), tag(tags, 'addr:street')]
+    .filter(Boolean)
+    .join(' ');
   const city = tag(tags, 'addr:city');
   return [street, city].filter(Boolean).join(', ') || tag(tags, 'addr:full');
 }
@@ -62,7 +68,11 @@ function addressOf(tags: Record<string, unknown>): string {
 function websiteOf(tags: Record<string, unknown>): string {
   const raw = tag(tags, 'website') || tag(tags, 'contact:website');
   if (!raw) return '';
-  const url = /^https?:\/\//i.test(raw) ? raw : /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(raw) ? `https://${raw}` : '';
+  const url = /^https?:\/\//i.test(raw)
+    ? raw
+    : /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(raw)
+      ? `https://${raw}`
+      : '';
   // Never keep javascript:, data: or anything that is not a plain web address.
   return /^https?:\/\/[^\s<>"']+$/i.test(url) ? url : '';
 }
@@ -88,7 +98,13 @@ function toRecord(element: unknown): OsmRecord | null {
   const hours = tag(tags, 'opening_hours');
   const website = websiteOf(tags);
 
-  const record: OsmRecord = { ref: `${type}/${id}`, lat: point.lat, lng: point.lng, category: categoryOf(tags), name };
+  const record: OsmRecord = {
+    ref: `${type}/${id}`,
+    lat: point.lat,
+    lng: point.lng,
+    category: categoryOf(tags),
+    name,
+  };
   if (nameFr && nameFr !== name) record.nameFr = nameFr;
   if (nameEn && nameEn !== name) record.nameEn = nameEn;
   if (address) record.address = address;

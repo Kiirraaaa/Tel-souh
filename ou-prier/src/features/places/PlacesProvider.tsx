@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { boundsContainBounds, boundsDiagonalMeters, scaleBounds } from '@/lib/geo';
@@ -69,7 +78,12 @@ const MAX_REGION_DIAGONAL_M = 160_000;
 const REGION_MARGIN = 1.4;
 const REGION_FRESH_MS = 5 * 60_000;
 
-const IDLE_REGION: RegionState = { loading: false, tooLarge: false, osmStatus: null, contributedError: null };
+const IDLE_REGION: RegionState = {
+  loading: false,
+  tooLarge: false,
+  osmStatus: null,
+  contributedError: null,
+};
 
 export function PlacesProvider({ children }: { children: ReactNode }) {
   const { resolved } = useSettings();
@@ -183,7 +197,9 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
       const place = await repository.getById(id);
       if (place) {
         byId.current.set(id, place);
-        setContributed((current) => current.map((existing) => (existing.id === id ? place : existing)));
+        setContributed((current) =>
+          current.map((existing) => (existing.id === id ? place : existing)),
+        );
       } else {
         byId.current.delete(id);
         setContributed((current) => current.filter((existing) => existing.id !== id));
@@ -298,7 +314,22 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
       listMine,
       deleteMyData,
     }),
-    [repository, places, region, loadRegion, reload, getCached, fetchPlace, create, update, remove, setConfirmed, report, listMine, deleteMyData],
+    [
+      repository,
+      places,
+      region,
+      loadRegion,
+      reload,
+      getCached,
+      fetchPlace,
+      create,
+      update,
+      remove,
+      setConfirmed,
+      report,
+      listMine,
+      deleteMyData,
+    ],
   );
 
   return <PlacesContext.Provider value={value}>{children}</PlacesContext.Provider>;

@@ -22,7 +22,12 @@ const noop = async () => {};
  * visible. The web implementation lives in `useHeading.web.ts`.
  */
 export function useHeading(enabled: boolean): HeadingState {
-  const [state, setState] = useState<{ heading: number | null; isTrueNorth: boolean; accuracy: number | null; supported: boolean }>({
+  const [state, setState] = useState<{
+    heading: number | null;
+    isTrueNorth: boolean;
+    accuracy: number | null;
+    supported: boolean;
+  }>({
     heading: null,
     isTrueNorth: false,
     accuracy: null,
@@ -40,7 +45,12 @@ export function useHeading(enabled: boolean): HeadingState {
       const hasTrue = reading.trueHeading >= 0;
       const value = hasTrue ? reading.trueHeading : reading.magHeading;
       if (!Number.isFinite(value) || value < 0) return;
-      setState({ heading: value % 360, isTrueNorth: hasTrue, accuracy: reading.accuracy, supported: true });
+      setState({
+        heading: value % 360,
+        isTrueNorth: hasTrue,
+        accuracy: reading.accuracy,
+        supported: true,
+      });
     })
       .then((sub) => {
         if (cancelled) sub.remove();

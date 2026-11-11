@@ -47,7 +47,10 @@ export function Chip({
   const content = (
     <View style={styles.content}>
       {icon ? <Icon name={icon} size={size === 'sm' ? 14 : 16} rawColor={palette.fg} /> : null}
-      <Text variant={size === 'sm' ? 'caption' : 'smallStrong'} style={{ color: palette.fg }} numberOfLines={1}>
+      <Text
+        variant={size === 'sm' ? 'caption' : 'smallStrong'}
+        style={{ color: palette.fg }}
+        numberOfLines={1}>
         {label}
       </Text>
     </View>

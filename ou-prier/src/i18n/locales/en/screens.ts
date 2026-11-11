@@ -25,7 +25,8 @@ export const map: Messages['map'] = {
   tilesError: 'The base map is not loading. Check your connection.',
 
   locationTitle: 'Find places around you',
-  locationBody: 'Your position stays on your phone: it is used to centre the map and calculate distances.',
+  locationBody:
+    'Your position stays on your phone: it is used to centre the map and calculate distances.',
   locationAllow: 'Use my position',
   locationChooseCity: 'Choose a city',
   locationDenied: 'Position access was refused. Allow it in your phone settings, or choose a city.',
@@ -98,7 +99,8 @@ export const add: Messages['add'] = {
   address: 'Address',
   addressPlaceholder: 'Number, street, city',
   ownerConsent: 'The manager agrees',
-  ownerConsentHint: 'Turn on only if you spoke to them and they accept the place being listed here.',
+  ownerConsentHint:
+    'Turn on only if you spoke to them and they accept the place being listed here.',
   rulesAccept: 'I have read and accept the contribution rules',
   readRules: 'Read the rules',
   mustAcceptRules: 'Accept the rules to publish.',
@@ -154,7 +156,8 @@ export const myPlaces: Messages['myPlaces'] = {
 export const onboarding: Messages['onboarding'] = {
   title: 'Find where to pray, near you',
   point1Title: 'Places beyond mosques',
-  point1Body: 'Shops, restaurants, quiet rooms: places that welcome you to pray, listed by the community.',
+  point1Body:
+    'Shops, restaurants, quiet rooms: places that welcome you to pray, listed by the community.',
   point2Title: 'In time',
   point2Body: 'The app shows which places you can walk to before the current prayer time ends.',
   point3Title: 'Your privacy first',

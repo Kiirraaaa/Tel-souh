@@ -72,11 +72,17 @@ describe('jsonForScript', () => {
 
 describe('tileImageSource', () => {
   it('allows only the tile server', () => {
-    expect(tileImageSource('https://tile.openstreetmap.org/{z}/{x}/{y}.png')).toBe('https://tile.openstreetmap.org');
-    expect(tileImageSource('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=abc')).toBe(
-      'https://*.basemaps.cartocdn.com',
+    expect(tileImageSource('https://tile.openstreetmap.org/{z}/{x}/{y}.png')).toBe(
+      'https://tile.openstreetmap.org',
     );
-    expect(tileImageSource('https://api.maptiler.com:8443/maps/streets/{z}/{x}/{y}.png')).toBe('https://api.maptiler.com:8443');
+    expect(
+      tileImageSource(
+        'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=abc',
+      ),
+    ).toBe('https://*.basemaps.cartocdn.com');
+    expect(tileImageSource('https://api.maptiler.com:8443/maps/streets/{z}/{x}/{y}.png')).toBe(
+      'https://api.maptiler.com:8443',
+    );
   });
 
   it('falls back to any https host for templates it does not understand', () => {
@@ -111,17 +117,30 @@ describe('markers', () => {
 });
 
 describe('bridge', () => {
-  const region = { center: { lat: 45.5, lng: -73.5 }, zoom: 14, bounds: { south: 45, north: 46, west: -74, east: -73 } };
+  const region = {
+    center: { lat: 45.5, lng: -73.5 },
+    zoom: 14,
+    bounds: { south: 45, north: 46, west: -74, east: -73 },
+  };
 
   it('accepts well-formed events, as objects or JSON text', () => {
     expect(parseMapEvent({ type: 'ready' })).toEqual({ type: 'ready' });
-    expect(parseMapEvent(JSON.stringify({ type: 'regionChange', region }))).toEqual({ type: 'regionChange', region });
-    expect(parseMapEvent({ type: 'markerPress', id: 'c:1', extra: 'ignored' })).toEqual({ type: 'markerPress', id: 'c:1' });
+    expect(parseMapEvent(JSON.stringify({ type: 'regionChange', region }))).toEqual({
+      type: 'regionChange',
+      region,
+    });
+    expect(parseMapEvent({ type: 'markerPress', id: 'c:1', extra: 'ignored' })).toEqual({
+      type: 'markerPress',
+      id: 'c:1',
+    });
     expect(parseMapEvent({ type: 'longPress', position: { lat: 1, lng: 2 } })).toEqual({
       type: 'longPress',
       position: { lat: 1, lng: 2 },
     });
-    expect(parseMapEvent({ type: 'error', message: 'tiles' })).toEqual({ type: 'error', message: 'tiles' });
+    expect(parseMapEvent({ type: 'error', message: 'tiles' })).toEqual({
+      type: 'error',
+      message: 'tiles',
+    });
   });
 
   it('rejects anything else', () => {
@@ -148,13 +167,18 @@ describe('bridge', () => {
   it('builds an injectable script that cannot be broken by a place name', () => {
     const script = commandScript({
       type: 'setMarkers',
-      markers: [{ id: 'c:1', lat: 1, lng: 2, kind: 'community', label: '");alert(1);//\u2028</script>' }],
+      markers: [
+        { id: 'c:1', lat: 1, lng: 2, kind: 'community', label: '");alert(1);//\u2028</script>' },
+      ],
     });
     expect(script).not.toMatch(/[\u2028\u2029]/);
     expect(script.endsWith('true;')).toBe(true);
     // Evaluating it delivers the exact command, and nothing else runs.
     const received: unknown[] = [];
-    const sandbox = { __ouPrierMap: { receive: (command: unknown) => received.push(command) }, alert: () => received.push('ALERT') };
+    const sandbox = {
+      __ouPrierMap: { receive: (command: unknown) => received.push(command) },
+      alert: () => received.push('ALERT'),
+    };
     new Function('window', 'alert', script)(sandbox, sandbox.alert);
     expect(received).toHaveLength(1);
     expect(received[0]).toMatchObject({ type: 'setMarkers' });

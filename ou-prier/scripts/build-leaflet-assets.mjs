@@ -35,13 +35,22 @@ function safeForStyleTag(css, name) {
   return safe;
 }
 
-const leafletJs = safeForScriptTag(read('leaflet/dist/leaflet.js').replace(/\n\/\/# sourceMappingURL=.*$/m, ''), 'leaflet.js');
+const leafletJs = safeForScriptTag(
+  read('leaflet/dist/leaflet.js').replace(/\n\/\/# sourceMappingURL=.*$/m, ''),
+  'leaflet.js',
+);
 const leafletCss = safeForStyleTag(read('leaflet/dist/leaflet.css'), 'leaflet.css');
 const clusterJs = safeForScriptTag(
-  read('leaflet.markercluster/dist/leaflet.markercluster.js').replace(/\n\/\/# sourceMappingURL=.*$/m, ''),
+  read('leaflet.markercluster/dist/leaflet.markercluster.js').replace(
+    /\n\/\/# sourceMappingURL=.*$/m,
+    '',
+  ),
   'leaflet.markercluster.js',
 );
-const clusterCss = safeForStyleTag(read('leaflet.markercluster/dist/MarkerCluster.css'), 'MarkerCluster.css');
+const clusterCss = safeForStyleTag(
+  read('leaflet.markercluster/dist/MarkerCluster.css'),
+  'MarkerCluster.css',
+);
 
 const output = `/* eslint-disable */
 // GENERATED FILE — do not edit. Run \`npm run build:map\` to regenerate.

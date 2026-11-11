@@ -30,7 +30,9 @@ function loadMapModules() {
     const source =
       name === 'bridge-command'
         ? // Only commandScript is needed from bridge.ts; the rest of that file imports React.
-          /export function commandScript[\s\S]*?\n}\n/.exec(readFileSync(join(root, 'src/features/map/bridge.ts'), 'utf8'))[0]
+          /export function commandScript[\s\S]*?\n}\n/.exec(
+            readFileSync(join(root, 'src/features/map/bridge.ts'), 'utf8'),
+          )[0]
         : readFileSync(join(root, `src/features/map/${name}.ts`), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -65,10 +67,17 @@ const TILES = {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   maxZoom: 19,
 };
-const XSS_LABEL = '<img src=x onerror="window.__pwned=1">"\'</script><script>window.__pwned=1</script>';
+const XSS_LABEL =
+  '<img src=x onerror="window.__pwned=1">"\'</script><script>window.__pwned=1</script>';
 const MARKERS = [
   { id: 'osm:node/1', lat: 45.5032, lng: -73.5702, kind: 'mosque', label: 'Mosquée du Centre' },
-  { id: 'osm:node/2', lat: 45.4995, lng: -73.5631, kind: 'prayer_room', label: 'Salle de recueillement' },
+  {
+    id: 'osm:node/2',
+    lat: 45.4995,
+    lng: -73.5631,
+    kind: 'prayer_room',
+    label: 'Salle de recueillement',
+  },
   { id: 'c:3', lat: 45.5051, lng: -73.5625, kind: 'community', label: XSS_LABEL },
   { id: 'd:4', lat: 45.4989, lng: -73.5718, kind: 'mine', label: 'Mon lieu' },
 ];
@@ -135,7 +144,10 @@ async function newContext(browser, tileLog, options = {}) {
     ...options,
   });
   await context.route('https://tiles.test/**', (route) => {
-    tileLog.push({ url: route.request().url(), referer: route.request().headers().referer ?? null });
+    tileLog.push({
+      url: route.request().url(),
+      referer: route.request().headers().referer ?? null,
+    });
     if (tileLog.failing) return route.abort();
     return route.fulfill({ contentType: 'image/svg+xml', body: tileSvg(route.request().url()) });
   });
@@ -176,7 +188,10 @@ async function openWeb(browser, mapHtml, tileLog, contextOptions) {
   await page.goto('https://app.test/');
   await page.evaluate((srcdoc) => {
     const frame = document.createElement('iframe');
-    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+    frame.setAttribute(
+      'sandbox',
+      'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox',
+    );
     frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     frame.style.cssText = 'border:0;width:100vw;height:100vh;display:block';
     frame.srcdoc = srcdoc;
@@ -205,7 +220,9 @@ async function openNative(browser, mapHtml, tileLog) {
     window.__events = [];
     window.ReactNativeWebView = { postMessage: (data) => window.__events.push(JSON.parse(data)) };
   });
-  await context.route('https://app.test/', (route) => route.fulfill({ contentType: 'text/html', body: mapHtml }));
+  await context.route('https://app.test/', (route) =>
+    route.fulfill({ contentType: 'text/html', body: mapHtml }),
+  );
   await page.goto('https://app.test/');
   const api = {
     page,
@@ -229,26 +246,44 @@ async function waitFor(api, predicate, what, timeout = 5000) {
     await sleep(40);
   }
 }
-const lastRegion = (events) => [...events].reverse().find((event) => event.type === 'regionChange')?.region;
+const lastRegion = (events) =>
+  [...events].reverse().find((event) => event.type === 'regionChange')?.region;
 const count = (api, selector) => api.frame().locator(selector).count();
 
 /* ---------- scenarios shared by both transports ---------- */
 
 async function commonScenarios(label, api, tileLog) {
   await check(`${label}: ready, then a first region around the start position`, async () => {
-    const events = await waitFor(api, (list) => list.some((event) => event.type === 'regionChange'), 'regionChange');
+    const events = await waitFor(
+      api,
+      (list) => list.some((event) => event.type === 'regionChange'),
+      'regionChange',
+    );
     expect(events[0].type === 'ready', 'ready must come first');
     const region = lastRegion(events);
-    expect(Math.abs(region.center.lat - CENTER.lat) < 0.001 && Math.abs(region.center.lng - CENTER.lng) < 0.001, 'centre');
+    expect(
+      Math.abs(region.center.lat - CENTER.lat) < 0.001 &&
+        Math.abs(region.center.lng - CENTER.lng) < 0.001,
+      'centre',
+    );
     expect(region.zoom === 15, `zoom ${region.zoom}`);
-    expect(region.bounds.south < CENTER.lat && region.bounds.north > CENTER.lat, 'bounds contain the centre');
+    expect(
+      region.bounds.south < CENTER.lat && region.bounds.north > CENTER.lat,
+      'bounds contain the centre',
+    );
   });
 
-  await check(`${label}: tiles are requested with a referrer, and nothing else leaves the page`, async () => {
-    await waitFor(api, () => tileLog.length > 0, 'tile requests');
-    expect(tileLog.every((tile) => tile.referer === 'https://app.test/'), `referers: ${[...new Set(tileLog.map((t) => t.referer))]}`);
-    expect(!tileLog.unexpected, `unexpected requests: ${tileLog.unexpected}`);
-  });
+  await check(
+    `${label}: tiles are requested with a referrer, and nothing else leaves the page`,
+    async () => {
+      await waitFor(api, () => tileLog.length > 0, 'tile requests');
+      expect(
+        tileLog.every((tile) => tile.referer === 'https://app.test/'),
+        `referers: ${[...new Set(tileLog.map((t) => t.referer))]}`,
+      );
+      expect(!tileLog.unexpected, `unexpected requests: ${tileLog.unexpected}`);
+    },
+  );
 
   await check(`${label}: setMarkers draws one pin per place`, async () => {
     await api.send({ type: 'setMarkers', markers: MARKERS });
@@ -259,43 +294,76 @@ async function commonScenarios(label, api, tileLog) {
   await check(`${label}: a hostile place name is inert text`, async () => {
     const title = await api.frame().locator('.pm').nth(2).getAttribute('title');
     expect(title === XSS_LABEL.slice(0, 120), `title was ${title}`);
-    expect((await api.frame().evaluate(() => window.__pwned)) === undefined, 'script executed in the map');
-    expect((await api.page.evaluate(() => window.__pwned)) === undefined, 'script executed in the app');
+    expect(
+      (await api.frame().evaluate(() => window.__pwned)) === undefined,
+      'script executed in the map',
+    );
+    expect(
+      (await api.page.evaluate(() => window.__pwned)) === undefined,
+      'script executed in the app',
+    );
     expect((await count(api, '#map img[src="x"]')) === 0, 'an <img> was injected');
   });
 
-  await check(`${label}: tapping a pin reports its id, tapping the background reports a position`, async () => {
-    await api.clearEvents();
-    await api.frame().locator('.pm[title="Mosquée du Centre"]').click();
-    const events = await waitFor(api, (list) => list.some((event) => event.type === 'markerPress'), 'markerPress');
-    expect(events.find((event) => event.type === 'markerPress').id === 'osm:node/1', 'wrong id');
-    expect(!events.some((event) => event.type === 'mapPress'), 'a pin tap must not count as a map tap');
+  await check(
+    `${label}: tapping a pin reports its id, tapping the background reports a position`,
+    async () => {
+      await api.clearEvents();
+      await api.frame().locator('.pm[title="Mosquée du Centre"]').click();
+      const events = await waitFor(
+        api,
+        (list) => list.some((event) => event.type === 'markerPress'),
+        'markerPress',
+      );
+      expect(events.find((event) => event.type === 'markerPress').id === 'osm:node/1', 'wrong id');
+      expect(
+        !events.some((event) => event.type === 'mapPress'),
+        'a pin tap must not count as a map tap',
+      );
 
-    await api.clearEvents();
-    await api.frame().locator('#map').click({ position: { x: 30, y: 300 } });
-    const after = await waitFor(api, (list) => list.some((event) => event.type === 'mapPress'), 'mapPress');
-    const press = after.find((event) => event.type === 'mapPress');
-    expect(Math.abs(press.position.lat - CENTER.lat) < 0.02, 'position');
-  });
+      await api.clearEvents();
+      await api
+        .frame()
+        .locator('#map')
+        .click({ position: { x: 30, y: 300 } });
+      const after = await waitFor(
+        api,
+        (list) => list.some((event) => event.type === 'mapPress'),
+        'mapPress',
+      );
+      const press = after.find((event) => event.type === 'mapPress');
+      expect(Math.abs(press.position.lat - CENTER.lat) < 0.02, 'position');
+    },
+  );
 
   await check(`${label}: a long press (context menu) reports a position`, async () => {
     await api.clearEvents();
-    await api.frame().locator('#map').click({ button: 'right', position: { x: 60, y: 200 } });
+    await api
+      .frame()
+      .locator('#map')
+      .click({ button: 'right', position: { x: 60, y: 200 } });
     await waitFor(api, (list) => list.some((event) => event.type === 'longPress'), 'longPress');
   });
 
-  await check(`${label}: setSelected highlights exactly one pin and moves the highlight`, async () => {
-    await api.send({ type: 'setSelected', id: 'osm:node/2' });
-    await api.frame().locator('.pm-selected').waitFor();
-    expect((await api.frame().locator('.pm-selected').getAttribute('title')) === 'Salle de recueillement', 'wrong pin');
-    await api.send({ type: 'setSelected', id: 'd:4' });
-    await api.frame().locator('.pm-selected[title="Mon lieu"]').waitFor();
-    expect((await count(api, '.pm-selected')) === 1, 'more than one selected');
-    expect((await count(api, '.pm')) === 4, 'a pin was lost while changing the selection');
-    await api.send({ type: 'setSelected', id: null });
-    await api.frame().locator('.pm-selected').waitFor({ state: 'detached' });
-    expect((await count(api, '.pm')) === 4, 'a pin was lost while clearing the selection');
-  });
+  await check(
+    `${label}: setSelected highlights exactly one pin and moves the highlight`,
+    async () => {
+      await api.send({ type: 'setSelected', id: 'osm:node/2' });
+      await api.frame().locator('.pm-selected').waitFor();
+      expect(
+        (await api.frame().locator('.pm-selected').getAttribute('title')) ===
+          'Salle de recueillement',
+        'wrong pin',
+      );
+      await api.send({ type: 'setSelected', id: 'd:4' });
+      await api.frame().locator('.pm-selected[title="Mon lieu"]').waitFor();
+      expect((await count(api, '.pm-selected')) === 1, 'more than one selected');
+      expect((await count(api, '.pm')) === 4, 'a pin was lost while changing the selection');
+      await api.send({ type: 'setSelected', id: null });
+      await api.frame().locator('.pm-selected').waitFor({ state: 'detached' });
+      expect((await count(api, '.pm')) === 4, 'a pin was lost while clearing the selection');
+    },
+  );
 
   await check(`${label}: setMarkers only touches what changed`, async () => {
     await api.frame().evaluate(() => {
@@ -307,17 +375,29 @@ async function commonScenarios(label, api, tileLog) {
     expect((await count(api, '.pm[data-keep="1"]')) === 1, 'an identical list re-created a pin');
 
     // Removing a place leaves the others untouched.
-    await api.send({ type: 'setMarkers', markers: MARKERS.filter((marker) => marker.id !== 'c:3') });
+    await api.send({
+      type: 'setMarkers',
+      markers: MARKERS.filter((marker) => marker.id !== 'c:3'),
+    });
     await sleep(150);
     expect((await count(api, '.pm')) === 3, `pins after removal: ${await count(api, '.pm')}`);
-    expect((await count(api, '.pm[data-keep="1"]')) === 1, 'removing a place re-created another pin');
+    expect(
+      (await count(api, '.pm[data-keep="1"]')) === 1,
+      'removing a place re-created another pin',
+    );
 
     // One place moves and one appears: the result is right. (The clustering plugin itself may
     // rebuild the neighbours of an added place, so identity is not asserted here.)
     const moved = MARKERS.filter((marker) => marker.id !== 'c:3').map((marker) =>
       marker.id === 'd:4' ? { ...marker, lat: marker.lat - 0.0015 } : marker,
     );
-    await api.send({ type: 'setMarkers', markers: [...moved, { id: 'c:9', lat: 45.5075, lng: -73.5745, kind: 'community', label: 'Nouveau' }] });
+    await api.send({
+      type: 'setMarkers',
+      markers: [
+        ...moved,
+        { id: 'c:9', lat: 45.5075, lng: -73.5745, kind: 'community', label: 'Nouveau' },
+      ],
+    });
     await sleep(150);
     expect((await count(api, '.pm')) === 4, `pins: ${await count(api, '.pm')}`);
     for (const title of ['Mosquée du Centre', 'Salle de recueillement', 'Mon lieu', 'Nouveau']) {
@@ -329,34 +409,60 @@ async function commonScenarios(label, api, tileLog) {
   });
 
   await check(`${label}: the user position is drawn, moved and removed`, async () => {
-    await api.send({ type: 'setUserLocation', location: { lat: 45.5012, lng: -73.5669, accuracy: 35 } });
+    await api.send({
+      type: 'setUserLocation',
+      location: { lat: 45.5012, lng: -73.5669, accuracy: 35 },
+    });
     await api.frame().locator('.pu-dot').waitFor();
-    expect((await count(api, 'path.leaflet-interactive, .leaflet-overlay-pane path')) >= 1, 'accuracy circle');
+    expect(
+      (await count(api, 'path.leaflet-interactive, .leaflet-overlay-pane path')) >= 1,
+      'accuracy circle',
+    );
     await api.send({ type: 'setUserLocation', location: { lat: 45.5015, lng: -73.567 } });
     await sleep(100);
     expect((await count(api, '.pu-dot')) === 1, 'dot duplicated');
-    expect((await count(api, '.leaflet-overlay-pane path')) === 0, 'circle must go when accuracy is unknown');
+    expect(
+      (await count(api, '.leaflet-overlay-pane path')) === 0,
+      'circle must go when accuracy is unknown',
+    );
     await api.send({ type: 'setUserLocation', location: null });
     await api.frame().locator('.pu-dot').waitFor({ state: 'detached' });
-    await api.send({ type: 'setUserLocation', location: { lat: 45.5012, lng: -73.5669, accuracy: 35 } });
+    await api.send({
+      type: 'setUserLocation',
+      location: { lat: 45.5012, lng: -73.5669, accuracy: 35 },
+    });
   });
 
   await check(`${label}: flyTo and fitBounds move the map`, async () => {
     await api.clearEvents();
     await api.send({ type: 'flyTo', center: { lat: 45.52, lng: -73.6 }, zoom: 16 });
-    const events = await waitFor(api, (list) => {
-      const region = lastRegion(list);
-      return region && Math.abs(region.center.lat - 45.52) < 0.001 && region.zoom === 16;
-    }, 'flyTo region');
+    const events = await waitFor(
+      api,
+      (list) => {
+        const region = lastRegion(list);
+        return region && Math.abs(region.center.lat - 45.52) < 0.001 && region.zoom === 16;
+      },
+      'flyTo region',
+    );
     expect(lastRegion(events).zoom === 16, 'zoom');
 
     await api.clearEvents();
     const target = { south: 45.49, north: 45.51, west: -73.58, east: -73.55 };
     await api.send({ type: 'fitBounds', bounds: target, paddingPx: 20 });
-    await waitFor(api, (list) => {
-      const region = lastRegion(list);
-      return region && region.bounds.south <= target.south && region.bounds.north >= target.north && region.bounds.west <= target.west && region.bounds.east >= target.east;
-    }, 'fitBounds region');
+    await waitFor(
+      api,
+      (list) => {
+        const region = lastRegion(list);
+        return (
+          region &&
+          region.bounds.south <= target.south &&
+          region.bounds.north >= target.north &&
+          region.bounds.west <= target.west &&
+          region.bounds.east >= target.east
+        );
+      },
+      'fitBounds region',
+    );
     await api.send({ type: 'flyTo', center: CENTER, zoom: 15 });
     await waitFor(api, (list) => lastRegion(list)?.zoom === 15, 'back home');
   });
@@ -376,10 +482,31 @@ async function commonScenarios(label, api, tileLog) {
   });
 
   await check(`${label}: malformed commands are ignored without breaking the page`, async () => {
-    for (const bad of [null, 42, 'x', {}, { type: 'nope' }, { type: 'setMarkers', markers: 'x' },
-      { type: 'setMarkers', markers: [null, { id: 5 }, { id: 'a', lat: 'x', lng: 1, kind: 'mosque' }, { id: 'b', lat: 1, lng: 1, kind: 'dragon' }] },
-      { type: 'flyTo', center: { lat: 999, lng: 0 } }, { type: 'fitBounds', bounds: { south: 'a' } },
-      { type: 'setUserLocation', location: { lat: null } }, { type: 'setTheme', colorScheme: 'x', colors: { mosque: 'red;background:url(https://evil.test/x)' } }]) {
+    for (const bad of [
+      null,
+      42,
+      'x',
+      {},
+      { type: 'nope' },
+      { type: 'setMarkers', markers: 'x' },
+      {
+        type: 'setMarkers',
+        markers: [
+          null,
+          { id: 5 },
+          { id: 'a', lat: 'x', lng: 1, kind: 'mosque' },
+          { id: 'b', lat: 1, lng: 1, kind: 'dragon' },
+        ],
+      },
+      { type: 'flyTo', center: { lat: 999, lng: 0 } },
+      { type: 'fitBounds', bounds: { south: 'a' } },
+      { type: 'setUserLocation', location: { lat: null } },
+      {
+        type: 'setTheme',
+        colorScheme: 'x',
+        colors: { mosque: 'red;background:url(https://evil.test/x)' },
+      },
+    ]) {
       await api.send(bad);
     }
     await sleep(150);
@@ -443,11 +570,16 @@ async function commonScenarios(label, api, tileLog) {
   });
 
   await check(`${label}: attribution is visible and its links leave the map`, async () => {
-    const link = api.frame().locator('.leaflet-control-attribution a', { hasText: 'OpenStreetMap' });
+    const link = api
+      .frame()
+      .locator('.leaflet-control-attribution a', { hasText: 'OpenStreetMap' });
     expect(await link.isVisible(), 'attribution hidden');
     const box = await api.frame().locator('.leaflet-control-attribution').boundingBox();
     const view = api.page.viewportSize();
-    expect(box.x + box.width <= view.width + 1 && box.y + box.height <= view.height + 1, 'attribution cut off');
+    expect(
+      box.x + box.width <= view.width + 1 && box.y + box.height <= view.height + 1,
+      'attribution cut off',
+    );
   });
 
   await check(`${label}: setInteractive(false) freezes the map`, async () => {
@@ -464,7 +596,11 @@ async function commonScenarios(label, api, tileLog) {
     await api.page.mouse.down();
     await api.page.mouse.move(120, 220, { steps: 6 });
     await api.page.mouse.up();
-    await waitFor(api, (list) => list.some((event) => event.type === 'regionChange'), 'regionChange after re-enabling');
+    await waitFor(
+      api,
+      (list) => list.some((event) => event.type === 'regionChange'),
+      'regionChange after re-enabling',
+    );
   });
 
   await check(`${label}: no script error during the whole session`, async () => {
@@ -491,7 +627,11 @@ try {
   console.log('start-up options and failures');
   await check('starts in pick mode and dark when asked', async () => {
     const tiles = [];
-    const api = await openWeb(browser, html({ pickMode: true, colorScheme: 'dark', colors: DARK }), tiles);
+    const api = await openWeb(
+      browser,
+      html({ pickMode: true, colorScheme: 'dark', colors: DARK }),
+      tiles,
+    );
     await api.frame().locator('#pick').waitFor({ state: 'visible' });
     expect((await api.frame().evaluate(() => document.body.className)) === 'dark', 'not dark');
     await api.context.close();
@@ -500,9 +640,26 @@ try {
   await check('a start-up value cannot break out of the page', async () => {
     const hostile = '</script><script>window.__pwned=1</script>';
     const tiles = [];
-    const api = await openWeb(browser, html({ tiles: { ...TILES, attribution: hostile, urlTemplate: 'https://tiles.test/{z}/{x}/{y}.png' }, lang: hostile }), tiles);
-    expect((await api.frame().evaluate(() => window.__pwned)) === undefined, 'config escaped its script element');
-    expect((await api.frame().evaluate(() => document.documentElement.lang)) === 'fr', 'lang attribute');
+    const api = await openWeb(
+      browser,
+      html({
+        tiles: {
+          ...TILES,
+          attribution: hostile,
+          urlTemplate: 'https://tiles.test/{z}/{x}/{y}.png',
+        },
+        lang: hostile,
+      }),
+      tiles,
+    );
+    expect(
+      (await api.frame().evaluate(() => window.__pwned)) === undefined,
+      'config escaped its script element',
+    );
+    expect(
+      (await api.frame().evaluate(() => document.documentElement.lang)) === 'fr',
+      'lang attribute',
+    );
     await api.context.close();
   });
 
@@ -512,7 +669,11 @@ try {
     const blocked = await api.frame().evaluate(
       () =>
         new Promise((resolve) => {
-          document.addEventListener('securitypolicyviolation', (event) => resolve(event.violatedDirective), { once: true });
+          document.addEventListener(
+            'securitypolicyviolation',
+            (event) => resolve(event.violatedDirective),
+            { once: true },
+          );
           const image = new Image();
           image.onload = () => resolve('loaded');
           image.src = 'https://elsewhere.test/pixel.png';
@@ -528,9 +689,16 @@ try {
     const tiles = [];
     tiles.failing = true;
     const api = await openWeb(browser, html(), tiles);
-    await waitFor(api, (list) => list.some((event) => event.type === 'error' && event.message === 'tiles'), 'tile error');
+    await waitFor(
+      api,
+      (list) => list.some((event) => event.type === 'error' && event.message === 'tiles'),
+      'tile error',
+    );
     await sleep(300);
-    expect((await api.events()).filter((event) => event.type === 'error').length === 1, 'reported more than once');
+    expect(
+      (await api.events()).filter((event) => event.type === 'error').length === 1,
+      'reported more than once',
+    );
     await api.context.close();
   });
 
@@ -539,7 +707,9 @@ try {
     const api = await openWeb(browser, html(), tiles, { reducedMotion: 'reduce' });
     await api.send({ type: 'setUserLocation', location: CENTER });
     await api.frame().locator('.pu-pulse').waitFor();
-    const animation = await api.frame().evaluate(() => getComputedStyle(document.querySelector('.pu-pulse')).animationName);
+    const animation = await api
+      .frame()
+      .evaluate(() => getComputedStyle(document.querySelector('.pu-pulse')).animationName);
     expect(animation === 'none', `animation: ${animation}`);
     await api.context.close();
   });

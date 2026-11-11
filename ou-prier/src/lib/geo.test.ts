@@ -49,8 +49,14 @@ describe('bounds helpers', () => {
   it('builds a box that contains the centre and has the requested size', () => {
     const box = boundsAround(MONTREAL, 1000);
     expect(boundsContain(box, MONTREAL)).toBe(true);
-    const height = distanceMeters({ lat: box.south, lng: MONTREAL.lng }, { lat: box.north, lng: MONTREAL.lng });
-    const width = distanceMeters({ lat: MONTREAL.lat, lng: box.west }, { lat: MONTREAL.lat, lng: box.east });
+    const height = distanceMeters(
+      { lat: box.south, lng: MONTREAL.lng },
+      { lat: box.north, lng: MONTREAL.lng },
+    );
+    const width = distanceMeters(
+      { lat: MONTREAL.lat, lng: box.west },
+      { lat: MONTREAL.lat, lng: box.east },
+    );
     expect(height).toBeCloseTo(2000, -1);
     expect(width).toBeCloseTo(2000, -1);
   });
@@ -75,12 +81,20 @@ describe('bounds helpers', () => {
 
   it('tells whether a box lies inside another', () => {
     const outer = { south: 45, north: 46, west: -74, east: -73 };
-    expect(boundsContainBounds(outer, { south: 45.2, north: 45.8, west: -73.8, east: -73.2 })).toBe(true);
+    expect(boundsContainBounds(outer, { south: 45.2, north: 45.8, west: -73.8, east: -73.2 })).toBe(
+      true,
+    );
     expect(boundsContainBounds(outer, outer)).toBe(true);
-    expect(boundsContainBounds(outer, { south: 45.2, north: 46.1, west: -73.8, east: -73.2 })).toBe(false);
-    expect(boundsContainBounds(outer, { south: 45.2, north: 45.8, west: -74.5, east: -73.2 })).toBe(false);
+    expect(boundsContainBounds(outer, { south: 45.2, north: 46.1, west: -73.8, east: -73.2 })).toBe(
+      false,
+    );
+    expect(boundsContainBounds(outer, { south: 45.2, north: 45.8, west: -74.5, east: -73.2 })).toBe(
+      false,
+    );
     // A world-wide box whose corners happen to fall inside is still not contained.
-    expect(boundsContainBounds(outer, { south: 45.2, north: 45.8, west: -73.2, east: -73.8 })).toBe(false);
+    expect(boundsContainBounds(outer, { south: 45.2, north: 45.8, west: -73.2, east: -73.8 })).toBe(
+      false,
+    );
   });
 
   it('never leaves the valid latitude range', () => {

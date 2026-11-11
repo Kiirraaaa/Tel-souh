@@ -112,7 +112,10 @@ async function attempt(
     if (typeof remark === 'string' && remark.trim()) return { ok: false, reason: 'unavailable' };
     if (!Array.isArray(elements)) return { ok: false, reason: 'unavailable' };
 
-    const base = typeof osm3s?.timestamp_osm_base === 'string' ? Date.parse(osm3s.timestamp_osm_base) : Number.NaN;
+    const base =
+      typeof osm3s?.timestamp_osm_base === 'string'
+        ? Date.parse(osm3s.timestamp_osm_base)
+        : Number.NaN;
     return {
       ok: true,
       elements: elements as OverpassElement[],
@@ -132,7 +135,10 @@ async function attempt(
  * `network` when nothing could be reached, `rate_limited` when every endpoint refused for
  * load reasons, `unavailable` otherwise (including when every endpoint is cooling down).
  */
-export async function fetchOverpass(query: string, options: FetchOverpassOptions = {}): Promise<OverpassElement[]> {
+export async function fetchOverpass(
+  query: string,
+  options: FetchOverpassOptions = {},
+): Promise<OverpassElement[]> {
   const clock = options.now ?? Date.now;
   const endpoints = options.endpoints ?? OVERPASS_ENDPOINTS;
   const reasons: Exclude<Attempt, { ok: true }>['reason'][] = [];

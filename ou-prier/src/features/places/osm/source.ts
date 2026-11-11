@@ -57,8 +57,10 @@ type CellIndex = Record<string, number>;
 
 const keyOf = (cell: Cell) => `${cell.lat}_${cell.lng}`;
 
-const latIndex = (lat: number) => Math.min(LAT_CELLS - 1, Math.max(0, Math.floor((lat + 90) / CELL_DEG + 1e-9)));
-const lngIndex = (lng: number) => Math.min(LNG_CELLS - 1, Math.max(0, Math.floor((lng + 180) / CELL_DEG + 1e-9)));
+const latIndex = (lat: number) =>
+  Math.min(LAT_CELLS - 1, Math.max(0, Math.floor((lat + 90) / CELL_DEG + 1e-9)));
+const lngIndex = (lng: number) =>
+  Math.min(LNG_CELLS - 1, Math.max(0, Math.floor((lng + 180) / CELL_DEG + 1e-9)));
 
 /** The rectangle covered by a cell. Rounded so that keys and boxes are stable. */
 export function cellBounds(cell: Cell): Bounds {
@@ -81,7 +83,12 @@ export function cellRectsForBounds(bounds: Bounds, max: number): Cell[][] | null
   const west = lngIndex(bounds.west);
   const east = lngIndex(bounds.east);
   const lngRanges: [number, number][] =
-    bounds.west <= bounds.east ? [[west, east]] : [[west, LNG_CELLS - 1], [0, east]];
+    bounds.west <= bounds.east
+      ? [[west, east]]
+      : [
+          [west, LNG_CELLS - 1],
+          [0, east],
+        ];
 
   const rows = north - south + 1;
   const columns = lngRanges.reduce((sum, [from, to]) => sum + (to - from + 1), 0);
@@ -105,7 +112,8 @@ function rectBounds(cells: Cell[]): Bounds {
 }
 
 function toPlace(record: OsmRecord, language: string): Place {
-  const localized = language === 'fr' ? record.nameFr : language === 'en' ? record.nameEn : undefined;
+  const localized =
+    language === 'fr' ? record.nameFr : language === 'en' ? record.nameEn : undefined;
   return {
     id: `osm:${record.ref}`,
     source: 'osm',
@@ -159,11 +167,15 @@ export class OsmPlaceSource {
     this.store = options.store ?? defaultStore;
     this.now = options.now ?? Date.now;
     this.fetchBox =
-      options.fetchBox ?? ((bounds, signal) => fetchOverpass(buildOverpassQuery(bounds), { signal }));
+      options.fetchBox ??
+      ((bounds, signal) => fetchOverpass(buildOverpassQuery(bounds), { signal }));
   }
 
   /** Resolves, never rejects: failures are reported through `status` and `error`. */
-  async listInBounds(bounds: Bounds, options: { signal?: AbortSignal; language?: string } = {}): Promise<OsmResult> {
+  async listInBounds(
+    bounds: Bounds,
+    options: { signal?: AbortSignal; language?: string } = {},
+  ): Promise<OsmResult> {
     const language = options.language ?? 'fr';
     const rects = cellRectsForBounds(bounds, MAX_CELLS_PER_VIEW);
     if (!rects) {
@@ -195,7 +207,9 @@ export class OsmPlaceSource {
           await refresh;
         } catch (cause) {
           error = isPlaceError(cause) ? cause : new PlaceError('unknown', undefined, { cause });
-          const anyData = cells.some((cell) => age(this.memory.get(keyOf(cell)) ?? null) < USABLE_MS);
+          const anyData = cells.some(
+            (cell) => age(this.memory.get(keyOf(cell)) ?? null) < USABLE_MS,
+          );
           status = anyData ? 'partial' : 'error';
         }
       }
@@ -272,7 +286,10 @@ export class OsmPlaceSource {
       await Promise.all(
         cells.map((cell) => {
           const box = cellBounds(cell);
-          const stored: StoredCell = { at, records: records.filter((record) => inCell(box, record)) };
+          const stored: StoredCell = {
+            at,
+            records: records.filter((record) => inCell(box, record)),
+          };
           this.memory.set(keyOf(cell), stored);
           return this.store.write(cellName(keyOf(cell)), stored);
         }),
@@ -321,7 +338,9 @@ export class OsmPlaceSource {
 
 /** Half-open on the north and east edges so a point on a border belongs to exactly one cell. */
 function inCell(box: Bounds, point: { lat: number; lng: number }): boolean {
-  return point.lat >= box.south && point.lat < box.north && point.lng >= box.west && point.lng < box.east;
+  return (
+    point.lat >= box.south && point.lat < box.north && point.lng >= box.west && point.lng < box.east
+  );
 }
 
 function isUsableRecord(value: unknown): value is OsmRecord {
@@ -335,6 +354,8 @@ function isUsableRecord(value: unknown): value is OsmRecord {
     Number.isFinite(record.lat) &&
     Number.isFinite(record.lng) &&
     typeof record.name === 'string' &&
-    (record.category === 'mosque' || record.category === 'prayer_room' || record.category === 'multifaith')
+    (record.category === 'mosque' ||
+      record.category === 'prayer_room' ||
+      record.category === 'multifaith')
   );
 }

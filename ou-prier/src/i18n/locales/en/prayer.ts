@@ -33,7 +33,8 @@ export const prayer: Messages['prayer'] = {
   qiblaTurn: 'Turn until the arrow points up.',
   qiblaStatic: 'The top of the dial is north.',
   compassEnable: 'Enable the compass',
-  compassCalibrate: 'Compass accuracy is low: move the phone in a figure of 8, away from metal objects.',
+  compassCalibrate:
+    'Compass accuracy is low: move the phone in a figure of 8, away from metal objects.',
   compassAccessibility: 'Compass: the qibla is at {bearing}',
 };
 
@@ -105,7 +106,8 @@ export const settings: Messages['settings'] = {
   eraseTitle: 'Erase your data?',
   eraseBodyCommunity:
     'Your confirmations and reports will be deleted. Places you added stay on the map, no longer linked to you. The app settings are reset.',
-  eraseBodyDevice: 'Every place saved on this phone and your settings will be deleted. This cannot be undone.',
+  eraseBodyDevice:
+    'Every place saved on this phone and your settings will be deleted. This cannot be undone.',
   erased: 'Your data has been erased.',
 
   aboutSection: 'About',

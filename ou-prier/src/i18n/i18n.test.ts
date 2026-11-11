@@ -1,4 +1,11 @@
-import { defaultDistanceUnit, formatClock, formatCountdown, formatDistance, formatDuration, relativeAge } from './format';
+import {
+  defaultDistanceUnit,
+  formatClock,
+  formatCountdown,
+  formatDistance,
+  formatDuration,
+  relativeAge,
+} from './format';
 import { en } from './locales/en';
 import { fr } from './locales/fr';
 import { resolveLanguage, translate } from './translate';
@@ -31,7 +38,8 @@ describe('dictionaries', () => {
     for (const dictionary of [french, english]) {
       for (const [key, text] of Object.entries(dictionary)) {
         expect(`${key}=${text.trim().length > 0}`).toBe(`${key}=true`);
-        if (key.endsWith('_one')) expect(dictionary).toHaveProperty([key.replace(/_one$/, '_other')]);
+        if (key.endsWith('_one'))
+          expect(dictionary).toHaveProperty([key.replace(/_one$/, '_other')]);
       }
     }
   });

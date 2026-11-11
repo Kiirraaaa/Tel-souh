@@ -1,0 +1,578 @@
+#!/usr/bin/env node
+/**
+ * Walks through the whole app in Chromium, on the exported web build, the way a first-time
+ * user would: welcome → map → place → add a place → prayer times → settings → search.
+ *
+ * Nothing external is contacted: map tiles, OpenStreetMap (Overpass) and the city search
+ * (Photon) are answered locally with fixtures, and the phone's position and clock are fixed
+ * (downtown Montréal, 11 November 2026 at 12:30, during Dhuhr).
+ *
+ *   npm run build:web && node e2e/app.e2e.mjs [--screenshots <dir>]
+ *
+ * Requires Playwright with a Chromium build (`npm i -D playwright` if it is not installed).
+ */
+import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { dirname, extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const dist = join(root, 'dist');
+if (!existsSync(join(dist, 'index.html'))) {
+  console.error('No web build found. Run "npm run build:web" first.');
+  process.exit(2);
+}
+
+/* ---------- static server with single-page-app fallback ---------- */
+
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.ttf': 'font/ttf',
+  '.svg': 'image/svg+xml',
+};
+const server = createServer((request, response) => {
+  const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)).replace(
+    /^(\.\.[/\\])+/,
+    '',
+  );
+  let file = join(dist, path);
+  if (!file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory())
+    file = join(dist, 'index.html');
+  response.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' });
+  createReadStream(file).pipe(response);
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const origin = `http://localhost:${server.address().port}`;
+
+/* ---------- fixtures ---------- */
+
+const HERE = { latitude: 45.5019, longitude: -73.5674, accuracy: 20 };
+const NOON = new Date('2026-11-11T17:30:00Z'); // 12:30 in Montréal
+
+const worship = (extra) => ({ amenity: 'place_of_worship', religion: 'muslim', ...extra });
+const OVERPASS = {
+  osm3s: { timestamp_osm_base: '2026-11-11T16:00:00Z' },
+  elements: [
+    {
+      type: 'node',
+      id: 1,
+      lat: 45.5046,
+      lon: -73.5712,
+      tags: worship({
+        name: 'Mosquée du Centre-Ville',
+        'addr:housenumber': '1245',
+        'addr:street': 'Rue Saint-Dominique',
+        'addr:city': 'Montréal',
+        wheelchair: 'yes',
+        opening_hours: 'Mo-Su 05:00-22:00',
+      }),
+    },
+    {
+      type: 'way',
+      id: 2,
+      center: { lat: 45.4978, lon: -73.5628 },
+      tags: worship({ name: 'Centre islamique Al-Nour' }),
+    },
+    {
+      type: 'node',
+      id: 3,
+      lat: 45.5003,
+      lon: -73.5751,
+      tags: worship({ name: 'Musalla Concordia', place_of_worship: 'musalla' }),
+    },
+    {
+      type: 'node',
+      id: 4,
+      lat: 45.5068,
+      lon: -73.5629,
+      tags: {
+        amenity: 'place_of_worship',
+        religion: 'multifaith',
+        name: 'Salle de recueillement du CHUM',
+      },
+    },
+    {
+      type: 'node',
+      id: 5,
+      lat: 45.5161,
+      lon: -73.5546,
+      tags: worship({ name: 'Mosquée Plateau' }),
+    },
+    { type: 'node', id: 6, lat: 45.4992, lon: -73.5689, tags: worship({}) },
+  ],
+};
+const PHOTON = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [2.3522, 48.8566] },
+      properties: { name: 'Paris', state: 'Île-de-France', country: 'France' },
+    },
+    {
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [-95.5555, 33.6609] },
+      properties: { name: 'Paris', state: 'Texas', country: 'États-Unis' },
+    },
+  ],
+};
+const CORS = { 'access-control-allow-origin': '*' };
+
+function tileSvg(url) {
+  const [, z, x, y] = /\/(\d+)\/(\d+)\/(\d+)\.png/.exec(url) ?? [];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#EAE6DC"/><path d="M0 64H256M0 192H256M64 0V256M192 0V256" stroke="#fff" stroke-width="10"/><path d="M0 128H256M128 0V256" stroke="#F7D488" stroke-width="14"/><rect x="76" y="76" width="40" height="40" fill="#CDE6C5"/><text x="8" y="250" font-size="10" fill="#B8B2A5" font-family="sans-serif">${z}/${x}/${y}</text></svg>`;
+}
+
+/* ---------- tiny test runner ---------- */
+
+const results = [];
+async function check(name, fn) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    console.log(`  ok    ${name}`);
+  } catch (error) {
+    results.push({ name, ok: false });
+    console.log(
+      `  FAIL  ${name}\n        ${String(error?.message ?? error)
+        .split('\n')
+        .slice(0, 3)
+        .join('\n        ')}`,
+    );
+  }
+}
+function expect(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+const shotsDir = process.argv.includes('--screenshots')
+  ? process.argv[process.argv.indexOf('--screenshots') + 1]
+  : null;
+if (shotsDir) mkdirSync(shotsDir, { recursive: true });
+
+/* ---------- browser ---------- */
+
+const browser = await chromium.launch();
+const context = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  locale: 'fr-CA',
+  timezoneId: 'America/Toronto',
+  geolocation: HERE,
+  permissions: ['geolocation'],
+});
+const requests = { overpass: [], photon: [], tiles: 0, unexpected: [] };
+await context.route('https://tile.openstreetmap.org/**', (route) => {
+  requests.tiles += 1;
+  return route.fulfill({ contentType: 'image/svg+xml', body: tileSvg(route.request().url()) });
+});
+await context.route(/https:\/\/(overpass\.private\.coffee|overpass-api\.de)\//, (route) => {
+  requests.overpass.push(decodeURIComponent(route.request().postData() ?? ''));
+  return route.fulfill({
+    contentType: 'application/json',
+    headers: CORS,
+    body: JSON.stringify(OVERPASS),
+  });
+});
+await context.route('https://photon.komoot.io/**', (route) => {
+  requests.photon.push(route.request().url());
+  return route.fulfill({
+    contentType: 'application/json',
+    headers: CORS,
+    body: JSON.stringify(PHOTON),
+  });
+});
+await context.route(
+  (url) =>
+    url.protocol.startsWith('http') &&
+    url.hostname !== 'localhost' &&
+    !/openstreetmap\.org|overpass|photon\.komoot/.test(url.hostname),
+  (route) => {
+    requests.unexpected.push(route.request().url());
+    return route.abort();
+  },
+);
+
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', (error) => errors.push(String(error)));
+page.on('console', (message) => {
+  if (message.type() === 'error' && !/Failed to load resource|net::ERR/.test(message.text()))
+    errors.push(message.text());
+});
+await page.clock.install({ time: NOON });
+
+const id = (testId) => page.getByTestId(testId);
+const mapFrame = () => page.frameLocator('[data-testid="map-screen"] iframe');
+const shot = async (name) => {
+  if (shotsDir) await page.screenshot({ path: join(shotsDir, `${name}.png`) });
+};
+/** Lets debounced work (map moves, searches) run with the installed clock. */
+const settle = async (ms = 1200) => {
+  await page.clock.runFor(ms);
+  await page.waitForTimeout(250);
+};
+const text = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ').trim();
+
+try {
+  console.log('first launch');
+  await check('opens on the welcome screen in French', async () => {
+    await page.goto(origin);
+    await id('welcome-screen').waitFor();
+    expect(
+      (await text(id('welcome-screen'))).includes('Trouvez où prier'),
+      'welcome title missing',
+    );
+    await shot('01-welcome');
+  });
+
+  await check('asks for the position, then shows the map around it', async () => {
+    await id('welcome-start').click();
+    await id('map-screen').waitFor();
+    await mapFrame().locator('.pu-dot').waitFor();
+    await settle();
+    await mapFrame().locator('.pm').first().waitFor();
+    expect(requests.tiles > 0, 'no tile requested');
+  });
+
+  console.log('map');
+  await check(
+    'lists nearby places from OpenStreetMap, nearest first, with walking times',
+    async () => {
+      await page.locator('[data-testid^="place-row-osm:"]').first().waitFor();
+      const rows = await page.locator('[data-testid^="place-row-"]').allInnerTexts();
+      expect(rows.length === 5, `rows: ${rows.length}`);
+      expect((await text(id('place-count'))) === '5 lieux', await text(id('place-count')));
+      const metres = rows.map((row) => Number(/(\d+) m\b/.exec(row)?.[1]));
+      expect(
+        metres.every((value, index) => value > 0 && (index === 0 || value >= metres[index - 1])),
+        `not sorted by distance: ${metres}`,
+      );
+      expect(
+        rows.every((row) => /min à pied/.test(row)),
+        'walking time missing',
+      );
+      expect(
+        rows.some((row) => row.includes('Mosquée du Centre-Ville')),
+        'named mosque missing',
+      );
+      // The nearest one is unnamed in OpenStreetMap: it is shown by what it is.
+      expect(
+        rows[0].split('\n').some((line) => line.trim() === 'Mosquée'),
+        `unnamed place: ${rows[0]}`,
+      );
+    },
+  );
+
+  await check(
+    'asks Overpass once, for a coarse grid-aligned box that never contains the exact position',
+    async () => {
+      expect(requests.overpass.length === 1, `Overpass requests: ${requests.overpass.length}`);
+      const box = /\[bbox:([-\d.,]+)\]/.exec(requests.overpass[0])[1].split(',').map(Number);
+      expect(
+        box.every((value) => Math.abs(value * 10 - Math.round(value * 10)) < 1e-6),
+        `box not on the 0.1° grid: ${box}`,
+      );
+      expect(
+        !requests.overpass[0].includes('45.5019') && !requests.overpass[0].includes('73.5674'),
+        'exact position sent',
+      );
+    },
+  );
+
+  await check('shows the running prayer and the time left', async () => {
+    const banner = await text(id('prayer-banner'));
+    expect(banner.includes('Dhuhr en cours'), banner);
+    expect(/reste 1 h 3\d/.test(banner), banner);
+    const first = await text(page.locator('[data-testid^="place-row-"]').first());
+    expect(first.includes('Atteignable à temps'), `reachability chip missing: ${first}`);
+    await shot('02-map');
+  });
+
+  await check('selecting a pin highlights the place above the list', async () => {
+    await mapFrame().locator('.pm[title="Musalla Concordia"]').click();
+    await id('selected-place').waitFor();
+    expect((await text(id('selected-place'))).includes('Musalla Concordia'), 'wrong selection');
+    expect((await mapFrame().locator('.pm-selected').count()) === 1, 'pin not highlighted');
+  });
+
+  await check('filters by kind of place', async () => {
+    await id('toggle-filters').click();
+    await id('filter-others').click();
+    await page.getByText('Aucun lieu ne correspond à ces filtres').waitFor();
+    expect((await mapFrame().locator('.pm').count()) === 0, 'pins still shown');
+    await id('filter-all').click();
+    await page.locator('[data-testid^="place-row-"]').first().waitFor();
+    await id('filter-wheelchair').click();
+    expect((await page.locator('[data-testid^="place-row-"]').count()) === 1, 'amenity filter');
+    await id('filter-wheelchair').click();
+    await id('toggle-filters').click();
+  });
+
+  console.log('place');
+  await check('opens a place with its details, the qibla and directions', async () => {
+    await page.getByTestId('place-row-osm:node/1').click();
+    await id('place-screen').waitFor();
+    const screen = await text(id('place-screen'));
+    expect(screen.includes('Mosquée du Centre-Ville'), 'title');
+    expect(screen.includes('1245 Rue Saint-Dominique, Montréal'), 'address');
+    expect(screen.includes('Mo-Su 05:00-22:00'), 'hours');
+    expect(/Qibla : 59° NE/.test(screen), `qibla: ${/Qibla[^·]{0,20}/.exec(screen)?.[0]}`);
+    expect(screen.includes('Accessible en fauteuil'), 'amenity');
+    expect(screen.includes('Source : OpenStreetMap'), 'source');
+    expect(await id('directions').isVisible(), 'directions button');
+    expect((await id('prayed-here').count()) === 0, 'OpenStreetMap places are not confirmable');
+    await shot('03-place');
+    await page.goBack();
+    await id('map-screen').waitFor();
+  });
+
+  console.log('adding a place');
+  await check('refuses an incomplete place and says what is missing', async () => {
+    await id('add-place').click();
+    await id('add-screen').waitFor();
+    await id('submit-place').click();
+    await id('form-errors').waitFor();
+    const screen = await text(id('add-screen'));
+    expect(screen.includes('Ce champ est obligatoire.'), 'field error missing');
+  });
+
+  let placeUrl = '';
+  await check('saves a place on the device and opens it', async () => {
+    await id('field-name').fill('  Librairie   du Savoir ');
+    await id('category-shop').click();
+    await id('amenity-ask_staff').click();
+    await id('amenity-wudu').click();
+    await id('field-notes').fill('Demander à la caisse, salle au fond.');
+    await id('owner-consent').click();
+    await shot('04-add');
+    await id('submit-place').click();
+    await id('place-screen').waitFor();
+    const screen = await text(id('place-screen'));
+    expect(screen.includes('Librairie du Savoir'), 'name not normalized');
+    expect(screen.includes('Commerce'), 'category');
+    expect(screen.includes('Sur cet appareil'), 'trust badge');
+    expect(screen.includes('Accord du responsable'), 'owner consent');
+    expect(screen.includes('Demander à la caisse, salle au fond.'), 'notes');
+    expect(screen.includes('Sur demande') && screen.includes('Ablutions possibles'), 'amenities');
+    placeUrl = page.url();
+    expect(/\/place\/d(%3A|:)/.test(placeUrl), `url: ${placeUrl}`);
+    await shot('05-my-place');
+  });
+
+  await check('marks "I prayed here" and edits the place', async () => {
+    await id('prayed-here').click();
+    await page.getByText('Vous avez prié ici').waitFor();
+    await id('edit-place').click();
+    await id('add-screen').waitFor();
+    expect((await id('field-name').inputValue()) === 'Librairie du Savoir', 'form not pre-filled');
+    await id('field-name').fill('Librairie du Savoir (étage)');
+    await id('submit-place').click();
+    await id('add-screen').waitFor({ state: 'detached' });
+    await id('place-title').getByText('Librairie du Savoir (étage)').waitFor();
+    expect(
+      (await id('place-screen').count()) === 1,
+      'the edited place was stacked on top of its old page',
+    );
+    expect(
+      (await text(id('place-screen'))).includes('Vous avez prié ici'),
+      'the confirmation mark was lost by the edit',
+    );
+  });
+
+  await check('shows the new place on the map and in the list', async () => {
+    await page.goto(origin);
+    await id('map-screen').waitFor();
+    await settle();
+    await page.locator('[data-testid^="place-row-d:"]').waitFor();
+    expect((await text(id('place-count'))) === '6 lieux', await text(id('place-count')));
+    await mapFrame().locator('.pm[title="Librairie du Savoir (étage)"]').waitFor();
+    await id('toggle-filters').click();
+    await id('filter-others').click();
+    expect(
+      (await page.locator('[data-testid^="place-row-"]').count()) === 1,
+      'filter "other places"',
+    );
+    await id('filter-all').click();
+    await id('toggle-filters').click();
+  });
+
+  await check('remembers everything after a reload, without asking Overpass again', async () => {
+    expect((await id('welcome-screen').count()) === 0, 'welcome shown again');
+    expect(
+      requests.overpass.length === 1,
+      `Overpass requests after reload: ${requests.overpass.length}`,
+    );
+  });
+
+  console.log('prayer times');
+  await check("shows today's times, a live countdown and the qibla", async () => {
+    await id('prayer-banner').click();
+    await id('prayers-screen').waitFor();
+    const screen = await text(id('prayers-screen'));
+    expect(screen.includes('Dhuhr en cours'), 'current prayer');
+    for (const [key, time] of [
+      ['fajr', '05:23'],
+      ['sunrise', '06:48'],
+      ['dhuhr', '11:39'],
+      ['asr', '14:05'],
+      ['maghrib', '16:28'],
+      ['isha', '17:53'],
+    ]) {
+      const row = await text(id(`time-${key}`));
+      const shown = /(\d\d):(\d\d)/.exec(row);
+      const minutes = (value) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+      expect(
+        shown && Math.abs(minutes(shown[0]) - minutes(time)) <= 2,
+        `${key}: ${row} (expected about ${time})`,
+      );
+    }
+    const before = await text(id('countdown'));
+    await page.clock.runFor(3000);
+    const after = await text(id('countdown'));
+    expect(/^1:3\d:\d\d$/.test(before) && before !== after, `countdown ${before} -> ${after}`);
+    expect((await text(id('qibla-bearing'))).startsWith('59° NE'), await text(id('qibla-bearing')));
+    expect(screen.includes('ISNA'), 'method');
+    await shot('06-prayers');
+  });
+
+  console.log('settings');
+  await check('changes the calculation method and the Asr rule', async () => {
+    await page.getByRole('tab', { name: 'Réglages' }).click();
+    await id('settings-screen').waitFor();
+    await id('setting-madhab-hanafi').click();
+    await page.getByRole('tab', { name: 'Prières' }).click();
+    const asr = /(\d\d):(\d\d)/.exec(await text(id('time-asr')))[0];
+    expect(asr >= '14:40' && asr <= '14:48', `Hanafi Asr: ${asr}`);
+    await page.getByRole('tab', { name: 'Réglages' }).click();
+    await id('setting-madhab-shafi').click();
+  });
+
+  await check('switches language and theme at once', async () => {
+    await id('setting-language').click();
+    await id('setting-language-en').click();
+    await page.getByRole('tab', { name: 'Settings' }).waitFor();
+    expect((await text(id('settings-screen'))).includes('Prayer times'), 'not translated');
+    await id('setting-theme-dark').click();
+    const background = await id('settings-screen').evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    );
+    expect(background === 'rgb(13, 20, 18)', `background: ${background}`);
+    await shot('07-settings-dark-en');
+    await page.getByRole('tab', { name: 'Map' }).click();
+    await id('map-screen').waitFor();
+    await page.waitForTimeout(300);
+    expect((await mapFrame().locator('body.dark').count()) === 1, 'map not dark');
+    await shot('08-map-dark');
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    await id('setting-language').click();
+    await id('setting-language-fr').click();
+    await id('setting-theme-light').click();
+    await page.getByRole('tab', { name: 'Réglages' }).waitFor();
+  });
+
+  console.log('choosing a city');
+  await check('searches a city without sending the position, and moves there', async () => {
+    await id('settings-search').click();
+    await id('search-screen').waitFor();
+    await id('search-input').fill('pa');
+    await settle(800);
+    expect(requests.photon.length === 0, 'searched with fewer than 3 letters');
+    await id('search-input').fill('Paris');
+    await settle(800);
+    await id('search-result-0').waitFor();
+    expect(requests.photon.length === 1, `Photon requests: ${requests.photon.length}`);
+    expect(!/[?&](lat|lon)=/.test(requests.photon[0]), 'position sent to the geocoder');
+    await id('search-result-0').click();
+    await id('settings-screen').waitFor();
+    expect(
+      (await text(id('settings-screen'))).includes('Paris, Île-de-France'),
+      'city not shown in settings',
+    );
+    await page.getByRole('tab', { name: 'Carte' }).click();
+    await id('map-screen').waitFor();
+    await settle(2000);
+    expect(
+      (await text(id('open-search'))).includes('Autour de Paris'),
+      await text(id('open-search')),
+    );
+    // Prayer times now follow the chosen city, and walking estimates from Montréal are gone.
+    await page.getByRole('tab', { name: 'Prières' }).click();
+    expect(
+      (await text(id('prayers-screen'))).includes('Calculés pour Paris'),
+      'times not for Paris',
+    );
+    await page.getByRole('tab', { name: 'Réglages' }).click();
+    await id('settings-clear-city').click();
+    expect(
+      (await text(id('settings-screen'))).includes('Position du téléphone'),
+      'device position not restored',
+    );
+  });
+
+  console.log('my data');
+  await check('lists my places, then erases everything on request', async () => {
+    await id('settings-my-places').click();
+    await id('my-places-screen').waitFor();
+    await page.locator('[data-testid^="my-place-d:"]').waitFor();
+    await page.goBack();
+    page.once('dialog', (dialog) => dialog.accept());
+    await id('settings-erase').click();
+    await id('settings-message').waitFor();
+    expect((await text(id('settings-message'))).includes('effacées'), 'no confirmation');
+    await id('settings-my-places').click();
+    await page.getByText("Vous n'avez encore ajouté aucun lieu").waitFor();
+    const stored = await page.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((key) => key.includes('places.device'))
+        .map((key) => localStorage.getItem(key)),
+    );
+    expect(
+      stored.every((value) => value === null || value === '[]'),
+      `left in storage: ${stored}`,
+    );
+  });
+
+  await check('a deleted or unknown place shows a clear message', async () => {
+    await page.goto(`${origin}/place/${encodeURIComponent('d:does-not-exist')}`);
+    await id('place-missing').waitFor();
+    expect((await text(id('place-missing'))).includes('Lieu introuvable'), 'message');
+  });
+
+  console.log('rules and privacy');
+  await check('shows the contribution rules and the privacy page', async () => {
+    await page.goto(`${origin}/guidelines`);
+    await id('guidelines-screen').waitFor();
+    expect((await text(id('guidelines-screen'))).includes('ODbL'), 'licence clause missing');
+    await page.goto(`${origin}/privacy`);
+    await id('privacy-screen').waitFor();
+    expect(
+      (await text(id('privacy-screen'))).includes("n'est envoyée à aucun serveur"),
+      'privacy statement missing',
+    );
+  });
+
+  console.log('whole session');
+  await check('no script error, and no request to an unexpected host', async () => {
+    expect(errors.length === 0, errors.slice(0, 3).join(' | '));
+    expect(
+      requests.unexpected.length === 0,
+      `unexpected: ${[...new Set(requests.unexpected)].slice(0, 3)}`,
+    );
+  });
+} finally {
+  await browser.close();
+  server.close();
+}
+
+const failed = results.filter((result) => !result.ok);
+console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+process.exit(failed.length === 0 ? 0 : 1);

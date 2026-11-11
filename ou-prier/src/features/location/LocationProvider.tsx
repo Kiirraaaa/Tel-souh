@@ -1,5 +1,14 @@
 import * as Location from 'expo-location';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { AppState } from 'react-native';
 
 import { useSettings } from '@/features/settings/SettingsProvider';
@@ -69,7 +78,9 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     starting.current = true;
     try {
       // A recent fix, if the system has one, makes the first screen useful immediately.
-      const last = await Location.getLastKnownPositionAsync({ maxAge: 10 * 60_000 }).catch(() => null);
+      const last = await Location.getLastKnownPositionAsync({ maxAge: 10 * 60_000 }).catch(
+        () => null,
+      );
       const lastPosition = last ? toPosition(last) : null;
       if (lastPosition && mounted.current) setPosition((current) => current ?? lastPosition);
 
@@ -80,7 +91,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       if (mounted.current && AppState.currentState === 'active') subscription.current = sub;
       else sub.remove();
     } catch {
-      if (mounted.current) setStatus((current) => (current === 'granted' ? 'unavailable' : current));
+      if (mounted.current)
+        setStatus((current) => (current === 'granted' ? 'unavailable' : current));
     } finally {
       starting.current = false;
     }

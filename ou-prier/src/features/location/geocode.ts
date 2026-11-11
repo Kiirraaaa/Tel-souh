@@ -87,12 +87,17 @@ export async function searchLocations(
     // Browsers forbid setting User-Agent (and identify the app by its origin instead).
     if (Platform.OS !== 'web') headers['User-Agent'] = USER_AGENT;
 
-    const response = await (options.fetchImpl ?? fetch)(url, { headers, signal: controller.signal });
+    const response = await (options.fetchImpl ?? fetch)(url, {
+      headers,
+      signal: controller.signal,
+    });
     if (!response.ok) throw new GeocodeError();
     const body: unknown = await response.json();
     const features =
-      typeof body === 'object' && body !== null && Array.isArray((body as { features?: unknown }).features)
-        ? ((body as { features: PhotonFeature[] }).features)
+      typeof body === 'object' &&
+      body !== null &&
+      Array.isArray((body as { features?: unknown }).features)
+        ? (body as { features: PhotonFeature[] }).features
         : [];
 
     const seen = new Set<string>();

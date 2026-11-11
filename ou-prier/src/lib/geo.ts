@@ -36,8 +36,7 @@ export function distanceMeters(a: LatLng, b: LatLng): number {
   const dLng = (b.lng - a.lng) * DEG;
   const lat1 = a.lat * DEG;
   const lat2 = b.lat * DEG;
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
@@ -87,9 +86,7 @@ export function boundsCenter(bounds: Bounds): LatLng {
 
 /** Width of the box in degrees of longitude, handling the antimeridian. */
 export function boundsWidthDeg(bounds: Bounds): number {
-  return bounds.west <= bounds.east
-    ? bounds.east - bounds.west
-    : bounds.east + 360 - bounds.west;
+  return bounds.west <= bounds.east ? bounds.east - bounds.west : bounds.east + 360 - bounds.west;
 }
 
 /** Grows (factor > 1) or shrinks a box around its centre. Never crosses the poles. */
@@ -138,7 +135,7 @@ export function compassPoint(bearing: number): CompassPoint {
 
 /** Smallest signed difference `to - from` between two angles, in (-180, 180]. */
 export function angleDelta(from: number, to: number): number {
-  const d = (((to - from) % 360) + 540) % 360 - 180;
+  const d = ((((to - from) % 360) + 540) % 360) - 180;
   return d === -180 ? 180 : d;
 }
 

@@ -59,11 +59,18 @@ export function parseMapEvent(raw: unknown): MapEvent | null {
     case 'mapPress':
     case 'longPress': {
       const position = data.position;
-      if (!isRecord(position) || !isValidLatLng({ lat: position.lat, lng: position.lng })) return null;
-      return { type: data.type, position: { lat: position.lat as number, lng: position.lng as number } };
+      if (!isRecord(position) || !isValidLatLng({ lat: position.lat, lng: position.lng }))
+        return null;
+      return {
+        type: data.type,
+        position: { lat: position.lat as number, lng: position.lng as number },
+      };
     }
     case 'error':
-      return { type: 'error', message: typeof data.message === 'string' ? data.message.slice(0, 200) : '' };
+      return {
+        type: 'error',
+        message: typeof data.message === 'string' ? data.message.slice(0, 200) : '',
+      };
     default:
       return null;
   }
@@ -71,7 +78,9 @@ export function parseMapEvent(raw: unknown): MapEvent | null {
 
 /** JavaScript that delivers a command to the page; used with WebView.injectJavaScript. */
 export function commandScript(command: MapCommand): string {
-  const json = JSON.stringify(command).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const json = JSON.stringify(command)
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
   return `window.__ouPrierMap&&window.__ouPrierMap.receive(${json});true;`;
 }
 
@@ -109,7 +118,15 @@ export function useMapBridge(props: PlacesMapProps, send: (command: MapCommand) 
   const pending = useRef<MapCommand[]>([]);
   const sendRef = useRef(send);
   const callbacks = useRef<Callbacks>({});
-  const state = useRef({ markers, selectedId, userLocation, pickMode, interactive, colorScheme, colors });
+  const state = useRef({
+    markers,
+    selectedId,
+    userLocation,
+    pickMode,
+    interactive,
+    colorScheme,
+    colors,
+  });
 
   useEffect(() => {
     sendRef.current = send;
@@ -121,7 +138,15 @@ export function useMapBridge(props: PlacesMapProps, send: (command: MapCommand) 
       onLongPress: props.onLongPress,
       onTileError: props.onTileError,
     };
-    state.current = { markers, selectedId, userLocation, pickMode, interactive, colorScheme, colors };
+    state.current = {
+      markers,
+      selectedId,
+      userLocation,
+      pickMode,
+      interactive,
+      colorScheme,
+      colors,
+    };
   });
 
   // Each effect forwards one prop. Before "ready" nothing is sent: the whole state goes at once then.

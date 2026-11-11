@@ -1,7 +1,9 @@
 import { DevicePlaceRepository, type DevicePlaceStore } from './device-repository';
 import { PlaceError, type NewPlaceInput, type Place } from './types';
 
-function memoryStore(initial: unknown = []): DevicePlaceStore & { data: unknown; failSaves: boolean } {
+function memoryStore(
+  initial: unknown = [],
+): DevicePlaceStore & { data: unknown; failSaves: boolean } {
   const store = {
     data: initial,
     failSaves: false,
@@ -110,17 +112,27 @@ describe('DevicePlaceRepository', () => {
     const created = await repo.create(input());
 
     const confirmed = await repo.setConfirmed(created.id, true);
-    expect(confirmed).toMatchObject({ confirmedByMe: true, confirmations: 1, lastConfirmedAt: now.toISOString() });
+    expect(confirmed).toMatchObject({
+      confirmedByMe: true,
+      confirmations: 1,
+      lastConfirmedAt: now.toISOString(),
+    });
     expect((await repo.setConfirmed(created.id, true)).confirmations).toBe(1);
 
     const cleared = await repo.setConfirmed(created.id, false);
-    expect(cleared).toMatchObject({ confirmedByMe: false, confirmations: 0, lastConfirmedAt: null });
+    expect(cleared).toMatchObject({
+      confirmedByMe: false,
+      confirmations: 0,
+      lastConfirmedAt: null,
+    });
     await expectCode(repo.setConfirmed('d:missing', true), 'not_found');
   });
 
   it('keeps every write when actions are fired together', async () => {
     const repo = new DevicePlaceRepository(memoryStore());
-    await Promise.all(Array.from({ length: 8 }, (_, i) => repo.create(input({ name: `Lieu ${i}` }))));
+    await Promise.all(
+      Array.from({ length: 8 }, (_, i) => repo.create(input({ name: `Lieu ${i}` }))),
+    );
     expect(await repo.listMine()).toHaveLength(8);
     const ids = new Set((await repo.listMine()).map((place) => place.id));
     expect(ids.size).toBe(8);
@@ -146,7 +158,13 @@ describe('DevicePlaceRepository', () => {
       'garbage',
       { id: 'd:x', name: 'Sans coordonnées' },
       { id: 'c:wrong-prefix', name: 'Autre source', lat: 1, lng: 1 },
-      { ...good, id: 'd:odd', category: 'spaceship', amenities: ['wudu', 'jacuzzi'], confirmedByMe: 'yes' },
+      {
+        ...good,
+        id: 'd:odd',
+        category: 'spaceship',
+        amenities: ['wudu', 'jacuzzi'],
+        confirmedByMe: 'yes',
+      },
     ]);
     const places = await new DevicePlaceRepository(store).listMine();
     expect(places.map((place) => place.id).sort()).toEqual(['d:odd', good.id].sort());

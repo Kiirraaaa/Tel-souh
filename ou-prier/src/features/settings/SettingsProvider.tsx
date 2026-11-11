@@ -1,5 +1,14 @@
 import { getCalendars, getLocales } from 'expo-localization';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { defaultMethodForRegion, type CalcMethodId } from '@/features/prayer/methods';
 import type { PrayerSettings } from '@/features/prayer/prayer-times';
@@ -51,14 +60,19 @@ export function resolveSettings(
   settings: Settings,
   device: { languages: string[]; regionCode: string | null; uses24h: boolean },
 ): ResolvedSettings {
-  const lang = settings.language === 'system' ? resolveLanguage(device.languages) : settings.language;
+  const lang =
+    settings.language === 'system' ? resolveLanguage(device.languages) : settings.language;
   const calcMethod =
-    settings.calcMethod === 'auto' ? defaultMethodForRegion(device.regionCode) : settings.calcMethod;
+    settings.calcMethod === 'auto'
+      ? defaultMethodForRegion(device.regionCode)
+      : settings.calcMethod;
   return {
     lang,
     use24h: settings.timeFormat === 'system' ? device.uses24h : settings.timeFormat === '24h',
     distanceUnit:
-      settings.distanceUnit === 'system' ? defaultDistanceUnit(device.regionCode) : settings.distanceUnit,
+      settings.distanceUnit === 'system'
+        ? defaultDistanceUnit(device.regionCode)
+        : settings.distanceUnit,
     calcMethod,
     regionCode: device.regionCode,
     prayer: {

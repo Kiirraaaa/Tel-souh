@@ -106,7 +106,7 @@ export const add = {
   publicNotice: 'Ce lieu sera visible par tous les utilisateurs.',
   deviceNotice: 'Ce lieu restera sur votre téléphone.',
   mosqueHint:
-    "Pensez aussi à ajouter cette mosquée sur OpenStreetMap : elle profitera à toutes les applications.",
+    'Pensez aussi à ajouter cette mosquée sur OpenStreetMap : elle profitera à toutes les applications.',
   submit: 'Publier le lieu',
   submitDevice: 'Enregistrer le lieu',
   error_required: 'Ce champ est obligatoire.',

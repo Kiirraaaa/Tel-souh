@@ -48,9 +48,15 @@ describe('computeDayTimes', () => {
         [PARIS, '2026-06-21T12:00'],
         [PARIS, '2026-12-21T12:00'],
       ] as const) {
-        const t = computeDayTimes(place, utc(day), { method, madhab: 'shafi', highLatitudeRule: 'auto' });
+        const t = computeDayTimes(place, utc(day), {
+          method,
+          madhab: 'shafi',
+          highLatitudeRule: 'auto',
+        });
         expect(t).not.toBeNull();
-        const order = [t!.fajr, t!.sunrise, t!.dhuhr, t!.asr, t!.maghrib, t!.isha].map((d) => d.getTime());
+        const order = [t!.fajr, t!.sunrise, t!.dhuhr, t!.asr, t!.maghrib, t!.isha].map((d) =>
+          d.getTime(),
+        );
         expect([...order].sort((a, b) => a - b)).toEqual(order);
       }
     }
@@ -58,7 +64,10 @@ describe('computeDayTimes', () => {
 
   it('makes Asr later with the Hanafi school and changes nothing else', () => {
     const shafi = computeDayTimes(MONTREAL, utc('2026-11-11T17:00'), ISNA)!;
-    const hanafi = computeDayTimes(MONTREAL, utc('2026-11-11T17:00'), { ...ISNA, madhab: 'hanafi' })!;
+    const hanafi = computeDayTimes(MONTREAL, utc('2026-11-11T17:00'), {
+      ...ISNA,
+      madhab: 'hanafi',
+    })!;
     expect(hanafi.asr.getTime()).toBeGreaterThan(shafi.asr.getTime() + 20 * 60_000);
     expect(hanafi.dhuhr).toEqual(shafi.dhuhr);
     expect(hanafi.maghrib).toEqual(shafi.maghrib);
@@ -66,8 +75,16 @@ describe('computeDayTimes', () => {
 
   it('gives an earlier Fajr with a larger angle', () => {
     const day = utc('2026-11-11T12:00');
-    const at12 = computeDayTimes(PARIS, day, { method: 'france_12', madhab: 'shafi', highLatitudeRule: 'auto' })!;
-    const at18 = computeDayTimes(PARIS, day, { method: 'france_18', madhab: 'shafi', highLatitudeRule: 'auto' })!;
+    const at12 = computeDayTimes(PARIS, day, {
+      method: 'france_12',
+      madhab: 'shafi',
+      highLatitudeRule: 'auto',
+    })!;
+    const at18 = computeDayTimes(PARIS, day, {
+      method: 'france_18',
+      madhab: 'shafi',
+      highLatitudeRule: 'auto',
+    })!;
     expect(at18.fajr.getTime()).toBeLessThan(at12.fajr.getTime());
     expect(at18.isha.getTime()).toBeGreaterThan(at12.isha.getTime());
     expect(diffMinutes(hhmm(at12.fajr), '05:41')).toBeLessThanOrEqual(2);

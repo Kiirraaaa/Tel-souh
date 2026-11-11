@@ -1,4 +1,11 @@
-import { createElement, useCallback, useEffect, useImperativeHandle, useRef, type Ref } from 'react';
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  type Ref,
+} from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useMapBridge } from './bridge';
@@ -25,7 +32,10 @@ export function PlacesMap({ ref, style, testID, ...props }: Props) {
   const send = useCallback((command: MapCommand) => {
     // The page is a srcdoc document of this site: same origin, so the message cannot be
     // delivered to anything else. The page only accepts messages coming from its parent.
-    frame.current?.contentWindow?.postMessage({ channel: MAP_CHANNEL, command }, window.location.origin);
+    frame.current?.contentWindow?.postMessage(
+      { channel: MAP_CHANNEL, command },
+      window.location.origin,
+    );
   }, []);
 
   const { html, handleMessage, handle } = useMapBridge(props, send);

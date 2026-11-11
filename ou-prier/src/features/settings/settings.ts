@@ -24,10 +24,13 @@ export interface Settings {
   hiddenPlaceIds: string[];
   /** Set when the user asks for directions, to ask later whether they could pray there. */
   pendingVisit: PendingVisit | null;
+  /** Where the map was last looking, so the app reopens there instantly (and from its cache). */
+  lastView: MapView | null;
 }
 
 export type ManualLocation = { lat: number; lng: number; label: string };
 export type PendingVisit = { placeId: string; placeName: string; at: string };
+export type MapView = { lat: number; lng: number; zoom: number };
 
 export const DEFAULT_SETTINGS: Settings = {
   language: 'system',
@@ -43,13 +46,16 @@ export const DEFAULT_SETTINGS: Settings = {
   manualLocation: null,
   hiddenPlaceIds: [],
   pendingVisit: null,
+  lastView: null,
 };
 
 export const WALKING_SPEEDS = [3.5, 4.8, 6] as const;
 const MAX_HIDDEN_PLACES = 500;
 
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
-  typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+  typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -74,33 +80,56 @@ export function sanitizeSettings(raw: unknown): Settings {
   let pendingVisit: PendingVisit | null = null;
   if (isRecord(raw.pendingVisit)) {
     const { placeId, placeName, at } = raw.pendingVisit;
-    if (typeof placeId === 'string' && typeof placeName === 'string' && typeof at === 'string' && !Number.isNaN(Date.parse(at))) {
+    if (
+      typeof placeId === 'string' &&
+      typeof placeName === 'string' &&
+      typeof at === 'string' &&
+      !Number.isNaN(Date.parse(at))
+    ) {
       pendingVisit = { placeId, placeName: placeName.slice(0, 120), at };
     }
   }
 
-  const speed = typeof raw.walkingSpeedKmh === 'number' && Number.isFinite(raw.walkingSpeedKmh)
-    ? Math.min(8, Math.max(2, raw.walkingSpeedKmh))
-    : d.walkingSpeedKmh;
+  let lastView: MapView | null = null;
+  if (isRecord(raw.lastView)) {
+    const { lat, lng, zoom } = raw.lastView;
+    if (isValidLatLng({ lat, lng }) && typeof zoom === 'number' && Number.isFinite(zoom)) {
+      lastView = { lat: lat as number, lng: lng as number, zoom: Math.min(19, Math.max(3, zoom)) };
+    }
+  }
+
+  const speed =
+    typeof raw.walkingSpeedKmh === 'number' && Number.isFinite(raw.walkingSpeedKmh)
+      ? Math.min(8, Math.max(2, raw.walkingSpeedKmh))
+      : d.walkingSpeedKmh;
 
   return {
     language: oneOf(raw.language, ['system', ...LANGUAGES], d.language),
     theme: oneOf(raw.theme, ['system', 'light', 'dark'], d.theme),
-    calcMethod: raw.calcMethod === 'auto' || isCalcMethodId(raw.calcMethod) ? raw.calcMethod : d.calcMethod,
+    calcMethod:
+      raw.calcMethod === 'auto' || isCalcMethodId(raw.calcMethod) ? raw.calcMethod : d.calcMethod,
     madhab: oneOf(raw.madhab, ['shafi', 'hanafi'], d.madhab),
-    highLatitudeRule: oneOf(raw.highLatitudeRule, ['auto', 'middle', 'seventh', 'twilight'], d.highLatitudeRule),
+    highLatitudeRule: oneOf(
+      raw.highLatitudeRule,
+      ['auto', 'middle', 'seventh', 'twilight'],
+      d.highLatitudeRule,
+    ),
     timeFormat: oneOf(raw.timeFormat, ['system', '24h', '12h'], d.timeFormat),
     distanceUnit: oneOf(raw.distanceUnit, ['system', 'km', 'mi'], d.distanceUnit),
     walkingSpeedKmh: speed,
     onboardingDone: raw.onboardingDone === true,
     guidelinesAcceptedAt:
-      typeof raw.guidelinesAcceptedAt === 'string' && !Number.isNaN(Date.parse(raw.guidelinesAcceptedAt))
+      typeof raw.guidelinesAcceptedAt === 'string' &&
+      !Number.isNaN(Date.parse(raw.guidelinesAcceptedAt))
         ? raw.guidelinesAcceptedAt
         : null,
     manualLocation,
     hiddenPlaceIds: Array.isArray(raw.hiddenPlaceIds)
-      ? raw.hiddenPlaceIds.filter((id): id is string => typeof id === 'string').slice(-MAX_HIDDEN_PLACES)
+      ? raw.hiddenPlaceIds
+          .filter((id): id is string => typeof id === 'string')
+          .slice(-MAX_HIDDEN_PLACES)
       : [],
     pendingVisit,
+    lastView,
   };
 }

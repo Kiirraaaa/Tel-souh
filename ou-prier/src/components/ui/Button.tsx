@@ -1,4 +1,11 @@
-import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 
 import { HIT_TARGET, radius, spacing, useTheme, type ThemeColors } from '@/theme';
 
@@ -22,7 +29,12 @@ export type ButtonProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-type Palette = { bg: keyof ThemeColors | null; fg: keyof ThemeColors; border: keyof ThemeColors | null; pressed: keyof ThemeColors };
+type Palette = {
+  bg: keyof ThemeColors | null;
+  fg: keyof ThemeColors;
+  border: keyof ThemeColors | null;
+  pressed: keyof ThemeColors;
+};
 
 const PALETTES: Record<ButtonVariant, Palette> = {
   primary: { bg: 'primary', fg: 'onPrimary', border: null, pressed: 'primaryPressed' },
@@ -77,7 +89,10 @@ export function Button({
       ) : (
         <View style={styles.content}>
           {icon ? <Icon name={icon} size={size === 'lg' ? 22 : 20} color={palette.fg} /> : null}
-          <Text variant={size === 'lg' ? 'bodyStrong' : 'smallStrong'} color={palette.fg} numberOfLines={1}>
+          <Text
+            variant={size === 'lg' ? 'bodyStrong' : 'smallStrong'}
+            color={palette.fg}
+            numberOfLines={1}>
             {title}
           </Text>
         </View>

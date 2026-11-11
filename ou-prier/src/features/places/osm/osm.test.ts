@@ -1,7 +1,19 @@
 import { PlaceError } from '../types';
-import { buildOverpassQuery, fetchOverpass, resetOverpassCoolDowns, type OverpassElement } from './overpass';
+import {
+  buildOverpassQuery,
+  fetchOverpass,
+  resetOverpassCoolDowns,
+  type OverpassElement,
+} from './overpass';
 import { parseOverpassElements } from './parse';
-import { CELL_DEG, MAX_CELLS_PER_VIEW, OsmPlaceSource, cellBounds, cellRectsForBounds, type OsmStore } from './source';
+import {
+  CELL_DEG,
+  MAX_CELLS_PER_VIEW,
+  OsmPlaceSource,
+  cellBounds,
+  cellRectsForBounds,
+  type OsmStore,
+} from './source';
 
 /* ------------------------------------------------------------------------------------------ */
 /* Fixtures                                                                                    */
@@ -39,18 +51,54 @@ const MONTREAL_ELEMENTS: unknown[] = [
     nodes: [1, 2, 3, 1],
     tags: worship({ name: 'Mosquee Al Omah al-Islamiah', building: 'yes' }),
   },
-  { type: 'node', id: 103, lat: 45.5088, lon: -73.5617, tags: worship({ place_of_worship: 'musalla', name: 'Musalla du Centre' }) },
+  {
+    type: 'node',
+    id: 103,
+    lat: 45.5088,
+    lon: -73.5617,
+    tags: worship({ place_of_worship: 'musalla', name: 'Musalla du Centre' }),
+  },
   {
     type: 'relation',
     id: 304,
     center: { lat: 45.4955, lon: -73.5779 },
-    tags: { amenity: 'place_of_worship', religion: 'multifaith', name: 'Espace de recueillement', 'name:fr': 'Espace de recueillement', level: '2' },
+    tags: {
+      amenity: 'place_of_worship',
+      religion: 'multifaith',
+      name: 'Espace de recueillement',
+      'name:fr': 'Espace de recueillement',
+      level: '2',
+    },
   },
-  { type: 'node', id: 105, lat: 45.503, lon: -73.56, tags: worship({ religion: 'christian;muslim' }) },
+  {
+    type: 'node',
+    id: 105,
+    lat: 45.503,
+    lon: -73.56,
+    tags: worship({ religion: 'christian;muslim' }),
+  },
   // Out of use, private or malformed: all of these must be ignored.
-  { type: 'node', id: 106, lat: 45.5, lon: -73.57, tags: worship({ name: 'Ancienne mosquée', 'disused:amenity': 'place_of_worship' }) },
-  { type: 'node', id: 107, lat: 45.5, lon: -73.57, tags: worship({ name: 'Privée', access: 'private' }) },
-  { type: 'node', id: 108, lat: 45.5, lon: -73.57, tags: { amenity: 'cafe', name: 'Pas un lieu de culte' } },
+  {
+    type: 'node',
+    id: 106,
+    lat: 45.5,
+    lon: -73.57,
+    tags: worship({ name: 'Ancienne mosquée', 'disused:amenity': 'place_of_worship' }),
+  },
+  {
+    type: 'node',
+    id: 107,
+    lat: 45.5,
+    lon: -73.57,
+    tags: worship({ name: 'Privée', access: 'private' }),
+  },
+  {
+    type: 'node',
+    id: 108,
+    lat: 45.5,
+    lon: -73.57,
+    tags: { amenity: 'cafe', name: 'Pas un lieu de culte' },
+  },
   { type: 'way', id: 109, tags: worship({ name: 'Sans coordonnées' }) },
   { type: 'node', id: 110, lat: 'x', lon: 2, tags: worship() },
   { type: 'area', id: 111, lat: 45.5, lon: -73.57, tags: worship() },
@@ -63,7 +111,7 @@ function memoryStore(): OsmStore & { data: Map<string, unknown>; writes: number 
   const store = {
     data: new Map<string, unknown>(),
     writes: 0,
-    read: async <T,>(name: string, fallback: T) =>
+    read: async <T>(name: string, fallback: T) =>
       store.data.has(name) ? (JSON.parse(JSON.stringify(store.data.get(name))) as T) : fallback,
     write: async (name: string, value: unknown) => {
       store.writes += 1;
@@ -139,7 +187,10 @@ describe('fetchOverpass', () => {
   beforeEach(() => resetOverpassCoolDowns());
   const run = (replies: Record<string, Reply>, extra: Parameters<typeof fetchOverpass>[1] = {}) => {
     const { impl, calls } = fakeFetch(replies);
-    return { calls, promise: fetchOverpass('Q', { endpoints: [A, B], fetchImpl: impl, now: () => NOW, ...extra }) };
+    return {
+      calls,
+      promise: fetchOverpass('Q', { endpoints: [A, B], fetchImpl: impl, now: () => NOW, ...extra }),
+    };
   };
 
   it('posts the query form-encoded and returns the elements', async () => {
@@ -148,11 +199,18 @@ describe('fetchOverpass', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].init.method).toBe('POST');
     expect(calls[0].init.body).toBe('data=Q');
-    expect((calls[0].init.headers as Record<string, string>)['Content-Type']).toContain('application/x-www-form-urlencoded');
+    expect((calls[0].init.headers as Record<string, string>)['Content-Type']).toContain(
+      'application/x-www-form-urlencoded',
+    );
   });
 
   it('falls back to the next endpoint on a network error, 5xx, 406 or 429', async () => {
-    for (const first of [{ throws: true }, { status: 504 }, { status: 406 }, { status: 429 }] as Reply[]) {
+    for (const first of [
+      { throws: true },
+      { status: 504 },
+      { status: 406 },
+      { status: 429 },
+    ] as Reply[]) {
       resetOverpassCoolDowns();
       const { calls, promise } = run({ [A]: first, [B]: { body: okBody([]) } });
       await expect(promise).resolves.toEqual([]);
@@ -179,13 +237,21 @@ describe('fetchOverpass', () => {
   });
 
   it('reports why nothing worked', async () => {
-    await expect(run({ [A]: { throws: true }, [B]: { throws: true } }).promise).rejects.toMatchObject({ code: 'network' });
+    await expect(
+      run({ [A]: { throws: true }, [B]: { throws: true } }).promise,
+    ).rejects.toMatchObject({ code: 'network' });
     resetOverpassCoolDowns();
-    await expect(run({ [A]: { status: 429 }, [B]: { status: 429 } }).promise).rejects.toMatchObject({ code: 'rate_limited' });
+    await expect(run({ [A]: { status: 429 }, [B]: { status: 429 } }).promise).rejects.toMatchObject(
+      { code: 'rate_limited' },
+    );
     resetOverpassCoolDowns();
-    await expect(run({ [A]: { status: 500 }, [B]: { throws: true } }).promise).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(
+      run({ [A]: { status: 500 }, [B]: { throws: true } }).promise,
+    ).rejects.toMatchObject({ code: 'unavailable' });
     resetOverpassCoolDowns();
-    await expect(run({ [A]: { body: 'not json object' }, [B]: { body: { elements: 'nope' } } }).promise).rejects.toBeInstanceOf(PlaceError);
+    await expect(
+      run({ [A]: { body: 'not json object' }, [B]: { body: { elements: 'nope' } } }).promise,
+    ).rejects.toBeInstanceOf(PlaceError);
   });
 
   it('leaves a failed endpoint alone for a while, then tries it again', async () => {
@@ -211,14 +277,20 @@ describe('fetchOverpass', () => {
   });
 
   it('gives up on a slow endpoint after the timeout', async () => {
-    const { calls, promise } = run({ [A]: { hang: true }, [B]: { body: okBody([]) } }, { timeoutMs: 20 });
+    const { calls, promise } = run(
+      { [A]: { hang: true }, [B]: { body: okBody([]) } },
+      { timeoutMs: 20 },
+    );
     await expect(promise).resolves.toEqual([]);
     expect(calls).toHaveLength(2);
   });
 
   it('stops when the caller aborts', async () => {
     const controller = new AbortController();
-    const { calls, promise } = run({ [A]: { hang: true }, [B]: { body: okBody([]) } }, { signal: controller.signal });
+    const { calls, promise } = run(
+      { [A]: { hang: true }, [B]: { body: okBody([]) } },
+      { signal: controller.signal },
+    );
     controller.abort();
     await expect(promise).rejects.toBeInstanceOf(PlaceError);
     expect(calls).toHaveLength(1);
@@ -234,7 +306,12 @@ describe('parseOverpassElements', () => {
   const byRef = (ref: string) => records.find((record) => record.ref === ref);
 
   it('keeps usable places and drops out-of-use, private and malformed elements', () => {
-    expect(records.map((record) => record.ref).sort()).toEqual(['node/101', 'node/103', 'node/105', 'relation/304']);
+    expect(records.map((record) => record.ref).sort()).toEqual([
+      'node/101',
+      'node/103',
+      'node/105',
+      'relation/304',
+    ]);
   });
 
   it('merges a point and a building describing the same mosque, keeping the richer one', () => {
@@ -252,14 +329,20 @@ describe('parseOverpassElements', () => {
 
   it('classifies musallas and shared rooms', () => {
     expect(byRef('node/103')!.category).toBe('prayer_room');
-    expect(byRef('relation/304')).toMatchObject({ category: 'multifaith', lat: 45.4955, lng: -73.5779 });
+    expect(byRef('relation/304')).toMatchObject({
+      category: 'multifaith',
+      lat: 45.4955,
+      lng: -73.5779,
+    });
     expect(byRef('relation/304')!.nameFr).toBeUndefined();
     expect(byRef('node/105')).toMatchObject({ category: 'multifaith', name: '' });
   });
 
   it('only keeps plain web addresses', () => {
     const site = (website: string) =>
-      parseOverpassElements([{ type: 'node', id: 1, lat: 1, lon: 1, tags: worship({ website }) }])[0].website;
+      parseOverpassElements([
+        { type: 'node', id: 1, lat: 1, lon: 1, tags: worship({ website }) },
+      ])[0].website;
     expect(site('example.org/mosquee')).toBe('https://example.org/mosquee');
     expect(site('http://example.org')).toBe('http://example.org');
     expect(site('javascript:alert(1)')).toBeUndefined();
@@ -297,23 +380,37 @@ describe('cells', () => {
       cellRectsForBounds({ south: lat, north: lat, west: lng, east: lng }, 1)![0][0];
     expect(cellAt(45.5, -73.6)).toEqual(cellAt(45.55, -73.55));
     expect(cellAt(45.5, -73.6)).not.toEqual(cellAt(45.6, -73.6));
-    expect(cellBounds(cellAt(45.5, -73.6))).toEqual({ south: 45.5, north: 45.6, west: -73.6, east: -73.5 });
+    expect(cellBounds(cellAt(45.5, -73.6))).toEqual({
+      south: 45.5,
+      north: 45.6,
+      west: -73.6,
+      east: -73.5,
+    });
   });
 
   it('refuses views that need too many cells', () => {
-    expect(cellRectsForBounds({ south: 44, north: 47, west: -75, east: -72 }, MAX_CELLS_PER_VIEW)).toBeNull();
+    expect(
+      cellRectsForBounds({ south: 44, north: 47, west: -75, east: -72 }, MAX_CELLS_PER_VIEW),
+    ).toBeNull();
   });
 
   it('splits a view that crosses the antimeridian into two rectangles', () => {
-    const rects = cellRectsForBounds({ south: -17.75, north: -17.65, west: 179.95, east: -179.95 }, MAX_CELLS_PER_VIEW)!;
+    const rects = cellRectsForBounds(
+      { south: -17.75, north: -17.65, west: 179.95, east: -179.95 },
+      MAX_CELLS_PER_VIEW,
+    )!;
     expect(rects).toHaveLength(2);
     expect(cellBounds(rects[0][0]).east).toBe(180);
     expect(cellBounds(rects[1][0]).west).toBe(-180);
   });
 
   it('stays in range at the poles and the date line', () => {
-    expect(cellRectsForBounds({ south: 89.99, north: 90, west: 179.99, east: 180 }, 4)).not.toBeNull();
-    expect(cellRectsForBounds({ south: -90, north: -89.99, west: -180, east: -179.99 }, 4)).not.toBeNull();
+    expect(
+      cellRectsForBounds({ south: 89.99, north: 90, west: 179.99, east: 180 }, 4),
+    ).not.toBeNull();
+    expect(
+      cellRectsForBounds({ south: -90, north: -89.99, west: -180, east: -179.99 }, 4),
+    ).not.toBeNull();
   });
 });
 
@@ -344,7 +441,12 @@ describe('OsmPlaceSource', () => {
     const osm = source();
     const first = await osm.listInBounds(DOWNTOWN);
     expect(first.status).toBe('fresh');
-    expect(first.places.map((place) => place.id).sort()).toEqual(['osm:node/101', 'osm:node/103', 'osm:node/105', 'osm:relation/304']);
+    expect(first.places.map((place) => place.id).sort()).toEqual([
+      'osm:node/101',
+      'osm:node/103',
+      'osm:node/105',
+      'osm:relation/304',
+    ]);
     expect(boxes).toHaveLength(1);
     // One request for the whole rectangle of cells, aligned on the grid.
     expect(boxes[0]).toEqual({ south: 45.4, north: 45.6, west: -73.6, east: -73.5 });
@@ -357,7 +459,9 @@ describe('OsmPlaceSource', () => {
   it('returns well-formed read-only places in the requested language', async () => {
     const { source } = sourceWith();
     const osm = source();
-    const fr = (await osm.listInBounds(DOWNTOWN, { language: 'fr' })).places.find((place) => place.id === 'osm:node/101')!;
+    const fr = (await osm.listInBounds(DOWNTOWN, { language: 'fr' })).places.find(
+      (place) => place.id === 'osm:node/101',
+    )!;
     expect(fr).toMatchObject({
       source: 'osm',
       name: 'Mosquée Al-Omah Al-Islamiah',
@@ -367,13 +471,20 @@ describe('OsmPlaceSource', () => {
       ownerConsent: false,
       osmUrl: 'https://www.openstreetmap.org/node/101',
     });
-    const en = (await osm.listInBounds(DOWNTOWN, { language: 'en' })).places.find((place) => place.id === 'osm:node/101')!;
+    const en = (await osm.listInBounds(DOWNTOWN, { language: 'en' })).places.find(
+      (place) => place.id === 'osm:node/101',
+    )!;
     expect(en.name).toBe('Al-Omah Al-Islamiah Mosque');
   });
 
   it('only returns places inside the requested box', async () => {
     const { source } = sourceWith();
-    const result = await source().listInBounds({ south: 45.5, north: 45.502, west: -73.571, east: -73.569 });
+    const result = await source().listInBounds({
+      south: 45.5,
+      north: 45.502,
+      west: -73.571,
+      east: -73.569,
+    });
     expect(result.places.map((place) => place.id)).toEqual(['osm:node/101']);
   });
 
@@ -384,7 +495,9 @@ describe('OsmPlaceSource', () => {
     const result = await afterRestart.listInBounds(DOWNTOWN);
     expect(result.places).toHaveLength(4);
     expect(boxes).toHaveLength(1);
-    expect(await afterRestart.getById('osm:relation/304')).toMatchObject({ category: 'multifaith' });
+    expect(await afterRestart.getById('osm:relation/304')).toMatchObject({
+      category: 'multifaith',
+    });
   });
 
   it('finds a cached place by id after a restart, and returns null otherwise', async () => {
@@ -472,7 +585,11 @@ describe('OsmPlaceSource', () => {
     const { source, boxes } = sourceWith({ elements: [] });
     const osm = source();
     const view = (west: number) => ({ south: 45.5, north: 45.55, west, east: west + 0.05 });
-    const results = await Promise.all([osm.listInBounds(view(-73.6)), osm.listInBounds(view(-72.6)), osm.listInBounds(view(-71.6))]);
+    const results = await Promise.all([
+      osm.listInBounds(view(-73.6)),
+      osm.listInBounds(view(-72.6)),
+      osm.listInBounds(view(-71.6)),
+    ]);
     // Only the view the user ended on is worth a request; the others were never sent.
     expect(boxes).toEqual([{ south: 45.5, north: 45.6, west: -71.6, east: -71.5 }]);
     expect(results.map((result) => result.status)).toEqual(['error', 'error', 'fresh']);
@@ -480,7 +597,12 @@ describe('OsmPlaceSource', () => {
 
   it('fetches both sides of the antimeridian', async () => {
     const { source, boxes } = sourceWith({ elements: [] });
-    const result = await source().listInBounds({ south: -17.75, north: -17.65, west: 179.95, east: -179.95 });
+    const result = await source().listInBounds({
+      south: -17.75,
+      north: -17.65,
+      west: 179.95,
+      east: -179.95,
+    });
     expect(result.status).toBe('fresh');
     expect(boxes).toHaveLength(2);
   });
@@ -500,7 +622,14 @@ describe('OsmPlaceSource', () => {
     const { source, store, boxes } = sourceWith();
     await source().listInBounds(DOWNTOWN);
     for (const name of [...store.data.keys()].filter((key) => key.startsWith('osm.cell.'))) {
-      store.data.set(name, { at: NOW, records: [{ ref: 'node/1', lat: 'bad' }, null, { ref: '<script>', lat: 1, lng: 1, name: 'x', category: 'mosque' }] });
+      store.data.set(name, {
+        at: NOW,
+        records: [
+          { ref: 'node/1', lat: 'bad' },
+          null,
+          { ref: '<script>', lat: 1, lng: 1, name: 'x', category: 'mosque' },
+        ],
+      });
     }
     const result = await source().listInBounds(DOWNTOWN);
     expect(result.places).toEqual([]);

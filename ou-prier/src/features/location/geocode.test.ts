@@ -5,7 +5,10 @@ const photon = (features: unknown[]) => ({
   json: async () => ({ type: 'FeatureCollection', features }),
 });
 
-const feature = (properties: Record<string, unknown>, coordinates: unknown = [-73.5674, 45.5019]) => ({
+const feature = (
+  properties: Record<string, unknown>,
+  coordinates: unknown = [-73.5674, 45.5019],
+) => ({
   type: 'Feature',
   geometry: { type: 'Point', coordinates },
   properties,
@@ -34,13 +37,23 @@ describe('searchLocations', () => {
     const { impl, calls } = fakeFetch(
       photon([
         feature({ name: 'Montréal', state: 'Québec', country: 'Canada' }),
-        feature({ street: 'Rue Sainte-Catherine', housenumber: '1200', city: 'Montréal', country: 'Canada' }),
+        feature({
+          street: 'Rue Sainte-Catherine',
+          housenumber: '1200',
+          city: 'Montréal',
+          country: 'Canada',
+        }),
       ]),
     );
     const results = await searchLocations('montr', { lang: 'fr', fetchImpl: impl });
     expect(results).toEqual([
       { lat: 45.5019, lng: -73.5674, title: 'Montréal', subtitle: 'Québec, Canada' },
-      { lat: 45.5019, lng: -73.5674, title: '1200 Rue Sainte-Catherine', subtitle: 'Montréal, Canada' },
+      {
+        lat: 45.5019,
+        lng: -73.5674,
+        title: '1200 Rue Sainte-Catherine',
+        subtitle: 'Montréal, Canada',
+      },
     ]);
     expect(calls[0].url).toContain('q=montr');
     expect(calls[0].url).toContain('lang=fr');
@@ -56,15 +69,17 @@ describe('searchLocations', () => {
 
   it('skips unusable features and duplicates', async () => {
     const { impl } = fakeFetch(
-      photon([
-        feature({ name: 'Paris', country: 'France' }, [2.35, 48.85]),
-        feature({ name: 'Paris', country: 'France' }, [2.36, 48.86]),
-        feature({ name: 'Nulle part' }, ['x', 'y']),
-        feature({ name: 'Hors limites' }, [10, 123]),
-        feature({}),
-        { properties: { name: 'Sans géométrie' } },
-        null as unknown as object,
-      ].filter(Boolean)),
+      photon(
+        [
+          feature({ name: 'Paris', country: 'France' }, [2.35, 48.85]),
+          feature({ name: 'Paris', country: 'France' }, [2.36, 48.86]),
+          feature({ name: 'Nulle part' }, ['x', 'y']),
+          feature({ name: 'Hors limites' }, [10, 123]),
+          feature({}),
+          { properties: { name: 'Sans géométrie' } },
+          null as unknown as object,
+        ].filter(Boolean),
+      ),
     );
     const results = await searchLocations('paris', { lang: 'fr', fetchImpl: impl });
     expect(results).toHaveLength(1);
@@ -82,10 +97,16 @@ describe('searchLocations', () => {
 
   it('rejects with GeocodeError on HTTP or network failure', async () => {
     await expect(
-      searchLocations('lille', { lang: 'fr', fetchImpl: fakeFetch({ ok: false, status: 503 }).impl }),
+      searchLocations('lille', {
+        lang: 'fr',
+        fetchImpl: fakeFetch({ ok: false, status: 503 }).impl,
+      }),
     ).rejects.toBeInstanceOf(GeocodeError);
     await expect(
-      searchLocations('lille', { lang: 'fr', fetchImpl: fakeFetch(new TypeError('Network request failed')).impl }),
+      searchLocations('lille', {
+        lang: 'fr',
+        fetchImpl: fakeFetch(new TypeError('Network request failed')).impl,
+      }),
     ).rejects.toBeInstanceOf(GeocodeError);
   });
 
@@ -100,7 +121,11 @@ describe('searchLocations', () => {
       new Promise((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
       })) as unknown as typeof fetch;
-    const pending = searchLocations('toulouse', { lang: 'fr', fetchImpl: impl, signal: controller.signal });
+    const pending = searchLocations('toulouse', {
+      lang: 'fr',
+      fetchImpl: impl,
+      signal: controller.signal,
+    });
     controller.abort();
     await expect(pending).resolves.toBeNull();
   });

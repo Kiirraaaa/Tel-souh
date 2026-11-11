@@ -20,6 +20,8 @@ const CITY_BY_REGION: Record<string, LatLng & { label: string }> = {
 
 export const FALLBACK_CITY = CITY_BY_REGION.CA;
 
-export function defaultCenterForRegion(regionCode: string | null | undefined): LatLng & { label: string } {
+export function defaultCenterForRegion(
+  regionCode: string | null | undefined,
+): LatLng & { label: string } {
   return (regionCode && CITY_BY_REGION[regionCode.toUpperCase()]) || FALLBACK_CITY;
 }

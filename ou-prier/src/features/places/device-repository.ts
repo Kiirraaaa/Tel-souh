@@ -125,7 +125,10 @@ export class DevicePlaceRepository implements PlaceRepository {
     return { ...normalized, lat: roundCoord(normalized.lat), lng: roundCoord(normalized.lng) };
   }
 
-  async listInBounds(bounds: Bounds, options?: { signal?: AbortSignal; limit?: number }): Promise<Place[]> {
+  async listInBounds(
+    bounds: Bounds,
+    options?: { signal?: AbortSignal; limit?: number },
+  ): Promise<Place[]> {
     const places = await this.all();
     return places
       .filter((place) => boundsContain(bounds, place))

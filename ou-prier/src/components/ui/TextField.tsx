@@ -15,7 +15,14 @@ export type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColo
   optionalLabel?: string;
 };
 
-export function TextField({ label, hint, error, optionalLabel, multiline, ...rest }: TextFieldProps) {
+export function TextField({
+  label,
+  hint,
+  error,
+  optionalLabel,
+  multiline,
+  ...rest
+}: TextFieldProps) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
   const hasError = Boolean(error);

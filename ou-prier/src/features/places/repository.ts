@@ -18,7 +18,10 @@ export interface PlaceRepository {
   readonly kind: 'device' | 'community';
 
   /** Places inside the box, at most `limit` (default 500), in no particular order. */
-  listInBounds(bounds: Bounds, options?: { signal?: AbortSignal; limit?: number }): Promise<Place[]>;
+  listInBounds(
+    bounds: Bounds,
+    options?: { signal?: AbortSignal; limit?: number },
+  ): Promise<Place[]>;
 
   /** Resolves with null when the place does not exist or is hidden. */
   getById(id: string): Promise<Place | null>;

@@ -26,7 +26,15 @@ const DEFAULT_ICONS = {
 } as const satisfies Record<string, IconName>;
 
 /** An inline message that stays in the layout (not a toast). */
-export function Banner({ tone = 'info', title, message, icon, actionLabel, onAction, testID }: BannerProps) {
+export function Banner({
+  tone = 'info',
+  title,
+  message,
+  icon,
+  actionLabel,
+  onAction,
+  testID,
+}: BannerProps) {
   const { colors } = useTheme();
   const palette = {
     info: { bg: colors.primarySoft, fg: colors.onPrimarySoft },
@@ -51,7 +59,12 @@ export function Banner({ tone = 'info', title, message, icon, actionLabel, onAct
           {message}
         </Text>
         {actionLabel && onAction ? (
-          <Button title={actionLabel} onPress={onAction} variant="secondary" style={styles.bannerAction} />
+          <Button
+            title={actionLabel}
+            onPress={onAction}
+            variant="secondary"
+            style={styles.bannerAction}
+          />
         ) : null}
       </View>
     </View>
@@ -69,7 +82,15 @@ export type EmptyStateProps = {
 };
 
 /** Centered placeholder for "nothing here yet" and error situations. */
-export function EmptyState({ icon, title, message, actionLabel, onAction, children, testID }: EmptyStateProps) {
+export function EmptyState({
+  icon,
+  title,
+  message,
+  actionLabel,
+  onAction,
+  children,
+  testID,
+}: EmptyStateProps) {
   const { colors } = useTheme();
   return (
     <View style={styles.empty} testID={testID}>

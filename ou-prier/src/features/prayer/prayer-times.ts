@@ -74,8 +74,13 @@ const isValidDate = (date: Date) => !Number.isNaN(date.getTime());
  * Returns null when they cannot be computed (invalid coordinates, or polar day/night that
  * even the nearest-latitude fallback cannot resolve).
  */
-export function computeDayTimes(coords: LatLng, date: Date, settings: PrayerSettings): DayTimes | null {
-  if (!Number.isFinite(coords.lat) || !Number.isFinite(coords.lng) || !isValidDate(date)) return null;
+export function computeDayTimes(
+  coords: LatLng,
+  date: Date,
+  settings: PrayerSettings,
+): DayTimes | null {
+  if (!Number.isFinite(coords.lat) || !Number.isFinite(coords.lng) || !isValidDate(date))
+    return null;
   if (Math.abs(coords.lat) > 90 || Math.abs(coords.lng) > 180) return null;
 
   const coordinates = new Coordinates(coords.lat, coords.lng);
@@ -119,7 +124,11 @@ type TimelineEvent = { name: PrayerName | 'sunrise'; at: Date };
  * laid out on one timeline and `now` is located on it, instead of trusting the device's
  * calendar date to be the local date at `coords`.
  */
-export function getPrayerStatus(coords: LatLng, now: Date, settings: PrayerSettings): PrayerStatus | null {
+export function getPrayerStatus(
+  coords: LatLng,
+  now: Date,
+  settings: PrayerSettings,
+): PrayerStatus | null {
   if (!isValidDate(now)) return null;
 
   const days: DayTimes[] = [];

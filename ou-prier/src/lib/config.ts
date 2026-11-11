@@ -28,7 +28,9 @@ export const CONTACT_EMAIL: string = trimmed(process.env.EXPO_PUBLIC_CONTACT_EMA
  */
 export const USER_AGENT: string = [
   `OuPrier/${APP_VERSION}`,
-  APP_ORIGIN || CONTACT_EMAIL ? `(${[APP_ORIGIN && `+${APP_ORIGIN}`, CONTACT_EMAIL].filter(Boolean).join('; ')})` : '',
+  APP_ORIGIN || CONTACT_EMAIL
+    ? `(${[APP_ORIGIN && `+${APP_ORIGIN}`, CONTACT_EMAIL].filter(Boolean).join('; ')})`
+    : '',
 ]
   .filter(Boolean)
   .join(' ');

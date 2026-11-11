@@ -39,6 +39,7 @@
     "jest-expo": "~58.0.14",
     "leaflet": "^1.9.4",
     "leaflet.markercluster": "^1.5.3",
+    "prettier": "^3.8.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -51,7 +52,9 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "lint": "expo lint",
-    "e2e:map": "node e2e/map-page.e2e.mjs"
+    "e2e:map": "node e2e/map-page.e2e.mjs",
+    "e2e": "node e2e/app.e2e.mjs",
+    "format": "prettier --write \"src/**/*.{ts,tsx}\" \"e2e/*.mjs\" \"scripts/*.mjs\""
   },
   "private": true,
   "jest": {

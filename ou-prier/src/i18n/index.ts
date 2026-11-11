@@ -3,7 +3,13 @@ import { useMemo } from 'react';
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { compassPoint } from '@/lib/geo';
 
-import { formatClock, formatCountdown, formatDistance, formatDuration, relativeAge } from './format';
+import {
+  formatClock,
+  formatCountdown,
+  formatDistance,
+  formatDuration,
+  relativeAge,
+} from './format';
 import { translate, type Lang, type TKey, type TParams } from './translate';
 
 export type { Lang, TKey, TParams } from './translate';

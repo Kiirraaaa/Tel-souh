@@ -31,7 +31,11 @@ export function IconButton({
 }: IconButtonProps) {
   const { colors } = useTheme();
   const background =
-    variant === 'filled' ? colors.surfaceAlt : variant === 'floating' ? colors.surface : 'transparent';
+    variant === 'filled'
+      ? colors.surfaceAlt
+      : variant === 'floating'
+        ? colors.surface
+        : 'transparent';
 
   return (
     <Pressable
@@ -52,7 +56,11 @@ export function IconButton({
         ],
         style,
       ]}>
-      <Icon name={icon} size={size} color={color ?? (variant === 'floating' ? 'primary' : 'text')} />
+      <Icon
+        name={icon}
+        size={size}
+        color={color ?? (variant === 'floating' ? 'primary' : 'text')}
+      />
     </Pressable>
   );
 }

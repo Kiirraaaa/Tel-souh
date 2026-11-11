@@ -92,7 +92,15 @@ export type SwitchRowProps = {
   testID?: string;
 };
 
-export function SwitchRow({ title, subtitle, icon, value, onValueChange, disabled, testID }: SwitchRowProps) {
+export function SwitchRow({
+  title,
+  subtitle,
+  icon,
+  value,
+  onValueChange,
+  disabled,
+  testID,
+}: SwitchRowProps) {
   const { colors } = useTheme();
   return (
     <ListRow

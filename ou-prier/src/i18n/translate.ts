@@ -21,7 +21,11 @@ type Join<K extends string, P> = P extends string ? `${K}.${P}` : never;
 type Paths<T> = {
   [K in keyof T & string]: T[K] extends string ? K : Join<K, Paths<T[K]>>;
 }[keyof T & string];
-type StripPlural<K> = K extends `${infer Base}_one` ? Base : K extends `${infer Base}_other` ? Base : K;
+type StripPlural<K> = K extends `${infer Base}_one`
+  ? Base
+  : K extends `${infer Base}_other`
+    ? Base
+    : K;
 
 /** Every valid translation key, with plural suffixes removed. */
 export type TKey = StripPlural<Paths<Messages>>;

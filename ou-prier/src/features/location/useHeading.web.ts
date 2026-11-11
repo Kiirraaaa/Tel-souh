@@ -20,7 +20,10 @@ type CompassEvent = DeviceOrientationEvent & {
 type PermissionCapable = { requestPermission?: () => Promise<'granted' | 'denied' | 'default'> };
 
 function readHeading(event: CompassEvent): number | null {
-  if (typeof event.webkitCompassHeading === 'number' && Number.isFinite(event.webkitCompassHeading)) {
+  if (
+    typeof event.webkitCompassHeading === 'number' &&
+    Number.isFinite(event.webkitCompassHeading)
+  ) {
     return event.webkitCompassHeading;
   }
   if (event.absolute && typeof event.alpha === 'number' && Number.isFinite(event.alpha)) {
@@ -31,7 +34,9 @@ function readHeading(event: CompassEvent): number | null {
 
 export function useHeading(enabled: boolean): HeadingState {
   const hasApi = typeof window !== 'undefined' && 'DeviceOrientationEvent' in window;
-  const permissionApi = hasApi ? (window.DeviceOrientationEvent as unknown as PermissionCapable) : null;
+  const permissionApi = hasApi
+    ? (window.DeviceOrientationEvent as unknown as PermissionCapable)
+    : null;
   const mustAsk = typeof permissionApi?.requestPermission === 'function';
 
   const [heading, setHeading] = useState<number | null>(null);
