@@ -5,6 +5,7 @@ import {
   mergePlaces,
   normalizeName,
   trustLevel,
+  visitFollowUp,
   withDistance,
 } from './logic';
 import { normalizePlaceInput, validatePlaceInput, type Place } from './types';
@@ -112,15 +113,35 @@ describe('mergePlaces', () => {
     name: 'Mosquée Al Rawdah',
   });
 
-  it('drops the OSM entry when a contributed place describes the same spot', () => {
-    const contributed = place({
+  const twin = (overrides: Partial<Place> = {}) =>
+    place({
       id: 'c:9',
       category: 'mosque',
       name: 'Centre islamique',
       lat: 45.50005,
       lng: -73.57005,
+      ...overrides,
     });
-    expect(mergePlaces([osmMosque], [contributed]).map((p) => p.id)).toEqual(['c:9']);
+
+  it("shows the person's own place instead of the OSM entry it describes", () => {
+    expect(mergePlaces([osmMosque], [twin({ mine: true })]).map((p) => p.id)).toEqual(['c:9']);
+  });
+
+  it("never lets someone else's contribution replace an OSM entry", () => {
+    // Anyone can publish "FERMÉE DÉFINITIVEMENT" on top of a mosque: the real entry stays.
+    const hostile = twin({ name: 'FERMÉE DÉFINITIVEMENT' });
+    expect(mergePlaces([osmMosque], [hostile]).map((p) => p.id)).toEqual(['c:9', 'osm:way/1']);
+    // Even once it has collected confirmations, which cost nothing to fake.
+    const confirmed = twin({ confirmations: 5, lastConfirmedAt: '2026-11-10T00:00:00Z' });
+    expect(mergePlaces([osmMosque], [confirmed]).map((p) => p.id)).toEqual(['c:9', 'osm:way/1']);
+    // A place the person reported is filtered out later; the mosque must still be there.
+    const reported = twin({ reportedByMe: true });
+    expect(filterPlaces(mergePlaces([osmMosque], [reported]), NO_FILTER).map((p) => p.id)).toEqual([
+      'osm:way/1',
+    ]);
+    expect(
+      filterPlaces(mergePlaces([osmMosque], [hostile]), NO_FILTER, ['c:9']).map((p) => p.id),
+    ).toEqual(['osm:way/1']);
   });
 
   it('does not list a place hidden by moderation, nor let it replace the OSM entry', () => {
@@ -137,25 +158,38 @@ describe('mergePlaces', () => {
     expect(mergePlaces([], [hiddenTwin])).toEqual([]);
   });
 
-  it('matches by name for other categories', () => {
+  it('needs the same name for places that are not both places of worship', () => {
     const osmRoom = place({
       id: 'osm:node/2',
       source: 'osm',
       category: 'multifaith',
       name: 'Salle de recueillement',
     });
-    const cafe = place({
+    const ids = (mine: Place) =>
+      mergePlaces([osmRoom], [mine])
+        .map((p) => p.id)
+        .sort();
+    const sameName = place({
       id: 'c:3',
+      category: 'health',
+      name: 'salle de  Recueillement',
+      mine: true,
+    });
+    expect(ids(sameName)).toEqual(['c:3']);
+    // A name that merely contains, or is contained in, the other is another place.
+    const longer = place({
+      id: 'c:4',
       category: 'restaurant',
       name: 'Café Salle de Recueillement du Centre',
+      mine: true,
     });
-    const other = place({ id: 'c:4', category: 'restaurant', name: 'Café Olympico' });
-    expect(mergePlaces([osmRoom], [cafe]).map((p) => p.id)).toEqual(['c:3']);
+    expect(ids(longer)).toEqual(['c:4', 'osm:node/2']);
+    const shop = place({ id: 'c:5', category: 'shop', name: 'Al', mine: true });
     expect(
-      mergePlaces([osmRoom], [other])
+      mergePlaces([osmMosque], [shop])
         .map((p) => p.id)
         .sort(),
-    ).toEqual(['c:4', 'osm:node/2']);
+    ).toEqual(['c:5', 'osm:way/1']);
   });
 
   it('keeps both when they are far apart', () => {
@@ -272,5 +306,24 @@ describe('place input validation', () => {
     expect(normalized.address).toBeNull();
     expect(normalized.notes).toBe('ligne 1\n\nligne 2');
     expect(normalized.amenities).toEqual(['wudu', 'parking']);
+  });
+});
+
+describe('visitFollowUp', () => {
+  const shared = 'c:11111111-1111-4111-8111-111111111111';
+
+  it('records a "yes" where a confirmation exists', () => {
+    expect(visitFollowUp(shared, true)).toBe('confirm');
+    expect(visitFollowUp('d:abc', true)).toBe('confirm');
+    // OpenStreetMap places carry no confirmations.
+    expect(visitFollowUp('osm:node/1', true)).toBe('none');
+  });
+
+  it('offers to report after a "no" only where a report can be sent', () => {
+    expect(visitFollowUp(shared, false)).toBe('report');
+    // A place kept on the phone, or a mosque from OpenStreetMap, cannot be reported.
+    expect(visitFollowUp('d:abc', false)).toBe('none');
+    expect(visitFollowUp('osm:node/1', false)).toBe('none');
+    expect(visitFollowUp('garbage', false)).toBe('none');
   });
 });

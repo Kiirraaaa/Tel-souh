@@ -18,6 +18,7 @@ export const map = {
   zoomIn: 'Zoomez pour afficher les lieux.',
   loading: 'Recherche des lieux…',
   osmError: "Les mosquées d'OpenStreetMap n'ont pas pu être chargées.",
+  osmPartial: "Une partie des mosquées d'OpenStreetMap n'a pas pu être chargée.",
   osmStale: 'Mosquées affichées depuis une copie enregistrée.',
   communityError: "Les lieux partagés n'ont pas pu être chargés.",
   tilesError: 'Le fond de carte ne se charge pas. Vérifiez votre connexion.',
@@ -40,6 +41,8 @@ export const map = {
 
   visitQuestion: 'Avez-vous pu prier à « {name} » ?',
   visitThanks: 'Merci, votre confirmation aide les autres.',
+  visitNoted: "C'est noté, merci.",
+  visitFailed: "Votre réponse n'a pas pu être enregistrée. Réessayez quand vous aurez du réseau.",
 
   deviceModeTitle: 'Mode personnel',
   deviceModeBody:

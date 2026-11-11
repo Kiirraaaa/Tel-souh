@@ -10,47 +10,29 @@ import {
 } from 'react';
 
 import { useSettings } from '@/features/settings/SettingsProvider';
-import {
-  boundsContainBounds,
-  boundsDiagonalMeters,
-  scaleBounds,
-  snapBoundsOutward,
-} from '@/lib/geo';
 
 import { DevicePlaceRepository } from './device-repository';
 import { mergePlaces } from './logic';
 import { OsmPlaceSource } from './osm';
+import { IDLE_REGION, RegionLoader, type RegionState } from './region-loader';
 import type { PlaceRepository } from './repository';
 import { createSupabasePlaceRepository } from './supabase-repository';
 import {
   PlaceError,
-  isPlaceError,
   sourceOfPlaceId,
   type Bounds,
   type NewPlaceInput,
   type Place,
-  type PlaceErrorCode,
   type ReportReason,
 } from './types';
+
+export type { OsmLayerStatus, RegionState } from './region-loader';
 
 /**
  * The single place where screens get places from. It hides the three sources behind one list:
  * OpenStreetMap (read-only), and either the shared community database or this device's storage
  * for contributed places.
  */
-
-/** What happened to the OpenStreetMap layer on the last load. */
-export type OsmLayerStatus = 'fresh' | 'stale' | 'partial' | 'too_large' | 'error';
-
-export type RegionState = {
-  /** True while either source is still loading the region. */
-  loading: boolean;
-  /** The view is too wide to load places: the UI asks the user to zoom in. */
-  tooLarge: boolean;
-  osmStatus: OsmLayerStatus | null;
-  /** Why contributed places could not be loaded, if they could not. */
-  contributedError: PlaceErrorCode | null;
-};
 
 type PlacesContextValue = {
   /** `community`: contributions are shared with everyone. `device`: they stay on this phone. */
@@ -77,21 +59,6 @@ type PlacesContextValue = {
 
 const PlacesContext = createContext<PlacesContextValue | null>(null);
 
-/** Views wider than this would return thousands of places and hammer free services. */
-const MAX_REGION_DIAGONAL_M = 160_000;
-/** Load a bit more than the visible area so that small pans need no new request. */
-const REGION_MARGIN = 1.4;
-const REGION_FRESH_MS = 5 * 60_000;
-/** About 5 km: the precision at which the area being looked at is shared with servers. */
-const REGION_GRID_DEG = 0.05;
-
-const IDLE_REGION: RegionState = {
-  loading: false,
-  tooLarge: false,
-  osmStatus: null,
-  contributedError: null,
-};
-
 export function PlacesProvider({ children }: { children: ReactNode }) {
   const { resolved } = useSettings();
   const language = resolved.lang;
@@ -107,92 +74,47 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
   const [region, setRegion] = useState<RegionState>(IDLE_REGION);
 
   const byId = useRef(new Map<string, Place>());
-  const loaded = useRef<{ bounds: Bounds; at: number; language: string } | null>(null);
-  const lastRequested = useRef<Bounds | null>(null);
-  const controller = useRef<AbortController | null>(null);
-  const generation = useRef(0);
 
   const remember = useCallback((places: readonly Place[]) => {
     for (const place of places) byId.current.set(place.id, place);
   }, []);
 
-  useEffect(() => () => controller.current?.abort(), []);
-
-  const load = useCallback(
-    (view: Bounds, force: boolean) => {
-      lastRequested.current = view;
-
-      if (boundsDiagonalMeters(view) > MAX_REGION_DIAGONAL_M) {
-        controller.current?.abort();
-        generation.current += 1;
-        setRegion({ ...IDLE_REGION, tooLarge: true });
-        return;
-      }
-
-      const previous = loaded.current;
-      if (
-        !force &&
-        previous &&
-        previous.language === language &&
-        Date.now() - previous.at < REGION_FRESH_MS &&
-        boundsContainBounds(previous.bounds, view)
-      ) {
-        setRegion((current) => (current.tooLarge ? { ...current, tooLarge: false } : current));
-        return;
-      }
-
-      controller.current?.abort();
-      const abort = new AbortController();
-      controller.current = abort;
-      const mine = ++generation.current;
-      const isCurrent = () => generation.current === mine && !abort.signal.aborted;
-      // Snapped to a coarse grid: neither OpenStreetMap's servers nor the shared database can
-      // work out the viewer's position from the box they are asked for.
-      const bounds = snapBoundsOutward(scaleBounds(view, REGION_MARGIN), REGION_GRID_DEG);
-
-      setRegion((current) => ({ ...current, loading: true, tooLarge: false }));
-
-      const osmTask = osmSource
-        .listInBounds(bounds, { signal: abort.signal, language })
-        .then((result) => {
-          if (!isCurrent()) return;
-          remember(result.places);
-          setOsmPlaces(result.places);
-          setRegion((current) => ({ ...current, osmStatus: result.status }));
-        })
-        .catch(() => {
-          if (isCurrent()) setRegion((current) => ({ ...current, osmStatus: 'error' }));
-        });
-
-      const contributedTask = repository
-        .listInBounds(bounds, { signal: abort.signal })
-        .then((places) => {
-          if (!isCurrent()) return;
-          remember(places);
-          setContributed(places);
-          setRegion((current) => ({ ...current, contributedError: null }));
-        })
-        .catch((error: unknown) => {
-          if (!isCurrent()) return;
-          setRegion((current) => ({
-            ...current,
-            contributedError: isPlaceError(error) ? error.code : 'unknown',
-          }));
-        });
-
-      void Promise.all([osmTask, contributedTask]).then(() => {
-        if (!isCurrent()) return;
-        loaded.current = { bounds, at: Date.now(), language };
-        setRegion((current) => ({ ...current, loading: false }));
-      });
-    },
-    [language, osmSource, repository, remember],
+  // Created once, like the sources: it remembers what is loaded and which answers to ignore.
+  const [loader] = useState(
+    () =>
+      new RegionLoader({
+        listOsm: (bounds, options) => osmSource.listInBounds(bounds, options),
+        listContributed: (bounds, options) => repository.listInBounds(bounds, options),
+      }),
   );
+  useEffect(() => {
+    loader.listen({
+      osm: (places) => {
+        remember(places);
+        setOsmPlaces(places);
+      },
+      contributed: (places) => {
+        remember(places);
+        setContributed(places);
+      },
+      region: setRegion,
+    });
+    return () => loader.cancel();
+  }, [loader, remember]);
 
-  const loadRegion = useCallback((bounds: Bounds) => load(bounds, false), [load]);
-  const reload = useCallback(() => {
-    if (lastRequested.current) load(lastRequested.current, true);
-  }, [load]);
+  const loadRegion = useCallback(
+    (bounds: Bounds) => loader.load(bounds, language),
+    [loader, language],
+  );
+  const reload = useCallback(() => loader.reload(language), [loader, language]);
+
+  // Names of OpenStreetMap places exist in several languages: show them again in the new one.
+  const shownLanguage = useRef(language);
+  useEffect(() => {
+    if (shownLanguage.current === language) return;
+    shownLanguage.current = language;
+    loader.reload(language);
+  }, [loader, language]);
 
   const getCached = useCallback((id: string) => byId.current.get(id), []);
 
@@ -200,7 +122,7 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
     async (id: string): Promise<Place | null> => {
       const source = sourceOfPlaceId(id);
       if (source === 'osm') {
-        return byId.current.get(id) ?? (await osmSource.getById(id));
+        return byId.current.get(id) ?? (await osmSource.getById(id, language));
       }
       if (source === null) return null;
       const place = await repository.getById(id);
@@ -215,7 +137,7 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
       }
       return place;
     },
-    [osmSource, repository],
+    [osmSource, repository, language],
   );
 
   /** Applies a changed place to the in-memory list so every screen updates at once. */
@@ -298,11 +220,11 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
     await repository.deleteMyData();
     await osmSource.clearCache();
     byId.current.clear();
-    loaded.current = null;
+    loader.reset();
     setContributed([]);
     setOsmPlaces([]);
-    if (lastRequested.current) load(lastRequested.current, true);
-  }, [repository, osmSource, load]);
+    loader.reload(language);
+  }, [repository, osmSource, loader, language]);
 
   const places = useMemo(() => mergePlaces(osmPlaces, contributed), [osmPlaces, contributed]);
 

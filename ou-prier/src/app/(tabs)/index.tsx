@@ -40,10 +40,11 @@ import {
   type PlaceFilter,
   type PlaceGroup,
   type PlaceWithDistance,
+  visitFollowUp,
 } from '@/features/places/logic';
 import { usePlaces } from '@/features/places/PlacesProvider';
 import { AMENITY_ICONS, amenityKey, placeTitle } from '@/features/places/presentation';
-import { sourceOfPlaceId, type Amenity } from '@/features/places/types';
+import { isPlaceError, type Amenity } from '@/features/places/types';
 import { usePrayerStatus } from '@/features/prayer/usePrayerStatus';
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
@@ -89,7 +90,9 @@ export default function MapScreen() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [listOpen, setListOpen] = useState(true);
   const [tilesFailed, setTilesFailed] = useState(false);
-  const [thanked, setThanked] = useState(false);
+  /** What to say after the answer to "were you able to pray there?", for a few seconds. */
+  const [visitNotice, setVisitNotice] = useState<'thanks' | 'noted' | 'failed' | null>(null);
+  const [answering, setAnswering] = useState(false);
 
   // Where the map opens. Decided once the saved settings are known, then never changed:
   // later moves go through the map handle so the map keeps its state.
@@ -112,13 +115,16 @@ export default function MapScreen() {
   const centredOn = useRef<string | null>(null);
   const effective = location.effective;
   const source = location.source;
+  // Choosing the same city again is a request to go back to it.
+  const cityChosenAt = settings.manualLocation?.chosenAt ?? 0;
   useEffect(() => {
     if (!effective || !initial) return;
-    const key = source === 'manual' ? `manual:${effective.lat},${effective.lng}` : 'device';
+    const key =
+      source === 'manual' ? `manual:${effective.lat},${effective.lng},${cityChosenAt}` : 'device';
     if (centredOn.current === key) return;
     centredOn.current = key;
     map.current?.flyTo(effective, source === 'manual' ? 14 : 15);
-  }, [effective, source, initial]);
+  }, [effective, source, initial, cityChosenAt]);
 
   const { loadRegion } = places;
   const loadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -196,6 +202,11 @@ export default function MapScreen() {
       map.current?.flyTo(location.position, 16);
       return;
     }
+    // No position from the phone: go back to the city chosen by hand, if there is one.
+    if (location.effective) {
+      map.current?.flyTo(location.effective, 14);
+      return;
+    }
     if (location.status !== 'granted') await location.request();
   }, [location]);
 
@@ -225,20 +236,41 @@ export default function MapScreen() {
     visit != null && visitAge > VISIT_PROMPT_AFTER_MS && visitAge < VISIT_PROMPT_UNTIL_MS;
   const { setConfirmed } = places;
   const answerVisit = useCallback(
-    (prayed: boolean) => {
-      if (!visit) return;
-      update({ pendingVisit: null });
-      const contributed = sourceOfPlaceId(visit.placeId) !== 'osm';
-      if (prayed) {
-        setThanked(true);
-        // OpenStreetMap places carry no confirmations; for the others this helps the next person.
-        if (contributed) void setConfirmed(visit.placeId, true).catch(() => undefined);
-      } else if (contributed) {
-        router.push({ pathname: '/report/[id]', params: { id: visit.placeId } });
+    async (prayed: boolean) => {
+      if (!visit || answering) return;
+      const followUp = visitFollowUp(visit.placeId, prayed);
+      if (followUp !== 'confirm') {
+        update({ pendingVisit: null });
+        if (followUp === 'report') {
+          router.push({ pathname: '/report/[id]', params: { id: visit.placeId } });
+        } else if (prayed) {
+          setVisitNotice('noted');
+        }
+        return;
+      }
+      setAnswering(true);
+      try {
+        const place = await setConfirmed(visit.placeId, true);
+        update({ pendingVisit: null });
+        // Only a confirmation on a shared place helps anyone else.
+        setVisitNotice(place.source === 'community' ? 'thanks' : 'noted');
+      } catch (cause) {
+        // Refused for good (their own place, one removed since): stop asking. Otherwise the
+        // answer did not get through: say so and keep the question.
+        const code = isPlaceError(cause) ? cause.code : 'unknown';
+        if (code === 'forbidden' || code === 'not_found') update({ pendingVisit: null });
+        else setVisitNotice('failed');
+      } finally {
+        setAnswering(false);
       }
     },
-    [visit, update, setConfirmed],
+    [visit, answering, update, setConfirmed],
   );
+  useEffect(() => {
+    if (!visitNotice) return;
+    const timer = setTimeout(() => setVisitNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [visitNotice]);
 
   if (ready && !settings.onboardingDone) return <Redirect href="/welcome" />;
   if (!ready || !initial)
@@ -265,17 +297,34 @@ export default function MapScreen() {
             {t('map.visitQuestion', { name: visit.placeName })}
           </Text>
           <View style={styles.visitActions}>
-            <Button title={t('common.yes')} onPress={() => answerVisit(true)} testID="visit-yes" />
+            <Button
+              title={t('common.yes')}
+              loading={answering}
+              onPress={() => void answerVisit(true)}
+              testID="visit-yes"
+            />
             <Button
               title={t('common.no')}
               variant="secondary"
-              onPress={() => answerVisit(false)}
+              onPress={() => void answerVisit(false)}
               testID="visit-no"
             />
           </View>
         </View>
       ) : null}
-      {thanked ? <Banner tone="success" message={t('map.visitThanks')} /> : null}
+      {visitNotice ? (
+        <Banner
+          tone={visitNotice === 'failed' ? 'warning' : 'success'}
+          message={t(
+            visitNotice === 'thanks'
+              ? 'map.visitThanks'
+              : visitNotice === 'noted'
+                ? 'map.visitNoted'
+                : 'map.visitFailed',
+          )}
+          testID="visit-notice"
+        />
+      ) : null}
 
       {needsLocationPrompt ? (
         <View
@@ -307,12 +356,13 @@ export default function MapScreen() {
         </View>
       ) : null}
 
-      {places.region.osmStatus === 'error' ? (
+      {places.region.osmStatus === 'error' || places.region.osmStatus === 'partial' ? (
         <Banner
           tone="warning"
-          message={t('map.osmError')}
+          message={t(places.region.osmStatus === 'error' ? 'map.osmError' : 'map.osmPartial')}
           actionLabel={t('common.retry')}
           onAction={places.reload}
+          testID="osm-warning"
         />
       ) : places.region.osmStatus === 'stale' ? (
         <Text variant="caption" color="textMuted">

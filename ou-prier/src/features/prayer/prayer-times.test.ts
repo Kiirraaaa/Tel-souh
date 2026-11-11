@@ -100,6 +100,45 @@ describe('computeDayTimes', () => {
     for (const value of Object.values(times!)) expect(Number.isNaN(value.getTime())).toBe(false);
   });
 
+  it('never places Isha before sunset, even where the library does', () => {
+    // Oslo on 20 August 2027 with the Egyptian method: the library answers 18:24 UTC for
+    // Isha although the sun sets at 18:56. The days around it give about 20:12.
+    const OSLO = { lat: 59.9139, lng: 10.7522 };
+    const settings: PrayerSettings = { method: 'egypt', madhab: 'shafi', highLatitudeRule: 'auto' };
+    const day = (date: number) => computeDayTimes(OSLO, new Date(2027, 7, date, 12), settings)!;
+    const [before, odd, after] = [day(19), day(20), day(21)];
+    expect(odd.isha.getTime()).toBeGreaterThan(odd.maghrib.getTime());
+    expect(hhmm(odd.maghrib)).toBe('18:56');
+    expect(diffMinutes(hhmm(odd.isha), hhmm(before.isha))).toBeLessThanOrEqual(5);
+    expect(diffMinutes(hhmm(odd.isha), hhmm(after.isha))).toBeLessThanOrEqual(5);
+    // Just after sunset it is Maghrib, with Isha still to come.
+    const status = getPrayerStatus(OSLO, utc('2027-08-20T19:10'), settings)!;
+    expect(status.current?.name).toBe('maghrib');
+    expect(status.next.name).toBe('isha');
+  });
+
+  it('keeps every day of the year in order, for every method and rule, up to 60° north', () => {
+    const cities = [MONTREAL, PARIS, { lat: 50.8503, lng: 4.3517 }, { lat: 59.9139, lng: 10.7522 }];
+    const problems: string[] = [];
+    for (const city of cities) {
+      for (const id of CALC_METHODS) {
+        for (const rule of ['auto', 'middle', 'seventh', 'twilight'] as const) {
+          const settings: PrayerSettings = { method: id, madhab: 'shafi', highLatitudeRule: rule };
+          for (let n = 0; n < 365; n += 3) {
+            const times = computeDayTimes(city, new Date(2027, 0, 1 + n, 12), settings);
+            if (!times) continue;
+            const { fajr, sunrise, dhuhr, asr, maghrib, isha } = times;
+            const ordered = [fajr, sunrise, dhuhr, asr, maghrib, isha].every(
+              (time, i, all) => i === 0 || time.getTime() > all[i - 1].getTime(),
+            );
+            if (!ordered) problems.push(`${city.lat} ${id} ${rule} day ${n}`);
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
   it('returns null for invalid input instead of throwing', () => {
     expect(computeDayTimes({ lat: Number.NaN, lng: 0 }, new Date(), ISNA)).toBeNull();
     expect(computeDayTimes({ lat: 120, lng: 0 }, new Date(), ISNA)).toBeNull();
@@ -181,6 +220,35 @@ describe('getPrayerStatus', () => {
     // 05:30 UTC on 12 November is 00:30 in Montréal on the 12th.
     const status = at('2026-11-12T05:30');
     expect(status.today.dhuhr.toISOString().slice(0, 10)).toBe('2026-11-12');
+  });
+
+  it('shows Fajr, not Isha, before sunrise where twilight lasts all night', () => {
+    // Brussels in June with the "middle of the night" rule: Isha and the next Fajr fall in
+    // the same minute, a few stray milliseconds apart in either order.
+    const BRUSSELS = { lat: 50.8503, lng: 4.3517 };
+    for (const method of ['mwl', 'isna', 'egypt', 'france_18'] as const) {
+      const settings: PrayerSettings = { method, madhab: 'shafi', highLatitudeRule: 'middle' };
+      for (let day = 1; day <= 30; day++) {
+        const times = computeDayTimes(BRUSSELS, new Date(2027, 5, day, 12), settings)!;
+        const beforeSunrise = new Date(times.sunrise.getTime() - 3_600_000);
+        const status = getPrayerStatus(BRUSSELS, beforeSunrise, settings)!;
+        expect(`${method} ${day} June: ${status.current?.name}`).toBe(
+          `${method} ${day} June: fajr`,
+        );
+        expect(status.current?.end.getTime()).toBe(times.sunrise.getTime());
+        expect(status.next.name).toBe('dhuhr');
+
+        // And through the evening before: Maghrib, then (possibly for no time at all) Isha,
+        // then Fajr — never back to an earlier prayer.
+        const seen: string[] = [];
+        for (let m = -30; m <= 420; m += 2) {
+          const at = new Date(times.maghrib.getTime() + m * 60_000);
+          const name = getPrayerStatus(BRUSSELS, at, settings)!.current?.name ?? 'none';
+          if (seen[seen.length - 1] !== name) seen.push(name);
+        }
+        expect(['asr,maghrib,isha,fajr', 'asr,maghrib,fajr']).toContain(seen.join(','));
+      }
+    }
   });
 
   it('returns null when times cannot be computed', () => {

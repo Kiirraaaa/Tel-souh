@@ -9,9 +9,11 @@ import { parseOverpassElements } from './parse';
 import {
   CELL_DEG,
   MAX_CELLS_PER_VIEW,
+  MAX_STORED_CELLS,
   OsmPlaceSource,
   cellBounds,
   cellRectsForBounds,
+  isViewTooLarge,
   type OsmStore,
 } from './source';
 
@@ -268,6 +270,41 @@ describe('fetchOverpass', () => {
     expect(calls.map((call) => call.url)).toEqual([A, B, B, A, B]);
   });
 
+  it('tries again as soon as the network is back after a request that never got through', async () => {
+    // In a lift or the metro: both servers are unreachable, which says nothing about them.
+    let now = NOW;
+    const offline = fakeFetch({ [A]: { throws: true }, [B]: { throws: true } });
+    await expect(
+      fetchOverpass('Q', { endpoints: [A, B], fetchImpl: offline.impl, now: () => now }),
+    ).rejects.toMatchObject({ code: 'network' });
+
+    // "Retry" a few seconds later, back on the network.
+    now += 15_000;
+    const online = fakeFetch({ [A]: { body: okBody([{ type: 'node', id: 1 }]) } });
+    await expect(
+      fetchOverpass('Q', { endpoints: [A, B], fetchImpl: online.impl, now: () => now }),
+    ).resolves.toEqual([{ type: 'node', id: 1 }]);
+    expect(online.calls.map((call) => call.url)).toEqual([A]);
+  });
+
+  it('does not hammer an unreachable server within a few seconds', async () => {
+    const offline = fakeFetch({ [A]: { throws: true }, [B]: { throws: true } });
+    const options = { endpoints: [A, B], fetchImpl: offline.impl, now: () => NOW };
+    await expect(fetchOverpass('Q', options)).rejects.toMatchObject({ code: 'network' });
+    await expect(fetchOverpass('Q', options)).rejects.toMatchObject({ code: 'unavailable' });
+    expect(offline.calls).toHaveLength(2);
+  });
+
+  it('leaves a server that was too slow alone for ten minutes, like one that answered badly', async () => {
+    let now = NOW;
+    const slow = fakeFetch({ [A]: { hang: true }, [B]: { body: okBody([]) } });
+    const options = { endpoints: [A, B], fetchImpl: slow.impl, now: () => now, timeoutMs: 20 };
+    await fetchOverpass('Q', options);
+    now += 60_000;
+    await fetchOverpass('Q', options);
+    expect(slow.calls.map((call) => call.url)).toEqual([A, B, B]);
+  });
+
   it('is unavailable without any request when every endpoint is cooling down', async () => {
     const { impl, calls } = fakeFetch({ [A]: { status: 500 }, [B]: { status: 500 } });
     const options = { endpoints: [A, B], fetchImpl: impl, now: () => NOW };
@@ -389,9 +426,29 @@ describe('cells', () => {
   });
 
   it('refuses views that need too many cells', () => {
-    expect(
-      cellRectsForBounds({ south: 44, north: 47, west: -75, east: -72 }, MAX_CELLS_PER_VIEW),
-    ).toBeNull();
+    const region = { south: 44, north: 47, west: -75, east: -72 };
+    expect(cellRectsForBounds(region, MAX_CELLS_PER_VIEW)).toBeNull();
+    expect(isViewTooLarge(region)).toBe(true);
+    expect(isViewTooLarge(DOWNTOWN)).toBe(false);
+  });
+
+  it('does not count a cell that the box only touches with its north or east edge', () => {
+    // Views are snapped to a 0.05° grid: half of their edges fall exactly on a cell line.
+    const count = (bounds: Parameters<typeof cellRectsForBounds>[0]) =>
+      cellRectsForBounds(bounds, 1000)!.flat().length;
+    expect(count({ south: 45.4, north: 45.6, west: -73.7, east: -73.5 })).toBe(4);
+    expect(count({ south: 45.45, north: 45.55, west: -73.65, east: -73.55 })).toBe(4);
+    expect(count({ south: 45.5, north: 45.6, west: -73.6, east: -73.5 })).toBe(1);
+    // A box with no height or width is still in one cell.
+    expect(count({ south: 45.6, north: 45.6, west: -73.5, east: -73.5 })).toBe(1);
+  });
+
+  it('accepts a city seen in a large desktop window, and still refuses a whole region', () => {
+    // Montréal at zoom 12 in a 1920 × 1080 window, with the margin the app adds: about
+    // 72 km × 40 km, snapped outward to the 0.05° grid.
+    expect(isViewTooLarge({ south: 45.3, north: 45.75, west: -74.1, east: -73.1 })).toBe(false);
+    // The same window two zoom levels out: four times as wide and as tall.
+    expect(isViewTooLarge({ south: 44.6, north: 46.4, west: -75.6, east: -71.6 })).toBe(true);
   });
 
   it('splits a view that crosses the antimeridian into two rectangles', () => {
@@ -610,12 +667,14 @@ describe('OsmPlaceSource', () => {
   it('forgets the least recently used cells beyond the cap', async () => {
     const { source, store } = sourceWith({ elements: [] });
     const osm = source();
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < MAX_STORED_CELLS + 10; i++) {
       const west = -100 + i * 0.2;
       await osm.listInBounds({ south: 10.01, north: 10.02, west, east: west + 0.01 });
     }
     const cells = [...store.data.keys()].filter((name) => name.startsWith('osm.cell.'));
-    expect(cells.length).toBeLessThanOrEqual(60);
+    expect(cells).toHaveLength(MAX_STORED_CELLS);
+    // The cells of the view on screen can never be among the forgotten ones.
+    expect(MAX_STORED_CELLS).toBeGreaterThanOrEqual(2 * MAX_CELLS_PER_VIEW);
   });
 
   it('ignores damaged cache entries', async () => {

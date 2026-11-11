@@ -28,7 +28,13 @@ export interface Settings {
   lastView: MapView | null;
 }
 
-export type ManualLocation = { lat: number; lng: number; label: string };
+export type ManualLocation = {
+  lat: number;
+  lng: number;
+  label: string;
+  /** When it was chosen (ms): choosing the same city again is a new request to go there. */
+  chosenAt?: number;
+};
 export type PendingVisit = { placeId: string; placeName: string; at: string };
 export type MapView = { lat: number; lng: number; zoom: number };
 
@@ -73,7 +79,13 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (isRecord(raw.manualLocation)) {
     const { lat, lng, label } = raw.manualLocation;
     if (isValidLatLng({ lat, lng }) && typeof label === 'string') {
-      manualLocation = { lat: lat as number, lng: lng as number, label: label.slice(0, 120) };
+      const { chosenAt } = raw.manualLocation;
+      manualLocation = {
+        lat: lat as number,
+        lng: lng as number,
+        label: label.slice(0, 120),
+        ...(typeof chosenAt === 'number' && Number.isFinite(chosenAt) ? { chosenAt } : {}),
+      };
     }
   }
 

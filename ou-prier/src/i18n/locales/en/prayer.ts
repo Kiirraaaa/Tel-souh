@@ -29,6 +29,7 @@ export const prayer: Messages['prayer'] = {
 
   qiblaTitle: 'Qibla direction',
   qiblaBearing: '{bearing} from your position',
+  qiblaBearingFrom: '{bearing} from {place}',
   qiblaAligned: 'You are facing the qibla',
   qiblaTurn: 'Turn until the arrow points up.',
   qiblaStatic: 'The top of the dial is north.',

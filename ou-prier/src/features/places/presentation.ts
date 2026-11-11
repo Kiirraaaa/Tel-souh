@@ -1,5 +1,6 @@
 import type { IconName } from '@/components/ui';
 import type { TKey } from '@/i18n';
+import { publicMapUrl } from '@/lib/actions';
 import type { ThemeColors } from '@/theme';
 
 import type { TrustLevel } from './logic';
@@ -66,6 +67,20 @@ export const TRUST_ICONS: Record<TrustLevel, IconName> = {
   stale: 'alert-circle-outline',
   hidden: 'eye-off-outline',
 };
+
+/**
+ * The link sent when a place is shared. Only a place of the shared database can be opened in
+ * the app by someone else: a mosque from OpenStreetMap is looked up in the cache of the
+ * device, and a personal place exists on one phone only. Those get a link to a public map.
+ */
+export function shareLinkFor(
+  place: Pick<Place, 'id' | 'source' | 'hidden' | 'lat' | 'lng'>,
+  appUrl: string,
+): string {
+  return appUrl && place.source === 'community' && !place.hidden
+    ? `${appUrl}/place/${encodeURIComponent(place.id)}`
+    : publicMapUrl(place);
+}
 
 export const categoryKey = (category: PlaceCategory): TKey => `category.${category}`;
 export const amenityKey = (amenity: Amenity): TKey => `amenity.${amenity}`;

@@ -27,6 +27,7 @@ export const prayer = {
 
   qiblaTitle: 'Direction de la qibla',
   qiblaBearing: '{bearing} depuis votre position',
+  qiblaBearingFrom: '{bearing} depuis {place}',
   qiblaAligned: 'Vous êtes face à la qibla',
   qiblaTurn: "Tournez-vous jusqu'à ce que la flèche pointe vers le haut.",
   qiblaStatic: 'Le haut du cadran représente le nord.',

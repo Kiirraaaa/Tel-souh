@@ -38,9 +38,14 @@ export type OsmPlaceSourceOptions = {
 };
 
 export const CELL_DEG = 0.1;
-/** More cells than this means the user is looking at a whole region: ask them to zoom in. */
-export const MAX_CELLS_PER_VIEW = 24;
-const MAX_STORED_CELLS = 60;
+/**
+ * More cells than this means the user is looking at a whole region: ask them to zoom in.
+ * Sized so that a city seen on a large desktop window still fits (about 110 km × 65 km at
+ * Montréal's latitude); a view is fetched as ONE rectangle, whatever its number of cells.
+ */
+export const MAX_CELLS_PER_VIEW = 96;
+/** Kept on the device: a few views' worth, least recently used first out. */
+export const MAX_STORED_CELLS = 320;
 const FRESH_MS = 7 * 86_400_000;
 const USABLE_MS = 60 * 86_400_000;
 
@@ -61,6 +66,13 @@ const latIndex = (lat: number) =>
   Math.min(LAT_CELLS - 1, Math.max(0, Math.floor((lat + 90) / CELL_DEG + 1e-9)));
 const lngIndex = (lng: number) =>
   Math.min(LNG_CELLS - 1, Math.max(0, Math.floor((lng + 180) / CELL_DEG + 1e-9)));
+/**
+ * The last cell a box reaching up to `value` enters, given its first cell. A box that ends
+ * exactly on a cell line does not enter the next cell (views are snapped to a grid, so half of
+ * their edges fall on such a line).
+ */
+const lastIndex = (offset: number, first: number, count: number) =>
+  Math.max(first, Math.min(count - 1, Math.ceil(offset / CELL_DEG - 1e-9) - 1));
 
 /** The rectangle covered by a cell. Rounded so that keys and boxes are stable. */
 export function cellBounds(cell: Cell): Bounds {
@@ -79,15 +91,14 @@ export function cellBounds(cell: Cell): Bounds {
  */
 export function cellRectsForBounds(bounds: Bounds, max: number): Cell[][] | null {
   const south = latIndex(Math.min(bounds.south, bounds.north));
-  const north = latIndex(Math.max(bounds.south, bounds.north));
+  const north = lastIndex(Math.max(bounds.south, bounds.north) + 90, south, LAT_CELLS);
   const west = lngIndex(bounds.west);
-  const east = lngIndex(bounds.east);
   const lngRanges: [number, number][] =
     bounds.west <= bounds.east
-      ? [[west, east]]
+      ? [[west, lastIndex(bounds.east + 180, west, LNG_CELLS)]]
       : [
           [west, LNG_CELLS - 1],
-          [0, east],
+          [0, lastIndex(bounds.east + 180, 0, LNG_CELLS)],
         ];
 
   const rows = north - south + 1;
@@ -101,6 +112,11 @@ export function cellRectsForBounds(bounds: Bounds, max: number): Cell[][] | null
     }
     return cells;
   });
+}
+
+/** True when a view covers more cells than are loaded at once: the user should zoom in. */
+export function isViewTooLarge(bounds: Bounds): boolean {
+  return cellRectsForBounds(bounds, MAX_CELLS_PER_VIEW) === null;
 }
 
 const rectKey = (cells: Cell[]) => `${keyOf(cells[0])}-${keyOf(cells[cells.length - 1])}`;

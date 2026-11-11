@@ -29,6 +29,7 @@ import {
   needsLegalCaution,
   placeColor,
   placeTitle,
+  shareLinkFor,
   trustKey,
 } from '@/features/places/presentation';
 import { isPlaceError, type Place } from '@/features/places/types';
@@ -36,7 +37,7 @@ import { qiblaBearing, reachability } from '@/features/prayer/prayer-times';
 import { usePrayerStatus } from '@/features/prayer/usePrayerStatus';
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
-import { confirmAsync, directionsUrl, openLink, publicMapUrl, shareText } from '@/lib/actions';
+import { confirmAsync, directionsUrl, openLink, shareText } from '@/lib/actions';
 import { APP_URL } from '@/lib/config';
 import { leaveScreen } from '@/lib/navigation';
 import { radius, spacing, useTheme } from '@/theme';
@@ -151,7 +152,7 @@ export default function PlaceScreen() {
   };
 
   const onShare = async () => {
-    const link = APP_URL ? `${APP_URL}/place/${encodeURIComponent(place.id)}` : publicMapUrl(place);
+    const link = shareLinkFor(place, APP_URL);
     const outcome = await shareText(`${t('place.shareText', { name: title })}\n${link}`);
     if (outcome === 'copied') setNotice(link);
   };

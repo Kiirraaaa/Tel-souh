@@ -67,7 +67,14 @@ export default function SearchScreen() {
     const label = result.subtitle
       ? `${result.title}, ${result.subtitle.split(', ')[0]}`
       : result.title;
-    update({ manualLocation: { lat: result.lat, lng: result.lng, label } });
+    update({
+      manualLocation: {
+        lat: result.lat,
+        lng: result.lng,
+        label,
+        chosenAt: new Date().getTime(),
+      },
+    });
     leaveScreen();
   };
 

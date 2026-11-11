@@ -20,6 +20,7 @@ export const map: Messages['map'] = {
   zoomIn: 'Zoom in to see places.',
   loading: 'Looking for places…',
   osmError: 'Mosques from OpenStreetMap could not be loaded.',
+  osmPartial: 'Some of the mosques from OpenStreetMap could not be loaded.',
   osmStale: 'Mosques shown from a saved copy.',
   communityError: 'Shared places could not be loaded.',
   tilesError: 'The base map is not loading. Check your connection.',
@@ -41,6 +42,8 @@ export const map: Messages['map'] = {
 
   visitQuestion: 'Were you able to pray at "{name}"?',
   visitThanks: 'Thank you, your confirmation helps others.',
+  visitNoted: 'Noted, thank you.',
+  visitFailed: 'Your answer could not be saved. Try again when you are back online.',
 
   deviceModeTitle: 'Personal mode',
   deviceModeBody:

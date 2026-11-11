@@ -124,36 +124,40 @@ const context = await browser.newContext({
   permissions: ['geolocation'],
 });
 const requests = { overpass: [], photon: [], tiles: 0, unexpected: [] };
-await context.route('https://tile.openstreetmap.org/**', (route) => {
-  requests.tiles += 1;
-  return route.fulfill({ contentType: 'image/svg+xml', body: tileSvg(route.request().url()) });
-});
-await context.route(/https:\/\/(overpass\.private\.coffee|overpass-api\.de)\//, (route) => {
-  requests.overpass.push(decodeURIComponent(route.request().postData() ?? ''));
-  return route.fulfill({
-    contentType: 'application/json',
-    headers: CORS,
-    body: JSON.stringify(OVERPASS),
+/** Answers every outside service locally, for one browser context. */
+async function wire(context) {
+  await context.route('https://tile.openstreetmap.org/**', (route) => {
+    requests.tiles += 1;
+    return route.fulfill({ contentType: 'image/svg+xml', body: tileSvg(route.request().url()) });
   });
-});
-await context.route('https://photon.komoot.io/**', (route) => {
-  requests.photon.push(route.request().url());
-  return route.fulfill({
-    contentType: 'application/json',
-    headers: CORS,
-    body: JSON.stringify(PHOTON),
+  await context.route(/https:\/\/(overpass\.private\.coffee|overpass-api\.de)\//, (route) => {
+    requests.overpass.push(decodeURIComponent(route.request().postData() ?? ''));
+    return route.fulfill({
+      contentType: 'application/json',
+      headers: CORS,
+      body: JSON.stringify(OVERPASS),
+    });
   });
-});
-await context.route(
-  (url) =>
-    url.protocol.startsWith('http') &&
-    url.hostname !== 'localhost' &&
-    !/openstreetmap\.org|overpass|photon\.komoot/.test(url.hostname),
-  (route) => {
-    requests.unexpected.push(route.request().url());
-    return route.abort();
-  },
-);
+  await context.route('https://photon.komoot.io/**', (route) => {
+    requests.photon.push(route.request().url());
+    return route.fulfill({
+      contentType: 'application/json',
+      headers: CORS,
+      body: JSON.stringify(PHOTON),
+    });
+  });
+  await context.route(
+    (url) =>
+      url.protocol.startsWith('http') &&
+      url.hostname !== 'localhost' &&
+      !/openstreetmap\.org|overpass|photon\.komoot/.test(url.hostname),
+    (route) => {
+      requests.unexpected.push(route.request().url());
+      return route.abort();
+    },
+  );
+}
+await wire(context);
 
 const page = await context.newPage();
 const errors = [];
@@ -581,6 +585,47 @@ try {
       'privacy statement missing',
     );
   });
+
+  console.log('large screen');
+  await check(
+    'a desktop window with no known position shows the city and its mosques',
+    async () => {
+      const desktop = await browser.newContext({
+        viewport: { width: 1920, height: 1080 },
+        locale: 'fr-CA',
+        timezoneId: 'America/Toronto',
+      });
+      await wire(desktop);
+      const before = requests.overpass.length;
+      const wide = await desktop.newPage();
+      wide.on('pageerror', (error) => errors.push(String(error)));
+      try {
+        await wide.goto(origin);
+        await wide.getByTestId('welcome-skip').click();
+        await wide.getByTestId('map-screen').waitFor();
+        // The whole city at once is a much wider area than on a phone: it must still load.
+        await wide.getByTestId('place-row-osm:node/1').waitFor();
+        expect(requests.overpass.length === before + 1, 'OpenStreetMap was not asked once');
+
+        // Zoomed out to the whole region, the app says to zoom in instead of showing nothing.
+        const frame = wide.frameLocator('[data-testid="map-screen"] iframe');
+        for (let i = 0; i < 3; i++) {
+          await frame.locator('.leaflet-control-zoom-out').click();
+          await wide.waitForTimeout(350);
+        }
+        await wide.getByText('Zoomez pour afficher les lieux.').waitFor();
+        // And zooming back in brings the places back without being stuck on the wide view.
+        for (let i = 0; i < 3; i++) {
+          await frame.locator('.leaflet-control-zoom-in').click();
+          await wide.waitForTimeout(350);
+        }
+        await wide.getByText('Zoomez pour afficher les lieux.').waitFor({ state: 'detached' });
+        await wide.getByTestId('place-row-osm:node/1').waitFor();
+      } finally {
+        await desktop.close();
+      }
+    },
+  );
 
   console.log('whole session');
   await check('no script error, and no request to an unexpected host', async () => {

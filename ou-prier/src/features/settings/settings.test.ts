@@ -1,0 +1,54 @@
+import { DEFAULT_SETTINGS, sanitizeSettings } from './settings';
+
+describe('sanitizeSettings', () => {
+  it('falls back to the defaults for anything that is not a settings object', () => {
+    for (const raw of [null, undefined, 'x', 42, [], true]) {
+      expect(sanitizeSettings(raw)).toEqual(DEFAULT_SETTINGS);
+    }
+  });
+
+  it('keeps valid values and replaces invalid ones field by field', () => {
+    const cleaned = sanitizeSettings({
+      theme: 'dark',
+      language: 'klingon',
+      walkingSpeedKmh: 'fast',
+      onboardingDone: true,
+      hiddenPlaceIds: ['c:1', 7, null],
+      unknownField: 'ignored',
+    });
+    expect(cleaned.theme).toBe('dark');
+    expect(cleaned.language).toBe(DEFAULT_SETTINGS.language);
+    expect(cleaned.walkingSpeedKmh).toBe(DEFAULT_SETTINGS.walkingSpeedKmh);
+    expect(cleaned.onboardingDone).toBe(true);
+    expect(cleaned.hiddenPlaceIds).toEqual(['c:1']);
+    expect(cleaned).not.toHaveProperty('unknownField');
+  });
+
+  it('keeps a city chosen by hand, with the moment it was chosen', () => {
+    const city = { lat: 48.8566, lng: 2.3522, label: 'Paris, Île-de-France' };
+    expect(sanitizeSettings({ manualLocation: city }).manualLocation).toEqual(city);
+    expect(
+      sanitizeSettings({ manualLocation: { ...city, chosenAt: 1_800_000_000_000 } }).manualLocation,
+    ).toEqual({ ...city, chosenAt: 1_800_000_000_000 });
+    // A damaged timestamp is dropped; the city itself is kept.
+    expect(
+      sanitizeSettings({ manualLocation: { ...city, chosenAt: 'yesterday' } }).manualLocation,
+    ).toEqual(city);
+    // Impossible coordinates: no city at all.
+    expect(sanitizeSettings({ manualLocation: { ...city, lat: 123 } }).manualLocation).toBeNull();
+  });
+
+  it('keeps a pending visit and the last map view only when they are usable', () => {
+    const visit = { placeId: 'c:1', placeName: 'Café', at: '2026-11-11T12:00:00Z' };
+    expect(sanitizeSettings({ pendingVisit: visit }).pendingVisit).toEqual(visit);
+    expect(sanitizeSettings({ pendingVisit: { ...visit, at: 'soon' } }).pendingVisit).toBeNull();
+    expect(sanitizeSettings({ lastView: { lat: 45.5, lng: -73.6, zoom: 99 } }).lastView).toEqual({
+      lat: 45.5,
+      lng: -73.6,
+      zoom: 19,
+    });
+    expect(
+      sanitizeSettings({ lastView: { lat: 45.5, lng: 'west', zoom: 12 } }).lastView,
+    ).toBeNull();
+  });
+});

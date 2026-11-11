@@ -92,9 +92,26 @@ export function computeDayTimes(
 
   let times: PrayerTimes;
   let midnight: Date;
+  let isha: Date;
   try {
     times = new PrayerTimes(coordinates, date, params);
     midnight = new SunnahTimes(times).middleOfTheNight;
+    isha = times.isha;
+    if (isValidDate(isha) && isha.getTime() <= times.maghrib.getTime()) {
+      // Near the limit where the sky stops getting fully dark, the library can return an Isha
+      // that falls before sunset (Oslo, 20 August, Egyptian method). Such a value is unusable:
+      // take the bound the high-latitude rule sets instead — a share of the night after sunset.
+      const tomorrow = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1, 12);
+      const night =
+        new PrayerTimes(coordinates, tomorrow, params).sunrise.getTime() - times.maghrib.getTime();
+      const share =
+        params.highLatitudeRule === HighLatitudeRule.SeventhOfTheNight
+          ? 1 / 7
+          : params.highLatitudeRule === HighLatitudeRule.TwilightAngle
+            ? params.ishaAngle / 60
+            : 1 / 2;
+      isha = new Date(times.maghrib.getTime() + Math.round((night * share) / 60_000) * 60_000);
+    }
   } catch {
     return null;
   }
@@ -105,11 +122,16 @@ export function computeDayTimes(
     dhuhr: times.dhuhr,
     asr: times.asr,
     maghrib: times.maghrib,
-    isha: times.isha,
+    isha,
     midnight,
   };
-  return Object.values(result).every(isValidDate) ? result : null;
+  if (!Object.values(result).every(isValidDate)) return null;
+  // Still not after sunset (no night to share out): there is nothing sensible to show.
+  return result.isha.getTime() > result.maghrib.getTime() ? result : null;
 }
+
+/** The events of one day, in the order they follow one another. */
+const DAY_EVENTS = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'] as const;
 
 type TimelineEvent = { name: PrayerName | 'sunrise'; at: Date };
 
@@ -140,19 +162,23 @@ export function getPrayerStatus(
     days.push(times);
   }
 
-  const timeline: TimelineEvent[] = days
-    .flatMap((day) => [
-      { name: 'fajr' as const, at: day.fajr },
-      { name: 'sunrise' as const, at: day.sunrise },
-      { name: 'dhuhr' as const, at: day.dhuhr },
-      { name: 'asr' as const, at: day.asr },
-      { name: 'maghrib' as const, at: day.maghrib },
-      { name: 'isha' as const, at: day.isha },
-    ])
-    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  // The events of consecutive days, in the order they follow one another by definition.
+  // Where twilight lasts all night the rules put Isha and the next Fajr at the same moment,
+  // and rounding can leave them a minute apart either way round. Sorting by clock time would
+  // then put Fajr first and show Isha as running until sunrise: instead, an event simply never
+  // starts before the one it follows.
+  const timeline: TimelineEvent[] = days.flatMap((day) =>
+    DAY_EVENTS.map((name) => ({ name, at: day[name] })),
+  );
+  for (let i = 1; i < timeline.length; i++) {
+    if (timeline[i].at.getTime() < timeline[i - 1].at.getTime()) {
+      timeline[i] = { name: timeline[i].name, at: timeline[i - 1].at };
+    }
+  }
 
   const t = now.getTime();
   let index = -1;
+  // The last event already begun (of two that begin together, the later in the day's order).
   for (let i = 0; i < timeline.length; i++) {
     if (timeline[i].at.getTime() <= t) index = i;
     else break;

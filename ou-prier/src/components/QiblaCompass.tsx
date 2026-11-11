@@ -4,6 +4,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { Banner, Button, Card, Icon, Text } from '@/components/ui';
 import { compassAccess } from '@/features/location/compass-access';
 import { useLocation } from '@/features/location/LocationProvider';
+import { useSettings } from '@/features/settings/SettingsProvider';
 import { useHeading } from '@/features/location/useHeading';
 import { qiblaBearing } from '@/features/prayer/prayer-times';
 import { useI18n } from '@/i18n';
@@ -24,6 +25,7 @@ const ALIGNED_WITHIN = 5;
 export function QiblaCompass() {
   const location = useLocation();
   const { effective } = location;
+  const { settings } = useSettings();
   const { colors } = useTheme();
   const { t, bearing } = useI18n();
   const focused = useIsFocused();
@@ -36,7 +38,11 @@ export function QiblaCompass() {
 
   if (!effective) return null;
 
-  const qibla = qiblaBearing(effective);
+  // The compass turns with the phone: its bearing must be the one from where the phone is,
+  // whenever that is known — even if a city was chosen by hand for the timetable. Without a
+  // position, the bearing is the chosen city's, and says so.
+  const chosenCity = location.position ? null : (settings.manualLocation?.label ?? null);
+  const qibla = qiblaBearing(location.position ?? effective);
   const heading = compass.heading;
   // Rotating the dial by -heading puts north where it really is; the arrow sits at the qibla bearing on the dial.
   const dialRotation = heading == null ? 0 : -heading;
@@ -69,7 +75,9 @@ export function QiblaCompass() {
         </View>
 
         <Text variant="numeric" testID="qibla-bearing">
-          {t('prayer.qiblaBearing', { bearing: bearing(qibla) })}
+          {chosenCity
+            ? t('prayer.qiblaBearingFrom', { bearing: bearing(qibla), place: chosenCity })
+            : t('prayer.qiblaBearing', { bearing: bearing(qibla) })}
         </Text>
         <Text variant="small" color={aligned ? 'success' : 'textSecondary'} align="center">
           {heading == null

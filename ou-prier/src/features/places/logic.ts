@@ -1,6 +1,6 @@
 import { distanceMeters, walkingMinutes, type LatLng } from '@/lib/geo';
 
-import type { Amenity, Place } from './types';
+import { sourceOfPlaceId, type Amenity, type Place } from './types';
 
 /**
  * Pure functions that turn raw places from the different sources into what the screens show:
@@ -57,25 +57,28 @@ const WORSHIP = new Set(['mosque', 'prayer_room', 'multifaith']);
 
 function describesSamePlace(osm: Place, contributed: Place): boolean {
   if (distanceMeters(osm, contributed) > DUPLICATE_RADIUS_M) return false;
-  const a = normalizeName(osm.name);
-  const b = normalizeName(contributed.name);
-  if (a && b && (a === b || a.includes(b) || b.includes(a))) return true;
   // Two places of worship at the same spot are the same building, whatever they are called.
-  return WORSHIP.has(osm.category) && WORSHIP.has(contributed.category);
+  if (WORSHIP.has(osm.category) && WORSHIP.has(contributed.category)) return true;
+  // Otherwise only the same name counts: "Al" is not "Mosquée Al-Rawdah".
+  const a = normalizeName(osm.name);
+  return a !== '' && a === normalizeName(contributed.name);
 }
 
 /**
- * Merges the read-only OpenStreetMap layer with contributed places. When both describe the
- * same place, the contributed one wins because it carries practical details and confirmations.
+ * Merges the read-only OpenStreetMap layer with contributed places.
+ *
+ * An OpenStreetMap entry is only left out when the person's OWN place describes the same
+ * spot: they see their version, with the details they wrote. Someone else's contribution
+ * never replaces it — anyone can publish a place next to a mosque, under any name, and must
+ * not be able to make the real one disappear for everybody. Both are then shown.
  *
  * A place hidden by moderation is not listed, even for its author (who finds it under "my
- * places"), and it does not take the place of the OpenStreetMap entry it duplicated.
+ * places").
  */
 export function mergePlaces(osmPlaces: readonly Place[], contributed: readonly Place[]): Place[] {
   const listed = contributed.filter((place) => !place.hidden);
-  const keptOsm = osmPlaces.filter(
-    (osm) => !listed.some((place) => describesSamePlace(osm, place)),
-  );
+  const own = listed.filter((place) => place.mine);
+  const keptOsm = osmPlaces.filter((osm) => !own.some((place) => describesSamePlace(osm, place)));
   const seen = new Set<string>();
   return [...listed, ...keptOsm].filter((place) => {
     if (seen.has(place.id)) return false;
@@ -147,3 +150,21 @@ export function withDistance(
 
 /** Beyond this, walking is not a realistic way to get there before a prayer ends. */
 export const MAX_WALK_MINUTES = 90;
+
+/* ------------------------------------------------------------------------------------------ */
+/* "Were you able to pray there?"                                                              */
+/* ------------------------------------------------------------------------------------------ */
+
+/**
+ * What the answer leads to:
+ * - `confirm`: record "I prayed here" (shared places, and the person's own on their phone);
+ * - `report`: offer to report the place (only shared places can be reported);
+ * - `none`: nothing to record — OpenStreetMap places carry no confirmations.
+ */
+export type VisitFollowUp = 'confirm' | 'report' | 'none';
+
+export function visitFollowUp(placeId: string, prayed: boolean): VisitFollowUp {
+  const source = sourceOfPlaceId(placeId);
+  if (prayed) return source === 'community' || source === 'device' ? 'confirm' : 'none';
+  return source === 'community' ? 'report' : 'none';
+}

@@ -10,7 +10,7 @@ import { PlaceError } from '../types';
  *
  * These servers are run by volunteers and are at capacity, so this client is deliberately
  * polite: small bounded queries, one endpoint at a time, no automatic retry on the same
- * server, a cool-down after any failure, and an identifying User-Agent on native (the main
+ * server, a cool-down after any bad or slow answer, and an identifying User-Agent on native (the main
  * instance answers HTTP 406 to anonymous library clients). Results are cached for days by
  * the caller (`source.ts`), so a typical user triggers a handful of requests per week.
  */
@@ -22,7 +22,14 @@ export const OVERPASS_ENDPOINTS: readonly string[] = [
 ];
 
 const ATTEMPT_TIMEOUT_MS = 20_000;
+/** How long a server that answered badly, or too slowly, is left alone. */
 const COOL_DOWN_MS = 10 * 60_000;
+/**
+ * How long to wait after a request that got no answer at all. That says nothing about the
+ * server — the phone was most likely offline — so "retry" must work as soon as the network is
+ * back; the short pause only prevents hammering.
+ */
+const UNREACHABLE_PAUSE_MS = 10_000;
 /** A mirror whose data is older than this is skipped if another endpoint can answer. */
 const MAX_DATA_AGE_MS = 14 * 86_400_000;
 
@@ -70,7 +77,7 @@ export function resetOverpassCoolDowns(): void {
 
 type Attempt =
   | { ok: true; elements: OverpassElement[]; dataAgeMs: number | null }
-  | { ok: false; reason: 'network' | 'rate_limited' | 'unavailable' };
+  | { ok: false; reason: 'network' | 'timeout' | 'rate_limited' | 'unavailable' };
 
 async function attempt(
   endpoint: string,
@@ -79,7 +86,11 @@ async function attempt(
   now: number,
 ): Promise<Attempt> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? ATTEMPT_TIMEOUT_MS);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, options.timeoutMs ?? ATTEMPT_TIMEOUT_MS);
   const onAbort = () => controller.abort();
   options.signal?.addEventListener('abort', onAbort);
 
@@ -101,7 +112,13 @@ async function attempt(
     if (response.status === 429) return { ok: false, reason: 'rate_limited' };
     if (!response.ok) return { ok: false, reason: 'unavailable' };
 
-    const body: unknown = await response.json();
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      // An answer that is not JSON (an error page) — unless it was cut short by our timer.
+      return { ok: false, reason: timedOut ? 'timeout' : 'unavailable' };
+    }
     if (typeof body !== 'object' || body === null) return { ok: false, reason: 'unavailable' };
     const { elements, remark, osm3s } = body as {
       elements?: unknown;
@@ -122,7 +139,8 @@ async function attempt(
       dataAgeMs: Number.isNaN(base) ? null : now - base,
     };
   } catch {
-    return { ok: false, reason: 'network' };
+    // No answer: the server was too slow for our timer, or could not be reached at all.
+    return { ok: false, reason: timedOut ? 'timeout' : 'network' };
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', onAbort);
@@ -153,8 +171,9 @@ export async function fetchOverpass(
     if (options.signal?.aborted) throw new PlaceError('network', 'Request cancelled.');
 
     if (!result.ok) {
-      coolDownUntil.set(endpoint, clock() + COOL_DOWN_MS);
-      reasons.push(result.reason);
+      const pause = result.reason === 'network' ? UNREACHABLE_PAUSE_MS : COOL_DOWN_MS;
+      coolDownUntil.set(endpoint, clock() + pause);
+      reasons.push(result.reason === 'timeout' ? 'network' : result.reason);
       continue;
     }
     if (result.dataAgeMs !== null && result.dataAgeMs > MAX_DATA_AGE_MS) {
