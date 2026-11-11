@@ -494,8 +494,12 @@ begin;
 select test.as_admin();
 select test.ok((select bool_and(status = 'hidden') from public.places where id in (select id from test.ids where key in ('w1', 'w2'))), 'the withdrawals outlive the account of the host who asked');
 -- The administrator decides in the end: an abusive request is undone, a spot is freed.
+update public.places set withdrawn_at = null where id = (select id from test.ids where key = 'w2');
+select test.ok((select status from public.places where id = (select id from test.ids where key = 'w2')) = 'active', 'the administrator can cancel a withdrawal and return to the automatic rules');
+update public.places set withdrawn_at = now() where id = (select id from test.ids where key = 'w2');
+select test.ok((select status from public.places where id = (select id from test.ids where key = 'w2')) = 'hidden', 'or record one');
 update public.places set moderation = 'approved' where id = (select id from test.ids where key = 'w2');
-select test.ok((select status from public.places where id = (select id from test.ids where key = 'w2')) = 'active', 'the administrator can list a withdrawn place again');
+select test.ok((select status from public.places where id = (select id from test.ids where key = 'w2')) = 'active', 'an approved place stays listed whatever was asked');
 delete from public.places where id = (select id from test.ids where key = 'w1');
 update public.places set moderation = 'removed' where id = (select id from test.ids where key = 'w3');
 commit;

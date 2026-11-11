@@ -113,14 +113,16 @@ revoke all on private.daily_usage from public, anon, authenticated;
 create or replace function private.reports_to_hide() returns integer
 language sql immutable as $$ select 3 $$;
 
--- What `status` should be, given the administrator's decision and the reports received.
-create or replace function private.status_for(p_moderation text, p_place_id uuid) returns text
+-- What `status` should be, given the administrator's decision, a host's request to be taken
+-- off the map, and the reports received.
+drop function if exists private.status_for(text, uuid);
+create or replace function private.status_for(p_moderation text, p_withdrawn boolean, p_place_id uuid) returns text
 language sql stable set search_path = '' as $$
   select case
     when p_moderation = 'removed' then 'hidden'
     when p_moderation = 'approved' then 'active'
     -- A host asking to be delisted is honoured at once, and reviewed afterwards.
-    when (select p.withdrawn_at from public.places p where p.id = p_place_id) is not null then 'hidden'
+    when p_withdrawn then 'hidden'
     when (select count(*) from public.place_reports r where r.place_id = p_place_id)
          >= private.reports_to_hide() then 'hidden'
     else 'active'
@@ -134,7 +136,7 @@ language sql set search_path = '' as $$
     confirmations = (select count(*) from public.place_confirmations c where c.place_id = p.id),
     last_confirmed_at = (select max(c.created_at) from public.place_confirmations c where c.place_id = p.id),
     report_count = (select count(*) from public.place_reports r where r.place_id = p.id),
-    status = private.status_for(p.moderation, p.id)
+    status = private.status_for(p.moderation, p.withdrawn_at is not null, p.id)
   where p.id = p_place_id
 $$;
 
@@ -162,18 +164,19 @@ create trigger place_reports_refresh
   after insert or update or delete on public.place_reports
   for each row execute function private.on_feedback_change();
 
--- When the administrator changes `moderation` in the dashboard, `status` follows.
+-- When the administrator changes `moderation` in the dashboard, or clears a host's request
+-- (`withdrawn_at`), `status` follows.
 create or replace function private.on_moderation_change() returns trigger
 language plpgsql set search_path = '' as $$
 begin
-  new.status := private.status_for(new.moderation, new.id);
+  new.status := private.status_for(new.moderation, new.withdrawn_at is not null, new.id);
   return new;
 end
 $$;
 
 drop trigger if exists places_moderation on public.places;
 create trigger places_moderation
-  before update of moderation on public.places
+  before update of moderation, withdrawn_at on public.places
   for each row execute function private.on_moderation_change();
 
 -- The signed-in user, or an error. Every writing function starts with this.

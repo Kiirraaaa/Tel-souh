@@ -74,7 +74,7 @@ Ces règles sont vérifiées de deux façons, sur un vrai PostgreSQL (version 15
 installée localement : `initdb`, `pg_ctl`, `psql`, `pgbench`) :
 
 ```bash
-npm run test:db          # 141 contrôles des règles, fonction par fonction, dont des rafales de demandes simultanées
+npm run test:db          # 143 contrôles des règles, fonction par fonction, dont des rafales de demandes simultanées
 npm run e2e:community    # 32 contrôles : l'application pilotée dans des navigateurs, à plusieurs
 ```
 
@@ -126,6 +126,9 @@ update places set moderation = 'removed' where id = 'IDENTIFIANT-DU-LIEU';
 
 -- Annuler votre décision et revenir au fonctionnement automatique
 update places set moderation = 'unreviewed' where id = 'IDENTIFIANT-DU-LIEU';
+
+-- Annuler une demande de retrait (elle était abusive) sans rendre le lieu intouchable
+update places set withdrawn_at = null where id = 'IDENTIFIANT-DU-LIEU';
 
 -- Libérer un emplacement : supprimer pour de bon un lieu retiré, pour qu'un lieu puisse
 -- de nouveau être ajouté à cet endroit (le commerce a changé de propriétaire, par exemple)

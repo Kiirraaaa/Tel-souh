@@ -59,7 +59,7 @@ Vérifié automatiquement :
 | Page de carte dans un vrai navigateur, côté web et côté mobile, souris et doigts | `npm run e2e:map` | 53 contrôles |
 | Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 26 contrôles |
 | Mode partagé : plusieurs personnes, chacune dans son navigateur, sur une même base | `npm run e2e:community` | 32 contrôles |
-| Sécurité de la base partagée sur un vrai PostgreSQL, y compris sous des rafales de demandes simultanées | `npm run test:db` | 141 contrôles |
+| Sécurité de la base partagée sur un vrai PostgreSQL, y compris sous des rafales de demandes simultanées | `npm run test:db` | 143 contrôles |
 | Compilation des versions iOS et Android | `npx expo export --platform ios --platform android` | réussie |
 
 Le code a aussi été relu par trois relecteurs indépendants (comportement sur téléphone,
