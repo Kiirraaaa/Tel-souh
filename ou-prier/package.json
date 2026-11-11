@@ -34,6 +34,8 @@
     "@react-native/jest-preset": "^0.88.1",
     "@types/jest": "^30.0.0",
     "@types/react": "~19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~58.0.4",
     "jest": "^30.5.2",
     "jest-expo": "~58.0.14",
     "leaflet": "^1.9.4",
@@ -53,7 +55,9 @@
     "lint": "expo lint",
     "e2e:map": "node e2e/map-page.e2e.mjs",
     "e2e": "node e2e/app.e2e.mjs",
-    "format": "prettier --write \"src/**/*.{ts,tsx}\" \"e2e/*.mjs\" \"scripts/*.mjs\""
+    "format": "prettier --write \"src/**/*.{ts,tsx}\" \"e2e/*.mjs\" \"scripts/*.mjs\"",
+    "test:db": "./supabase/tests/run.sh",
+    "check": "tsc --noEmit && expo lint && jest"
   },
   "private": true,
   "jest": {

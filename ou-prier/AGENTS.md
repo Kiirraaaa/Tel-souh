@@ -39,3 +39,15 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## This project (Où Prier)
+
+Read `README.md` first (French): what the app does, what was verified, what was not.
+
+- Screens are in `src/app/`; everything else is under `src/features/<domain>/`, `src/components/`, `src/lib/`, `src/i18n/`.
+- Every user-facing string goes through `useI18n()`; French (`src/i18n/locales/fr`) defines the keys, English must match (type-checked and tested).
+- Colours and spacing come from `useTheme()` (`src/theme/tokens.ts`); icons from `@/components/ui` `Icon` (MaterialCommunityIcons names).
+- Places come from three sources behind `usePlaces()`: OpenStreetMap (read-only), the shared Supabase database, or device storage. Data sources throw only `PlaceError`.
+- The map is one HTML page (`src/features/map/page-script.ts`, plain ES5 in a string) shown in a WebView on native and an iframe on web. Place names are untrusted: never put them in the page as HTML.
+- `npx expo install` needs network access to Expo's servers; when it is blocked, take versions from `node_modules/expo/bundledNativeModules.json`.
+- Before finishing: `npm run check` (types, lint, unit tests). After touching the map page: `npm run e2e:map`. After touching screens: `npm run build:web && npm run e2e`. After touching `supabase/`: `npm run test:db`.

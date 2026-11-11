@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import {
@@ -36,19 +36,18 @@ export default function SearchScreen() {
   const { t, lang } = useI18n();
   const [query, setQuery] = useState('');
   const [state, setState] = useState<SearchState>({ kind: 'idle' });
-  const controller = useRef<AbortController | null>(null);
+
+  /** Typing decides at once what the screen shows; the search itself follows in the effect. */
+  const onChangeQuery = (text: string) => {
+    setQuery(text);
+    setState(text.trim().length < GEOCODE_MIN_CHARS ? { kind: 'idle' } : { kind: 'loading' });
+  };
 
   // Search while typing, politely: wait for a pause, cancel the previous request.
   useEffect(() => {
-    controller.current?.abort();
     const text = query.trim();
-    if (text.length < GEOCODE_MIN_CHARS) {
-      setState({ kind: 'idle' });
-      return;
-    }
-    setState({ kind: 'loading' });
+    if (text.length < GEOCODE_MIN_CHARS) return;
     const abort = new AbortController();
-    controller.current = abort;
     const timer = setTimeout(() => {
       searchLocations(text, { lang, signal: abort.signal })
         .then((results) => {
@@ -83,7 +82,7 @@ export default function SearchScreen() {
       <TextField
         label={t('search.title')}
         value={query}
-        onChangeText={setQuery}
+        onChangeText={onChangeQuery}
         placeholder={t('search.placeholder')}
         hint={t('search.hint')}
         autoFocus
