@@ -7,9 +7,9 @@ centres communautaires — en plus des mosquées et salles de prière déjà car
 Elle répond à une question précise : *« Il me reste 25 minutes avant la fin de Dhuhr. Où
 puis-je prier, à pied, d'ici là ? »*
 
-| Carte et lieux proches | Fiche d'un lieu | Horaires et qibla | Thème sombre |
-| --- | --- | --- | --- |
-| ![Carte](docs/captures/carte.png) | ![Lieu](docs/captures/lieu.png) | ![Prières](docs/captures/prieres.png) | ![Sombre](docs/captures/carte-sombre.png) |
+| Carte et lieux proches | Fiche d'un lieu | Ajouter un lieu | Horaires et qibla | Thème sombre |
+| --- | --- | --- | --- | --- |
+| ![Carte](docs/captures/carte.png) | ![Lieu](docs/captures/lieu.png) | ![Ajout](docs/captures/ajout.png) | ![Prières](docs/captures/prieres.png) | ![Sombre](docs/captures/carte-sombre.png) |
 
 ## Ce que fait l'application
 
@@ -52,21 +52,37 @@ Vérifié automatiquement :
 
 | Quoi | Commande | Résultat |
 | --- | --- | --- |
-| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 161 tests |
+| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 196 tests |
 | Types et analyse statique | `npm run typecheck`, `npm run lint` | aucun défaut |
-| Page de carte dans un vrai navigateur, côté web et côté mobile | `npm run e2e:map` | 40 contrôles |
-| Parcours complet de l'application web | `npm run build:web && npm run e2e` | 21 contrôles |
-| Sécurité de la base partagée sur un vrai PostgreSQL | `npm run test:db` | 93 contrôles |
+| Page de carte dans un vrai navigateur, côté web et côté mobile, souris et doigts | `npm run e2e:map` | 53 contrôles |
+| Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 25 contrôles |
+| Mode partagé : plusieurs personnes, chacune dans son navigateur, sur une même base | `npm run e2e:community` | 30 contrôles |
+| Sécurité de la base partagée sur un vrai PostgreSQL | `npm run test:db` | 101 contrôles |
 | Compilation des versions iOS et Android | `npx expo export --platform ios --platform android` | réussie |
+
+Le code a aussi été relu par trois relecteurs indépendants (comportement sur téléphone,
+logique, sécurité et vie privée) ; les défauts confirmés ont été corrigés et couverts par
+des tests.
 
 **Non vérifié : le fonctionnement sur un vrai iPhone ou un vrai téléphone Android.**
 L'application a été développée et testée dans un navigateur ; les versions iOS et Android
-compilent, mais personne ne les a encore utilisées sur un appareil. Avant de la diffuser,
-testez en priorité sur téléphone : l'affichage de la carte, la demande de position, la
-boussole, l'ouverture de l'itinéraire, et le formulaire d'ajout avec le clavier ouvert.
+compilent, mais personne ne les a encore utilisées sur un appareil. La relecture « comme sur
+un téléphone » a trouvé et fait corriger huit défauts invisibles dans un navigateur — il en
+reste sûrement. Avant de diffuser, testez en priorité sur téléphone :
 
-De même, la connexion à un vrai projet Supabase n'a pas pu être essayée ici : les règles de
-la base sont testées sur PostgreSQL et le client sur des réponses simulées.
+1. la carte : déplacement, zoom à deux doigts, appui long pour ajouter un lieu ;
+2. le retour dans l'application après un passage par l'application d'itinéraire (la carte
+   doit réapparaître là où elle était) ;
+3. l'ajout d'un lieu : choix de la position, puis formulaire avec le clavier ouvert ;
+4. la demande de position, puis la boussole de la qibla ;
+5. le bas des écrans sur un iPhone sans bouton d'accueil (rien ne doit passer sous la barre).
+
+**Non vérifié non plus : un vrai projet Supabase.** Le mode partagé est testé de bout en
+bout sur un vrai PostgreSQL avec le schéma de l'application — toutes les règles (qui peut
+faire quoi, limites quotidiennes, doublons, masquage après signalements) s'exécutent pour de
+bon — mais la couche HTTP que Supabase place devant la base est imitée par un programme de
+test (`e2e/supabase-emulator.mjs`). Le premier essai sur votre projet reste à faire : suivez
+[`supabase/README.md`](supabase/README.md), puis ajoutez un lieu depuis deux téléphones.
 
 ## Réglages (fichier `.env`)
 
@@ -154,13 +170,16 @@ npm run check        # types + analyse statique + tests
 npm run build:web    # version web dans dist/
 npm run e2e          # parcours complet dans un navigateur (après build:web)
 npm run e2e:map      # contrôles de la page de carte
+npm run e2e:community  # mode partagé à plusieurs, sur un vrai PostgreSQL (construit dist-community/)
 npm run test:db      # contrôles de sécurité de la base (PostgreSQL requis)
 npm run build:map    # régénérer les fichiers Leaflet intégrés (après une mise à jour de Leaflet)
 npm run format       # remettre le code en forme
 ```
 
-`npm run e2e` et `npm run e2e:map` demandent Playwright (`npm i -D playwright`, puis
-`npx playwright install chromium`).
+Les commandes `e2e` demandent Playwright (`npm i -D playwright`, puis
+`npx playwright install chromium`). `e2e:community` et `test:db` demandent en plus
+PostgreSQL 15 ou plus récent installé sur la machine (`initdb`, `pg_ctl`, `psql`) ; ils
+créent une base temporaire et la suppriment à la fin.
 
 ## Organisation du code
 

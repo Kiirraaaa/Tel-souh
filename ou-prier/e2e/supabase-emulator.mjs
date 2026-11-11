@@ -132,7 +132,7 @@ export async function startSupabaseEmulator({ url, key }) {
   /* ---------- request log, for the tests' assertions ---------- */
 
   const log = [];
-  const state = { down: false };
+  const state = { down: false, anonymousSignIns: true };
 
   const reply = (route, entry, status, body) => {
     const text = body === undefined ? '' : JSON.stringify(body);
@@ -256,6 +256,13 @@ export async function startSupabaseEmulator({ url, key }) {
     /* Anonymous sign-in: an account without e-mail or password. */
     if (address.pathname === '/auth/v1/signup') {
       const entry = { service: 'auth', action: 'signup', body };
+      if (!state.anonymousSignIns) {
+        return reply(route, entry, 422, {
+          code: 422,
+          error_code: 'anonymous_provider_disabled',
+          msg: 'Anonymous sign-ins are disabled',
+        });
+      }
       if (body.email || body.phone || body.password) {
         return reply(route, entry, 400, {
           code: 400,
@@ -336,6 +343,10 @@ export async function startSupabaseEmulator({ url, key }) {
     /** While true, every request is answered "service unavailable". */
     setDown: (down) => {
       state.down = down;
+    },
+    /** Turns anonymous sign-ins off or on, like the switch in the Supabase dashboard. */
+    setAnonymousSignIns: (allowed) => {
+      state.anonymousSignIns = allowed;
     },
     /** Makes every access token handed out so far be refused, as when it has expired. */
     expireAccessTokens: () => {

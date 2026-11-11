@@ -92,6 +92,17 @@ export function placeFromRow(row: unknown): Place | null {
 
 const INVALID_CODES = new Set(['23502', '23514', '22001', '22003', '22023', '22P02']);
 
+/**
+ * Answers of the sign-in service meaning "this project does not accept anonymous accounts":
+ * the person can do nothing about it, contributing is simply not available (see the first
+ * steps of supabase/README.md).
+ */
+const SIGN_IN_REFUSED = new Set([
+  'anonymous_provider_disabled',
+  'signup_disabled',
+  'captcha_failed',
+]);
+
 /** Translates whatever went wrong into the error vocabulary the screens understand. */
 export function toPlaceError(error: unknown): PlaceError {
   if (isPlaceError(error)) return error;
@@ -113,6 +124,8 @@ export function toPlaceError(error: unknown): PlaceError {
     }
     if (error.code && INVALID_CODES.has(error.code))
       return new PlaceError('invalid', error.message, options);
+    if (error.code && SIGN_IN_REFUSED.has(error.code))
+      return new PlaceError('unavailable', error.message, options);
     if (error.status === 429) return new PlaceError('rate_limited', error.message, options);
     if (error.status === 401 || error.status === 403)
       return new PlaceError('forbidden', error.message, options);

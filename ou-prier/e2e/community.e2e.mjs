@@ -614,6 +614,38 @@ try {
     );
   });
 
+  await check(
+    'a project that refuses anonymous accounts gives a clear message, and nothing typed is lost',
+    async () => {
+      const fatima = await arrive('Fatima');
+      await fatima.start();
+      emulator.setAnonymousSignIns(false);
+      await fatima.addPlace({
+        lat: 45.498,
+        lng: -73.561,
+        name: 'Épicerie Zitouna',
+        category: 'shop',
+        acceptRules: true,
+      });
+      await fatima.id('submit-error').waitFor();
+      emulator.setAnonymousSignIns(true);
+      const screen = await fatima.screen('add-screen');
+      expect(
+        screen.includes('Service momentanément indisponible. Réessayez plus tard.'),
+        'message',
+      );
+      expect((await fatima.id('field-name').inputValue()) === 'Épicerie Zitouna', 'name lost');
+      expect(
+        emulator.calls('create_place').every((call) => call.userId !== null),
+        'sent anyway',
+      );
+      // Once the project is set right, the same form goes through.
+      await fatima.id('submit-place').click();
+      await fatima.id('place-screen').waitFor();
+      expect((await fatima.screen('place-screen')).includes('Épicerie Zitouna'), 'not created');
+    },
+  );
+
   await check('an expired session is renewed without the person noticing', async () => {
     emulator.expireAccessTokens();
     const before = emulator.log.length;

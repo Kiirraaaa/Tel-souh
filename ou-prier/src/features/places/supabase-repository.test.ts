@@ -164,6 +164,12 @@ describe('toPlaceError', () => {
     expect(from(400, '22P02')).toBe('invalid');
   });
 
+  it('says "unavailable" when the project refuses anonymous accounts', () => {
+    expect(from(422, 'anonymous_provider_disabled')).toBe('unavailable');
+    expect(from(422, 'signup_disabled')).toBe('unavailable');
+    expect(from(400, 'captcha_failed')).toBe('unavailable');
+  });
+
   it('falls back on the HTTP status', () => {
     expect(from(429, null)).toBe('rate_limited');
     expect(from(401, 'PGRST301')).toBe('forbidden');

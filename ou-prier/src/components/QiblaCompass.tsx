@@ -2,6 +2,7 @@ import { useIsFocused } from 'expo-router';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { Banner, Button, Card, Icon, Text } from '@/components/ui';
+import { compassAccess } from '@/features/location/compass-access';
 import { useLocation } from '@/features/location/LocationProvider';
 import { useHeading } from '@/features/location/useHeading';
 import { qiblaBearing } from '@/features/prayer/prayer-times';
@@ -26,12 +27,12 @@ export function QiblaCompass() {
   const { colors } = useTheme();
   const { t, bearing } = useI18n();
   const focused = useIsFocused();
-  // On phones the system only shares the compass with apps allowed to use the position —
-  // including for someone who chose a city by hand. Say so instead of showing a dial that
-  // silently never turns. (Browsers have their own, separate compass permission.)
-  const compassBlocked = Platform.OS !== 'web' && location.status !== 'granted';
-  // The sensor only runs while this screen is visible; it starts as soon as it is allowed.
-  const compass = useHeading(focused && effective != null && !compassBlocked);
+  // Phones only share the compass with apps allowed to use the position: say so instead of
+  // showing a dial that silently never turns (see compassAccess).
+  const access = compassAccess(Platform.OS, location.status);
+  const compassBlocked = access === 'blocked';
+  // The sensor only runs while this screen is visible, and as soon as it is allowed.
+  const compass = useHeading(focused && effective != null && access === 'allowed');
 
   if (!effective) return null;
 

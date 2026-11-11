@@ -56,13 +56,23 @@ les droits sur la base.
 - Limites par personne et par jour : 10 lieux, 60 confirmations, 20 signalements.
 - Un lieu est masqué automatiquement dès que **3 personnes différentes** le signalent, ou
   **immédiatement** si le signalement vient du responsable du lieu (« ne souhaite pas y
-  figurer »). L'auteur ne peut ni confirmer ni signaler son propre lieu.
+  figurer »). L'auteur ne peut ni confirmer ni signaler son propre lieu ; il voit son lieu
+  masqué dans « Mes lieux », avec la mention « Masqué », et peut le corriger ou le supprimer.
+- Un même lieu ne peut pas être ajouté deux fois : même nom (sans tenir compte des
+  majuscules, des accents ni de la ponctuation) à moins de 40 mètres environ.
 
-Ces règles sont vérifiées par 93 contrôles automatiques sur un vrai PostgreSQL :
+Ces règles sont vérifiées de deux façons, sur un vrai PostgreSQL (version 15 ou plus récente
+installée localement : `initdb`, `pg_ctl`, `psql`) :
 
 ```bash
-./supabase/tests/run.sh      # nécessite PostgreSQL 15+ installé localement (initdb, psql)
+npm run test:db          # 101 contrôles des règles de sécurité, fonction par fonction
+npm run e2e:community    # 30 contrôles : l'application pilotée dans des navigateurs, à plusieurs
 ```
+
+Le second imite la couche HTTP de Supabase (`e2e/supabase-emulator.mjs`) devant la vraie
+base : il prouve que l'application et les fonctions de la base se comprennent, pas que votre
+projet Supabase est bien réglé. **Le premier essai sur votre projet reste à faire** (voir la
+fin de ce guide).
 
 ## Modérer (vous êtes l'administrateur)
 
@@ -96,6 +106,24 @@ where created_at > now() - interval '24 hours' group by 1 order by 2 desc;
 
 Consultez les signalements régulièrement, surtout les demandes de retrait : un commerce qui
 demande à disparaître de la carte doit être retiré sans discussion.
+
+## Premier essai sur votre projet
+
+À faire une fois, avant d'inviter qui que ce soit :
+
+1. Ouvrez l'application sur un premier téléphone (ou navigateur) et ajoutez un lieu. Dans
+   Supabase, **Table Editor → places** doit montrer la ligne, et **Authentication → Users**
+   un utilisateur anonyme.
+2. Ouvrez l'application sur un second appareil : le lieu doit apparaître avec la mention
+   « Nouveau · non vérifié ». Appuyez sur « J'ai prié ici » : le compteur passe à 1 sur les
+   deux appareils (après réouverture de la fiche).
+3. Sur le second appareil, signalez le lieu : il disparaît de sa carte, pas de la vôtre.
+4. Dans **Réglages → Effacer mes données**, vérifiez que l'utilisateur anonyme disparaît de
+   **Authentication → Users**.
+
+Si l'étape 1 échoue avec « Service momentanément indisponible », soit le fichier SQL n'a pas
+été exécuté en entier (partie 1 de ce guide), soit les connexions anonymes ne sont pas
+activées (partie 2).
 
 ## À savoir avant de publier
 
