@@ -27,7 +27,7 @@ export const map: Messages['map'] = {
 
   locationTitle: 'Find places around you',
   locationBody:
-    'Your position stays on your phone: it is used to centre the map and calculate distances.',
+    'Your coordinates stay on your phone: they are used to centre the map and calculate distances. Only the map area on screen is requested from servers.',
   locationAllow: 'Use my position',
   locationChooseCity: 'Choose a city',
   locationDenied: 'Position access was refused. Allow it in your phone settings, or choose a city.',
@@ -88,6 +88,8 @@ export const place: Messages['place'] = {
 export const add: Messages['add'] = {
   titleNew: 'Add a place',
   titleEdit: 'Edit the place',
+  editResetHint:
+    'If you change the name or move the place by more than 50 metres, its confirmations start again from zero: it is no longer the place others confirmed.',
   positionTitle: 'Where is the place?',
   positionHint: 'Move the map to put the pin on the entrance.',
   useMyPosition: 'My position',
@@ -139,6 +141,8 @@ export const report: Messages['report'] = {
   comment: 'Details',
   commentPlaceholder: 'What you observed',
   submit: 'Send the report',
+  ownerLimit:
+    'You have already asked for several places to be removed with this app. For other places, please contact us (see Settings › Privacy and sources).',
   done: 'Report sent. Thank you.',
   deviceOnly: 'This place is saved on your phone only: you can edit or delete it.',
 };
@@ -167,7 +171,8 @@ export const onboarding: Messages['onboarding'] = {
   point2Title: 'In time',
   point2Body: 'The app shows which places you can walk to before the current prayer time ends.',
   point3Title: 'Your privacy first',
-  point3Body: 'No account, no advertising, no tracking. Your position never leaves your phone.',
+  point3Body:
+    'No account, no advertising, no tracking tool. Your coordinates are never sent: only the map area on screen is requested from servers.',
   start: 'Use my position',
   later: 'Choose a city',
   skip: 'Later',

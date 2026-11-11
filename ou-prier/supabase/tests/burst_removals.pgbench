@@ -1,0 +1,6 @@
+-- One account asks, "as the host", for many different places to be withdrawn at the same instant.
+begin;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b3","role":"authenticated"}', true);
+select set_config('role', 'authenticated', true);
+select public.report_place((select id from test.targets where kind = 'removal' and n = :client_id), 'owner_refuses');
+commit;

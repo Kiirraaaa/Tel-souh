@@ -117,6 +117,8 @@ export function toPlaceError(error: unknown): PlaceError {
         return new PlaceError('not_found', error.message, options);
       case 'OP409':
         return new PlaceError('duplicate', error.message, options);
+      case 'OP410':
+        return new PlaceError('withdrawn', error.message, options);
       case 'OP429':
         return new PlaceError('rate_limited', error.message, options);
       default:
@@ -265,7 +267,16 @@ export class SupabasePlaceRepository implements PlaceRepository {
 
   async deleteMyData(): Promise<void> {
     if (!(await this.backend.hasSession())) return;
-    await this.call<unknown>('delete_my_data', {}, { auth: 'existing' });
+    try {
+      await this.call<unknown>('delete_my_data', {}, { auth: 'existing' });
+    } catch (error) {
+      // The server no longer knows this session (the account was already removed, or its
+      // session revoked): the client has dropped it, and there is nothing left that this
+      // device could ask to erase. Any other failure is reported, and nothing is forgotten.
+      const sessionIsGone = !(await this.backend.hasSession());
+      if (!(isPlaceError(error) && error.code === 'forbidden' && sessionIsGone)) throw error;
+      return;
+    }
     // The anonymous account no longer exists on the server: drop its keys from this device.
     await this.backend.forgetSession();
   }

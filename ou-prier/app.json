@@ -39,7 +39,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Votre position sert uniquement à afficher les lieux de prière autour de vous et à calculer les horaires. Elle reste sur votre appareil.",
+          "locationWhenInUsePermission": "Votre position sert à afficher les lieux de prière autour de vous et à calculer les horaires. Vos coordonnées ne sont jamais envoyées : seule la zone de carte affichée est demandée aux serveurs.",
           "locationAlwaysAndWhenInUsePermission": false,
           "locationAlwaysPermission": false,
           "motionUsagePermission": false

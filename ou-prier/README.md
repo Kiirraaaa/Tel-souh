@@ -22,8 +22,10 @@ puis-je prier, à pied, d'ici là ? »*
   mention « à revérifier » quand personne n'a confirmé un lieu depuis six mois.
 - **Horaires de prière** calculés sur le téléphone (15 méthodes, école hanafite ou standard,
   règles des hautes latitudes) et **direction de la qibla** avec boussole.
-- **Vie privée** : pas de compte, pas de publicité, pas de mesure d'audience. La position
-  reste sur le téléphone ; les serveurs ne reçoivent qu'un rectangle de carte.
+- **Vie privée** : pas de compte, pas de publicité, pas de mesure d'audience. Les coordonnées
+  de l'utilisateur ne quittent jamais le téléphone ; les serveurs ne reçoivent que des zones
+  de carte (le fournisseur du fond de carte voit donc le quartier affiché — c'est dit dans
+  l'application).
 - Français et anglais, thème clair et sombre, utilisable hors ligne pour les zones déjà vues.
 
 ## L'essayer
@@ -52,17 +54,19 @@ Vérifié automatiquement :
 
 | Quoi | Commande | Résultat |
 | --- | --- | --- |
-| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 196 tests |
+| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 238 tests |
 | Types et analyse statique | `npm run typecheck`, `npm run lint` | aucun défaut |
 | Page de carte dans un vrai navigateur, côté web et côté mobile, souris et doigts | `npm run e2e:map` | 53 contrôles |
-| Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 25 contrôles |
-| Mode partagé : plusieurs personnes, chacune dans son navigateur, sur une même base | `npm run e2e:community` | 30 contrôles |
-| Sécurité de la base partagée sur un vrai PostgreSQL | `npm run test:db` | 101 contrôles |
+| Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 26 contrôles |
+| Mode partagé : plusieurs personnes, chacune dans son navigateur, sur une même base | `npm run e2e:community` | 32 contrôles |
+| Sécurité de la base partagée sur un vrai PostgreSQL, y compris sous des rafales de demandes simultanées | `npm run test:db` | 141 contrôles |
 | Compilation des versions iOS et Android | `npx expo export --platform ios --platform android` | réussie |
 
 Le code a aussi été relu par trois relecteurs indépendants (comportement sur téléphone,
-logique, sécurité et vie privée) ; les défauts confirmés ont été corrigés et couverts par
-des tests.
+logique, sécurité et vie privée). Leurs 24 constats ont été vérifiés un par un, corrigés et
+couverts par des tests chaque fois que c'était possible sans appareil. Une recommandation
+reste à mettre en œuvre : l'affichage d'un CAPTCHA à la création du compte anonyme, pour
+freiner la création de comptes en série (voir `supabase/README.md`).
 
 **Non vérifié : le fonctionnement sur un vrai iPhone ou un vrai téléphone Android.**
 L'application a été développée et testée dans un navigateur ; les versions iOS et Android
@@ -115,7 +119,10 @@ L'application est fonctionnelle, mais une publication sur les stores demande enc
    consulter les signalements.
 5. **Une politique de confidentialité publiée** (les stores l'exigent). La page
    « Confidentialité et sources » de l'application en donne la base ; adaptez-la à votre
-   hébergeur et à votre pays.
+   hébergeur et à votre pays, et nommez-y le fournisseur de fond de carte choisi : c'est lui
+   qui voit, avec l'adresse IP, quelle zone de la carte chaque personne affiche. Déclarez-le
+   aussi dans les formulaires « confidentialité » des stores (position approximative
+   partagée avec un tiers pour le fonctionnement de l'application).
 6. **Un avis juridique** sur deux points :
    - la loi locale sur la pratique religieuse dans les lieux publics. Au Québec, la *Loi sur
      le renforcement de la laïcité* (2026) encadre la prière dans les établissements publics
@@ -147,6 +154,13 @@ L'application est fonctionnelle, mais une publication sur les stores demande enc
 - **Signalements** : pas de file d'attente de validation (vous ne pourriez pas la tenir
   seul) ; publication immédiate avec la mention « Nouveau · non vérifié », masquage
   automatique après trois signalements.
+- **Demande de retrait par un responsable** : obéie immédiatement et sans preuve, parce
+  qu'un commerce qui ne veut pas figurer sur la carte doit pouvoir en sortir tout de suite.
+  En contrepartie, quelqu'un de mal intentionné peut faire retirer deux lieux par compte :
+  c'est vous qui rétablissez, dans Supabase (voir `supabase/README.md`).
+- **Une mosquée d'OpenStreetMap n'est jamais remplacée** par le lieu d'un autre
+  utilisateur placé au même endroit (n'importe qui pourrait sinon la faire disparaître) :
+  les deux sont affichés. Seul votre propre lieu remplace, pour vous, sa fiche OpenStreetMap.
 - **Ville par défaut** quand la position est inconnue : la grande ville francophone du pays
   du téléphone, Montréal sinon (`src/features/location/default-center.ts`).
 
@@ -178,8 +192,8 @@ npm run format       # remettre le code en forme
 
 Les commandes `e2e` demandent Playwright (`npm i -D playwright`, puis
 `npx playwright install chromium`). `e2e:community` et `test:db` demandent en plus
-PostgreSQL 15 ou plus récent installé sur la machine (`initdb`, `pg_ctl`, `psql`) ; ils
-créent une base temporaire et la suppriment à la fin.
+PostgreSQL 15 ou plus récent installé sur la machine (`initdb`, `pg_ctl`, `psql`,
+`pgbench`) ; ils créent une base temporaire et la suppriment à la fin.
 
 ## Organisation du code
 

@@ -47,13 +47,16 @@ begin
 end
 $$;
 
--- Callers. A, B, C, D and Q are anonymous sign-ins; E has a regular account.
+-- Callers. A, B, C, D, Q and F, G, H are anonymous sign-ins; E has a regular account.
 insert into auth.users (id, is_anonymous) values
   ('00000000-0000-0000-0000-00000000000a', true),
   ('00000000-0000-0000-0000-00000000000b', true),
   ('00000000-0000-0000-0000-00000000000c', true),
   ('00000000-0000-0000-0000-00000000000d', true),
   ('00000000-0000-0000-0000-000000000011', true),
+  ('00000000-0000-0000-0000-00000000000f', true),
+  ('00000000-0000-0000-0000-000000000010', true),
+  ('00000000-0000-0000-0000-000000000012', true),
   ('00000000-0000-0000-0000-00000000000e', false);
 \set A '''00000000-0000-0000-0000-00000000000a'''
 \set B '''00000000-0000-0000-0000-00000000000b'''
@@ -61,6 +64,9 @@ insert into auth.users (id, is_anonymous) values
 \set D '''00000000-0000-0000-0000-00000000000d'''
 \set E '''00000000-0000-0000-0000-00000000000e'''
 \set Q '''00000000-0000-0000-0000-000000000011'''
+\set F '''00000000-0000-0000-0000-00000000000f'''
+\set G '''00000000-0000-0000-0000-000000000010'''
+\set H '''00000000-0000-0000-0000-000000000012'''
 
 create table test.ids (key text primary key, id uuid not null);
 grant all on test.ids to public;
@@ -258,22 +264,60 @@ select test.throws($$select public.create_place('Lieu de trop', 'other', 11, 11)
 commit;
 
 begin;
+select test.as_user(:Q);
+select public.delete_place((select (j ->> 'id')::uuid from public.my_places() j limit 1));
+select test.throws($$select public.create_place('Lieu de remplacement', 'other', 11, 11)$$, 'OP429', 'deleting a place does not give the day''s allowance back');
+commit;
+
+begin;
 select test.as_admin();
--- Sixty confirmations and twenty reports by Q today, on places created for the purpose.
+-- Places for Q to confirm and report, created for the purpose.
 insert into public.places (id, name, category, lat, lng)
-  select gen_random_uuid(), 'Rempli ' || n, 'other', -40 + n * 0.01, 100 from generate_series(1, 61) n;
-insert into public.place_confirmations (place_id, user_id)
-  select id, :Q from public.places where name like 'Rempli %' order by name limit 60;
-insert into public.place_reports (place_id, user_id, reason)
-  select id, :Q, 'other' from public.places where name like 'Rempli %' order by name limit 20;
-insert into test.ids select 'spare', id from public.places p where name like 'Rempli %'
-  and not exists (select 1 from public.place_confirmations c where c.place_id = p.id) limit 1;
+  select gen_random_uuid(), 'Rempli ' || n, 'other', -40 + n * 0.01, 100 from generate_series(1, 3) n;
+insert into test.ids select 'r' || n, (select id from public.places where name = 'Rempli ' || n) from generate_series(1, 3) n;
 commit;
 
 begin;
 select test.as_user(:Q);
-select test.throws(format($$select public.set_confirmation(%L, true)$$, (select id from test.ids where key = 'spare')), 'OP429', 'a sixty-first confirmation in a day is refused');
-select test.throws(format($$select public.report_place(%L, 'other')$$, (select id from test.ids where key = 'spare')), 'OP429', 'a twenty-first report in a day is refused');
+select public.set_confirmation((select id from test.ids where key = 'r1'), true);
+select public.set_confirmation((select id from test.ids where key = 'r1'), false);
+select public.set_confirmation((select id from test.ids where key = 'r1'), true);
+select public.set_confirmation((select id from test.ids where key = 'r1'), true);
+select public.report_place((select id from test.ids where key = 'r2'), 'other');
+select public.report_place((select id from test.ids where key = 'r2'), 'closed');
+commit;
+
+begin;
+select test.as_admin();
+create function test.used(p_uid uuid, p_kind text) returns integer language sql as $$
+  select coalesce((select n from private.daily_usage
+                   where user_id = p_uid and kind = p_kind and day = (now() at time zone 'utc')::date), 0)
+$$;
+select test.ok(test.used(:Q, 'place') = 10, 'new places are counted, and a refused one is not', test.used(:Q, 'place')::text);
+select test.ok(test.used(:Q, 'confirmation') = 2, 'each confirmation set is counted; repeating or taking one back is not', test.used(:Q, 'confirmation')::text);
+select test.ok(test.used(:Q, 'report') = 1, 'a report is counted once, however often its reason changes', test.used(:Q, 'report')::text);
+-- Fast-forward: Q is one short of each limit today, and was at the limit yesterday.
+update private.daily_usage set n = 59 where user_id = :Q and kind = 'confirmation';
+update private.daily_usage set n = 19 where user_id = :Q and kind = 'report';
+insert into private.daily_usage (user_id, day, kind, n) values
+  (:Q, (now() at time zone 'utc')::date - 1, 'confirmation', 60),
+  (:Q, (now() at time zone 'utc')::date - 1, 'report', 20);
+commit;
+
+begin;
+select test.as_user(:Q);
+select test.ok(public.set_confirmation((select id from test.ids where key = 'r3'), true) is not null, 'the sixtieth confirmation of the day passes (yesterday''s do not count)');
+select public.set_confirmation((select id from test.ids where key = 'r3'), false);
+select test.throws(format($$select public.set_confirmation(%L, true)$$, (select id from test.ids where key = 'r3')), 'OP429', 'a sixty-first confirmation in a day is refused');
+select public.report_place((select id from test.ids where key = 'r1'), 'other');
+select test.throws(format($$select public.report_place(%L, 'other')$$, (select id from test.ids where key = 'r3')), 'OP429', 'a twenty-first report in a day is refused');
+select public.report_place((select id from test.ids where key = 'r1'), 'closed');
+select test.ok((public.place_by_id((select id from test.ids where key = 'r1')) ->> 'reported_by_me')::boolean, 'changing a report already made is still possible at the limit');
+commit;
+
+begin;
+select test.as_anon();
+select test.throws('select * from private.daily_usage', '42501', 'nobody can read the usage counters through the API');
 commit;
 
 begin;
@@ -324,6 +368,15 @@ select test.as_user(:C);
 select public.set_confirmation((select id from test.ids where key = 'pb'), true);
 commit;
 
+-- A place hidden by three ordinary reports, one of them B's.
+begin;
+select test.as_user(:A);
+insert into test.ids select 'p5', (public.create_place('Lieu aux trois signalements', 'other', 45.9, -73.9) ->> 'id')::uuid;
+commit;
+begin; select test.as_user(:B); select public.report_place((select id from test.ids where key = 'p5'), 'spam'); commit;
+begin; select test.as_user(:C); select public.report_place((select id from test.ids where key = 'p5'), 'spam'); commit;
+begin; select test.as_user(:D); select public.report_place((select id from test.ids where key = 'p5'), 'spam'); commit;
+
 begin;
 select test.as_user(:B);
 select public.delete_my_data();
@@ -335,7 +388,9 @@ select test.ok(not exists (select 1 from public.place_confirmations where user_i
            and not exists (select 1 from public.place_reports where user_id = :B), 'erasing removes my confirmations and reports');
 select test.ok((select created_by is null and status = 'active' from public.places where id = (select id from test.ids where key = 'pb')), 'my places stay listed, unlinked from me');
 select test.ok(not exists (select 1 from auth.users where id = :B), 'my anonymous account is deleted');
-select test.ok((select status from public.places where id = (select id from test.ids where key = 'p3')) = 'active', 'a place hidden only by my report is listed again');
+select test.ok((select status from public.places where id = (select id from test.ids where key = 'p5')) = 'active', 'a place hidden by three reports is listed again when one of them is erased with its author''s data');
+select test.ok((select status from public.places where id = (select id from test.ids where key = 'p3')) = 'hidden', 'a place withdrawn at its host''s request stays withdrawn after the host erased their data');
+select test.ok(not exists (select 1 from private.daily_usage where user_id = :B), 'my usage counters go with my account');
 select test.ok((select confirmations from public.places where id = (select id from test.ids where key = 'pb')) = 1, 'other people''s confirmations are kept');
 commit;
 
@@ -349,6 +404,19 @@ select test.ok(exists (select 1 from auth.users where id = :E), 'a regular (non-
 select test.ok(not exists (select 1 from public.place_reports where user_id = :E), 'but its reports are erased');
 commit;
 
+-- A regular account survives "erase my data": so must its count for the day, or erasing
+-- would be a way to start the daily allowance again.
+begin;
+select test.as_admin();
+insert into private.daily_usage (user_id, day, kind, n) values (:E, (now() at time zone 'utc')::date, 'place', 10)
+  on conflict (user_id, day, kind) do update set n = 10;
+commit;
+begin;
+select test.as_user(:E);
+select public.delete_my_data();
+select test.throws($$select public.create_place('Après effacement', 'other', 12, 12)$$, 'OP429', 'erasing one''s data does not reset the daily allowance of an account that is kept');
+commit;
+
 begin;
 select set_config('role', 'supabase_auth_admin', true);
 delete from auth.users where id = :C;
@@ -358,3 +426,149 @@ select test.as_admin();
 select test.ok((select confirmations from public.places where id = (select id from test.ids where key = 'pb')) = 0, 'when Supabase deletes an account, counters follow');
 select test.ok((select confirmations from public.places where id = (select id from test.ids where key = 'p1')) = 0, 'on every place that person confirmed');
 commit;
+
+-- ---------------------------------------------------------------------------------------------
+-- 10. A host's removal request: obeyed at once, durable, and not a tool for emptying the map
+-- ---------------------------------------------------------------------------------------------
+begin;
+select test.as_user(:F);
+insert into test.ids select 'w1', (public.create_place('Salon de thé Yasmine', 'restaurant', 45.60, -73.60) ->> 'id')::uuid;
+insert into test.ids select 'w2', (public.create_place('Épicerie du Parc', 'shop', 45.61, -73.61) ->> 'id')::uuid;
+insert into test.ids select 'w3', (public.create_place('Coiffeur Atlas', 'shop', 45.62, -73.62) ->> 'id')::uuid;
+commit;
+
+begin;
+select test.as_user(:H);
+select public.set_confirmation((select id from test.ids where key = 'w1'), true);
+commit;
+
+begin;
+select test.as_user(:G);
+select public.report_place((select id from test.ids where key = 'w1'), 'owner_refuses');
+select public.report_place((select id from test.ids where key = 'w2'), 'owner_refuses');
+select test.throws(format($$select public.report_place(%L, 'owner_refuses')$$, (select id from test.ids where key = 'w3')), 'OP429', 'a third removal request from the same account is refused');
+select test.ok(public.place_by_id((select id from test.ids where key = 'w3')) is not null, 'and the third place stays listed');
+select public.report_place((select id from test.ids where key = 'w3'), 'closed');
+select test.ok((public.place_by_id((select id from test.ids where key = 'w3')) ->> 'reported_by_me')::boolean, 'an ordinary report is still possible');
+-- Asking again for a place already withdrawn, or changing the reason afterwards.
+select public.report_place((select id from test.ids where key = 'w1'), 'owner_refuses');
+select public.report_place((select id from test.ids where key = 'w1'), 'other');
+commit;
+
+begin;
+select test.as_anon();
+select test.ok(public.place_by_id((select id from test.ids where key = 'w1')) is null and public.place_by_id((select id from test.ids where key = 'w2')) is null, 'the two withdrawn places are gone for everyone, confirmations or not');
+commit;
+
+begin;
+select test.as_admin();
+select test.ok((select status = 'hidden' and withdrawn_at is not null from public.places where id = (select id from test.ids where key = 'w1')), 'a withdrawal does not depend on the reason staying on the report');
+commit;
+
+begin;
+select test.as_user(:F);
+select test.ok((public.place_by_id((select id from test.ids where key = 'w1')) ->> 'hidden')::boolean, 'the author sees the withdrawn place, marked hidden');
+select public.delete_place((select id from test.ids where key = 'w1'));
+select test.ok(not exists (select 1 from public.my_places() j where j ->> 'id' = (select id::text from test.ids where key = 'w1')), 'once deleted by its author it is gone from "my places"');
+select test.throws($$select public.create_place('Tout autre nom', 'restaurant', 45.60001, -73.60001)$$, 'OP410', 'the author cannot list a withdrawn place again under another name');
+select test.throws(format($$select public.update_place(%L, 'Coiffeur Atlas', 'shop', 45.60, -73.60)$$, (select id from test.ids where key = 'w3')), 'OP410', 'nor move another place onto its spot');
+select test.ok(public.create_place('Boulangerie voisine', 'shop', 45.601, -73.60) is not null, 'a hundred metres away is another place');
+commit;
+
+begin;
+select test.as_user(:H);
+select test.throws($$select public.create_place('Salon de thé Yasmine', 'restaurant', 45.60, -73.60)$$, 'OP410', 'nobody else can list it again either');
+commit;
+
+begin;
+select test.as_admin();
+select test.ok((select created_by is null and status = 'hidden' from public.places where id = (select id from test.ids where key = 'w1')), 'the withdrawn place is kept, hidden and unlinked from its author');
+commit;
+
+begin;
+select test.as_user(:G);
+select public.delete_my_data();
+commit;
+
+begin;
+select test.as_admin();
+select test.ok((select bool_and(status = 'hidden') from public.places where id in (select id from test.ids where key in ('w1', 'w2'))), 'the withdrawals outlive the account of the host who asked');
+-- The administrator decides in the end: an abusive request is undone, a spot is freed.
+update public.places set moderation = 'approved' where id = (select id from test.ids where key = 'w2');
+select test.ok((select status from public.places where id = (select id from test.ids where key = 'w2')) = 'active', 'the administrator can list a withdrawn place again');
+delete from public.places where id = (select id from test.ids where key = 'w1');
+update public.places set moderation = 'removed' where id = (select id from test.ids where key = 'w3');
+commit;
+
+begin;
+select test.as_user(:H);
+select test.ok(public.create_place('Salon de thé Yasmine', 'restaurant', 45.60, -73.60) is not null, 'once the administrator deleted the row, the spot is free again');
+commit;
+
+begin;
+select test.as_user(:F);
+select public.delete_place((select id from test.ids where key = 'w3'));
+select test.throws($$select public.create_place('Coiffeur Atlas', 'shop', 45.62, -73.62)$$, 'OP410', 'a place removed by the administrator cannot be deleted and added again');
+commit;
+
+-- ---------------------------------------------------------------------------------------------
+-- 11. Rewriting a place: it stops being the place people confirmed
+-- ---------------------------------------------------------------------------------------------
+begin;
+select test.as_user(:F);
+insert into test.ids select 'x', (public.create_place('Librairie Al-Andalus', 'shop', 45.70, -73.70, null, 'Au fond.') ->> 'id')::uuid;
+commit;
+begin; select test.as_user(:H); select public.set_confirmation((select id from test.ids where key = 'x'), true); commit;
+begin; select test.as_user(:A); select public.set_confirmation((select id from test.ids where key = 'x'), true); commit;
+begin;
+select test.as_admin();
+update public.places set moderation = 'approved' where id = (select id from test.ids where key = 'x');
+commit;
+
+begin;
+select test.as_user(:F);
+select test.ok((public.update_place((select id from test.ids where key = 'x'), 'LIBRAIRIE  al andalus !', 'shop', 45.7001, -73.7001, '12 rue Exemple', 'Au fond, à droite.') ->> 'confirmations')::int = 2, 'correcting the spelling, the details or the pin keeps the confirmations');
+commit;
+begin;
+select test.as_admin();
+select test.ok((select moderation from public.places where id = (select id from test.ids where key = 'x')) = 'approved', 'and the administrator''s approval');
+commit;
+
+begin;
+select test.as_user(:F);
+select test.ok((public.update_place((select id from test.ids where key = 'x'), 'Promo -50 % chez Truc', 'shop', 45.7001, -73.7001) ->> 'confirmations')::int = 0, 'giving it another name resets its confirmations');
+commit;
+begin;
+select test.as_admin();
+select test.ok((select moderation = 'unreviewed' and last_confirmed_at is null and status = 'active' from public.places where id = (select id from test.ids where key = 'x')), 'and it goes back to "unreviewed": reports can hide it again');
+commit;
+
+begin; select test.as_user(:H); select public.set_confirmation((select id from test.ids where key = 'x'), true); commit;
+begin;
+select test.as_user(:F);
+select test.ok((public.update_place((select id from test.ids where key = 'x'), 'Promo -50 % chez Truc', 'shop', 45.705, -73.70) ->> 'confirmations')::int = 0, 'moving it half a kilometre away resets them too');
+commit;
+
+-- ---------------------------------------------------------------------------------------------
+-- 12. What leaves the database is coarse and clean
+-- ---------------------------------------------------------------------------------------------
+begin; select test.as_user(:A); select public.set_confirmation((select id from test.ids where key = 'x'), true); commit;
+
+begin;
+select test.as_anon();
+with j as (select public.place_by_id((select id from test.ids where key = 'x')) as place)
+select test.ok(
+  place ->> 'created_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  and place ->> 'updated_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  and place ->> 'last_confirmed_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$',
+  'dates are given to the day, never the exact moment someone was there', place::text) from j;
+select test.ok(public.place_by_id((select id from test.ids where key = 'w2')) -> 'last_confirmed_at' = 'null'::jsonb, 'a place nobody confirmed has no confirmation date');
+commit;
+
+begin;
+select test.as_user(:H);
+select test.ok(public.create_place('Caf' || U&'\202E' || 'é ' || U&'\200B' || 'Atlas' || U&'\FEFF', 'restaurant', 45.80, -73.80) ->> 'name' = 'Café Atlas', 'invisible and text-reordering characters are removed from names');
+select test.throws($$select public.create_place(U&'\200B\200B\200B', 'shop', 45.81, -73.81)$$, '23502', 'a name made only of invisible characters is refused');
+select test.ok(public.create_place('مسجد' || U&'\200F' || ' السلام', 'mosque', 45.82, -73.82) ->> 'name' = 'مسجد السلام', 'direction marks are removed without touching the letters');
+commit;
+

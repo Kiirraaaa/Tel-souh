@@ -63,6 +63,31 @@ const SESSION_NAME = 'supabase.session.v1';
 const REFRESH_MARGIN_S = 90;
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+/**
+ * What the sign-in service answers when a session is gone for good. An anonymous account
+ * cannot be recovered once its session is dropped (the person loses the right to edit their
+ * places), so nothing else — a busy server (429), a time-out, a blocked request, an error
+ * page — may be taken for it.
+ */
+const SESSION_GONE_CODES = new Set([
+  'refresh_token_not_found',
+  'refresh_token_already_used',
+  'session_not_found',
+  'session_expired',
+  'user_not_found',
+  'user_banned',
+  'invalid_grant',
+]);
+
+function isSessionGone(error: unknown): boolean {
+  if (!(error instanceof SupabaseError)) return false;
+  if (![400, 401, 403].includes(error.status)) return false;
+  return (
+    (error.code !== null && SESSION_GONE_CODES.has(error.code)) ||
+    /invalid refresh token/i.test(error.message)
+  );
+}
+
 const defaultStore: SessionStore = {
   load: () => readJson<unknown>(SESSION_NAME, null),
   save: (session) => writeJson(SESSION_NAME, session),
@@ -204,18 +229,32 @@ export class SupabaseLite {
 
   private async doRenew(createIfNeeded: boolean): Promise<Session | null> {
     await this.load();
+    // Another tab or window of the app may have renewed the session since this one read it:
+    // refreshing with the old token would be refused, and could get the session revoked.
+    const stored = await this.readStore();
+    if (stored && stored.refreshToken !== this.session?.refreshToken) {
+      this.session = stored;
+      if (stored.expiresAt - this.now() / 1000 > REFRESH_MARGIN_S) return stored;
+    }
+
     if (this.session) {
+      const tried = this.session.refreshToken;
       try {
         const body = await this.post<unknown>(
           '/auth/v1/token?grant_type=refresh_token',
-          { refresh_token: this.session.refreshToken },
+          { refresh_token: tried },
           null,
         );
         return await this.adopt(body);
       } catch (error) {
-        // Only a clear refusal means the session is dead; a network error keeps it for later.
-        const refused = error instanceof SupabaseError && error.status >= 400 && error.status < 500;
-        if (!refused) throw error;
+        // Anything but a clear "this session no longer exists" keeps it for later.
+        if (!isSessionGone(error)) throw error;
+        // Refused for good — unless another tab renewed it meanwhile: theirs is the live one.
+        const latest = await this.readStore();
+        if (latest && latest.refreshToken !== tried) {
+          this.session = latest;
+          return latest;
+        }
         await this.forgetSession();
       }
     }
@@ -226,6 +265,14 @@ export class SupabaseLite {
       null,
     );
     return this.adopt(body);
+  }
+
+  private async readStore(): Promise<Session | null> {
+    try {
+      return parseSession(await this.store.load());
+    } catch {
+      return null;
+    }
   }
 
   private async adopt(body: unknown): Promise<Session> {
@@ -295,13 +342,17 @@ export class SupabaseLite {
             ? info.code
             : typeof info.error_code === 'string'
               ? info.error_code
-              : null;
+              : typeof info.error === 'string'
+                ? info.error
+                : null;
         const message =
           typeof info.message === 'string'
             ? info.message
             : typeof info.msg === 'string'
               ? info.msg
-              : `HTTP ${response.status}`;
+              : typeof info.error_description === 'string'
+                ? info.error_description
+                : `HTTP ${response.status}`;
         throw new SupabaseError(response.status, code, message);
       }
       return json as T;

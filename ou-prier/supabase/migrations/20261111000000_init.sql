@@ -13,6 +13,7 @@
 -- Custom error codes raised by the functions (the app maps them to messages):
 --   OP401 sign-in required      OP403 not allowed       OP404 no such place
 --   OP409 duplicate place       OP429 daily limit reached
+--   OP410 a place was withdrawn from this spot at its host's request
 --
 -- Keep the limits below in sync with PLACE_LIMITS / PLACE_CATEGORIES / AMENITIES /
 -- REPORT_REASONS in src/features/places/types.ts.
@@ -55,6 +56,10 @@ create table if not exists public.places (
   constraint places_not_null_island check (not (lat = 0 and lng = 0))
 );
 
+-- Set when someone asked, as the host, for the place to be taken off the map. Kept on the
+-- place itself: the request must outlive the account of the person who made it.
+alter table public.places add column if not exists withdrawn_at timestamptz;
+
 create index if not exists places_lat_lng_idx on public.places (lat, lng) where status = 'active';
 create index if not exists places_created_by_idx on public.places (created_by, created_at desc);
 
@@ -78,11 +83,27 @@ create table if not exists public.place_reports (
 );
 create index if not exists place_reports_user_idx on public.place_reports (user_id, created_at desc);
 
+create index if not exists places_hidden_lat_lng_idx on public.places (lat, lng) where status = 'hidden';
+
+-- How much each person contributed on a given day (UTC), to enforce the daily limits. Counting
+-- the rows of the tables above would not do: deleting a place would give the allowance back,
+-- and requests sent at the same instant would each count before the others are recorded.
+-- Rows disappear with the account.
+create table if not exists private.daily_usage (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  day date not null,
+  kind text not null check (kind in ('place', 'confirmation', 'report')),
+  n integer not null default 0,
+  primary key (user_id, day, kind)
+);
+
 -- Private tables: row level security with no policy = nobody but the owner gets through.
 alter table public.places enable row level security;
 alter table public.place_confirmations enable row level security;
 alter table public.place_reports enable row level security;
+alter table private.daily_usage enable row level security;
 revoke all on public.places, public.place_confirmations, public.place_reports from public, anon, authenticated;
+revoke all on private.daily_usage from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------
 -- Internal helpers (schema "private" is not exposed through the API)
@@ -99,8 +120,7 @@ language sql stable set search_path = '' as $$
     when p_moderation = 'removed' then 'hidden'
     when p_moderation = 'approved' then 'active'
     -- A host asking to be delisted is honoured at once, and reviewed afterwards.
-    when exists (select 1 from public.place_reports r
-                 where r.place_id = p_place_id and r.reason = 'owner_refuses') then 'hidden'
+    when (select p.withdrawn_at from public.places p where p.id = p_place_id) is not null then 'hidden'
     when (select count(*) from public.place_reports r where r.place_id = p_place_id)
          >= private.reports_to_hide() then 'hidden'
     else 'active'
@@ -169,16 +189,50 @@ begin
 end
 $$;
 
+-- Removes characters that are invisible or that reorder the text around them (zero-width
+-- spaces and joiners, left-to-right / right-to-left marks and overrides, the byte-order mark):
+-- a name made only of them would show as blank, and an override can make a name read as
+-- another. Listed by code point so that the result does not depend on the server's settings.
+create or replace function private.strip_invisible(p_value text) returns text
+language sql immutable as $$
+  select translate(coalesce(p_value, ''),
+    U&'\200B\200C\200D\200E\200F\202A\202B\202C\202D\202E\2060\2066\2067\2068\2069\FEFF\00AD', '')
+$$;
+
 -- Trims, collapses inner whitespace, and turns an empty text into null.
 create or replace function private.clean_text(p_value text) returns text
 language sql immutable as $$
-  select nullif(btrim(regexp_replace(coalesce(p_value, ''), '[[:space:]]+', ' ', 'g')), '')
+  select nullif(btrim(regexp_replace(private.strip_invisible(p_value), '[[:space:]]+', ' ', 'g')), '')
 $$;
 
 -- Notes keep their line breaks; only the ends are trimmed.
 create or replace function private.clean_notes(p_value text) returns text
 language sql immutable as $$
-  select nullif(btrim(coalesce(p_value, ''), E' \t\n\r'), '')
+  select nullif(btrim(private.strip_invisible(p_value), E' \t\n\r'), '')
+$$;
+
+-- Calls by the same person run one after the other: a rule that counts what the person has
+-- already done cannot be outrun by sending several requests at the same instant.
+create or replace function private.one_at_a_time(p_uid uuid) returns void
+language sql set search_path = '' as $$
+  select pg_advisory_xact_lock(hashtextextended('user:' || p_uid::text, 0))
+$$;
+
+-- Counts one more contribution of this kind for the person today, or refuses with OP429 once
+-- the daily limit is reached. (A refusal undoes the whole call, this count included.)
+create or replace function private.use_allowance(p_uid uuid, p_kind text, p_limit integer) returns void
+language plpgsql set search_path = '' as $$
+declare
+  v_n integer;
+begin
+  insert into private.daily_usage as u (user_id, day, kind, n)
+  values (p_uid, (now() at time zone 'utc')::date, p_kind, 1)
+  on conflict (user_id, day, kind) do update set n = u.n + 1
+  returning u.n into v_n;
+  if v_n > p_limit then
+    raise exception 'daily limit reached (%)', p_kind using errcode = 'OP429';
+  end if;
+end
 $$;
 
 -- Amenities in a stable order, without duplicates (unknown values are kept so that the
@@ -203,9 +257,11 @@ language sql stable set search_path = '' as $$
     'amenities', to_jsonb(p.amenities),
     'owner_consent', p.owner_consent,
     'confirmations', p.confirmations,
-    'last_confirmed_at', p.last_confirmed_at,
-    'created_at', p.created_at,
-    'updated_at', p.updated_at,
+    -- Days, not instants: with one or two regulars, the exact minute of an "I prayed here"
+    -- would tell an onlooker who was there and when.
+    'last_confirmed_at', to_char(p.last_confirmed_at at time zone 'utc', 'YYYY-MM-DD'),
+    'created_at', to_char(p.created_at at time zone 'utc', 'YYYY-MM-DD'),
+    'updated_at', to_char(p.updated_at at time zone 'utc', 'YYYY-MM-DD'),
     'hidden', p.status = 'hidden',
     'mine', p_uid is not null and p.created_by = p_uid,
     'confirmed_by_me', p_uid is not null and exists (
@@ -225,6 +281,31 @@ language sql immutable as $$
       'ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿ',
       'AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyy')),
     '[[:space:][:punct:]]+', ' ', 'g'))
+$$;
+
+-- True within about 30 metres of a place taken off the map for good: at its host's request
+-- ('owner_refuses'), or by the administrator ('removed'). Nothing may be listed there again,
+-- whatever its name — the name is the first thing someone re-adding it would change. The
+-- administrator frees the spot by deleting the row (see supabase/README.md).
+create or replace function private.is_withdrawn_spot(p_lat double precision, p_lng double precision, p_except uuid)
+returns boolean
+language sql stable set search_path = '' as $$
+  select exists (
+    select 1 from public.places o
+    where o.status = 'hidden'
+      and (p_except is null or o.id <> p_except)
+      and (o.moderation = 'removed' or o.withdrawn_at is not null)
+      and abs(o.lat - p_lat) < 0.00027
+      and abs(o.lng - p_lng) < 0.00027 / greatest(cos(radians(p_lat)), 0.01)
+  )
+$$;
+
+-- Two requests for the same spot (to the nearest hundred metres or so) run one after the
+-- other, so that two people adding the same place at the same instant cannot both succeed.
+create or replace function private.one_spot_at_a_time(p_lat double precision, p_lng double precision) returns void
+language sql set search_path = '' as $$
+  select pg_advisory_xact_lock(hashtextextended(
+    'spot:' || round(p_lat::numeric, 3)::text || ':' || round(p_lng::numeric, 3)::text, 0))
 $$;
 
 -- Same name (see above) within about 40 metres of another listed place.
@@ -294,13 +375,16 @@ declare
   v_name text := private.clean_text(p_name);
   v_place public.places;
 begin
-  if (select count(*) from public.places p
-      where p.created_by = v_uid and p.created_at > now() - interval '24 hours') >= 10 then
-    raise exception 'daily limit of new places reached' using errcode = 'OP429';
+  perform private.one_at_a_time(v_uid);
+  perform private.one_spot_at_a_time(p_lat, p_lng);
+  if private.is_withdrawn_spot(p_lat, p_lng, null) then
+    raise exception 'a place was withdrawn from this spot at its host''s request' using errcode = 'OP410';
   end if;
   if private.is_duplicate(v_name, p_lat, p_lng, null) then
     raise exception 'a place with this name is already listed here' using errcode = 'OP409';
   end if;
+  -- Ten new places a day; deleting one does not give the allowance back.
+  perform private.use_allowance(v_uid, 'place', 10);
 
   insert into public.places (created_by, name, category, lat, lng, address, notes, hours, amenities, owner_consent)
   values (v_uid, v_name, p_category, p_lat, p_lng, private.clean_text(p_address), private.clean_notes(p_notes),
@@ -320,7 +404,9 @@ declare
   v_uid uuid := private.require_user();
   v_name text := private.clean_text(p_name);
   v_place public.places;
+  v_becomes_another boolean;
 begin
+  perform private.one_spot_at_a_time(p_lat, p_lng);
   select * into v_place from public.places p where p.id = p_id for update;
   if not found then
     raise exception 'no such place' using errcode = 'OP404';
@@ -328,16 +414,31 @@ begin
   if v_place.created_by is distinct from v_uid then
     raise exception 'only the author can edit a place' using errcode = 'OP403';
   end if;
+  if private.is_withdrawn_spot(p_lat, p_lng, p_id) then
+    raise exception 'a place was withdrawn from this spot at its host''s request' using errcode = 'OP410';
+  end if;
   if private.is_duplicate(v_name, p_lat, p_lng, p_id) then
     raise exception 'a place with this name is already listed here' using errcode = 'OP409';
   end if;
 
-  -- Only the descriptive columns: counters, status, moderation and authorship are untouched.
+  -- Another name, or more than about 50 metres away: it is no longer the place people
+  -- confirmed, nor the one the administrator approved. It starts again as a new one.
+  v_becomes_another :=
+    private.name_key(v_place.name) is distinct from private.name_key(v_name)
+    or abs(v_place.lat - p_lat) > 0.00045
+    or abs(v_place.lng - p_lng) > 0.00045 / greatest(cos(radians(p_lat)), 0.01);
+  if v_becomes_another then
+    delete from public.place_confirmations c where c.place_id = p_id;
+  end if;
+
+  -- Only the descriptive columns: counters, status and authorship are untouched.
   update public.places p set
     name = v_name, category = p_category, lat = p_lat, lng = p_lng,
     address = private.clean_text(p_address), notes = private.clean_notes(p_notes),
     hours = private.clean_text(p_hours), amenities = private.clean_amenities(p_amenities),
-    owner_consent = coalesce(p_owner_consent, false), updated_at = now()
+    owner_consent = coalesce(p_owner_consent, false), updated_at = now(),
+    moderation = case when v_becomes_another and p.moderation = 'approved' then 'unreviewed'
+                      else p.moderation end
   where p.id = p_id
   returning * into v_place;
   return private.place_json(v_place, v_uid);
@@ -349,16 +450,22 @@ returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   v_uid uuid := private.require_user();
-  v_author uuid;
+  v_place public.places;
 begin
-  select p.created_by into v_author from public.places p where p.id = p_id for update;
+  select * into v_place from public.places p where p.id = p_id for update;
   if not found then
     raise exception 'no such place' using errcode = 'OP404';
   end if;
-  if v_author is distinct from v_uid then
+  if v_place.created_by is distinct from v_uid then
     raise exception 'only the author can delete a place' using errcode = 'OP403';
   end if;
-  delete from public.places p where p.id = p_id;
+  if v_place.moderation = 'removed' or v_place.withdrawn_at is not null then
+    -- Withdrawn at its host's request or by the administrator: the row stays, hidden, so
+    -- that the place cannot simply be added again. For its author it is gone all the same.
+    update public.places p set created_by = null where p.id = p_id;
+  else
+    delete from public.places p where p.id = p_id;
+  end if;
 end
 $$;
 
@@ -370,6 +477,7 @@ declare
   v_uid uuid := private.require_user();
   v_place public.places;
 begin
+  perform private.one_at_a_time(v_uid);
   select * into v_place from public.places p where p.id = p_place_id and p.status = 'active';
   if not found then
     raise exception 'no such place' using errcode = 'OP404';
@@ -381,10 +489,8 @@ begin
   if p_confirmed then
     if not exists (select 1 from public.place_confirmations c
                    where c.place_id = p_place_id and c.user_id = v_uid) then
-      if (select count(*) from public.place_confirmations c
-          where c.user_id = v_uid and c.created_at > now() - interval '24 hours') >= 60 then
-        raise exception 'daily limit of confirmations reached' using errcode = 'OP429';
-      end if;
+      -- Sixty a day, counting each time the mark is set (taking it back gives nothing back).
+      perform private.use_allowance(v_uid, 'confirmation', 60);
       insert into public.place_confirmations (place_id, user_id) values (p_place_id, v_uid)
       on conflict do nothing;
     end if;
@@ -405,6 +511,7 @@ declare
   v_uid uuid := private.require_user();
   v_author uuid;
 begin
+  perform private.one_at_a_time(v_uid);
   select p.created_by into v_author from public.places p where p.id = p_place_id;
   if not found then
     raise exception 'no such place' using errcode = 'OP404';
@@ -412,13 +519,23 @@ begin
   if v_author = v_uid then
     raise exception 'authors cannot report their own place' using errcode = 'OP403';
   end if;
-  if not exists (select 1 from public.place_reports r
-                 where r.place_id = p_place_id and r.user_id = v_uid)
+  -- "The host does not want to be listed" hides a place at once, on one person's word. A host
+  -- speaks for their own premises — one or two places, not a city: beyond that the request is
+  -- refused, so that taking places down in bulk costs a new account each time.
+  if p_reason = 'owner_refuses'
      and (select count(*) from public.place_reports r
-          where r.user_id = v_uid and r.created_at > now() - interval '24 hours') >= 20 then
-    raise exception 'daily limit of reports reached' using errcode = 'OP429';
+          where r.user_id = v_uid and r.reason = 'owner_refuses' and r.place_id <> p_place_id) >= 2 then
+    raise exception 'too many removal requests from this account' using errcode = 'OP429';
+  end if;
+  -- Twenty new reports a day (changing one's mind about a place already reported is free).
+  if not exists (select 1 from public.place_reports r
+                 where r.place_id = p_place_id and r.user_id = v_uid) then
+    perform private.use_allowance(v_uid, 'report', 20);
   end if;
 
+  if p_reason = 'owner_refuses' then
+    update public.places p set withdrawn_at = coalesce(p.withdrawn_at, now()) where p.id = p_place_id;
+  end if;
   insert into public.place_reports (place_id, user_id, reason, comment)
   values (p_place_id, v_uid, p_reason, private.clean_notes(p_comment))
   on conflict (place_id, user_id)

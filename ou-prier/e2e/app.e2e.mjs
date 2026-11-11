@@ -581,8 +581,13 @@ try {
     await page.goto(`${origin}/privacy`);
     await id('privacy-screen').waitFor();
     expect(
-      (await text(id('privacy-screen'))).includes("n'est envoyée à aucun serveur"),
+      (await text(id('privacy-screen'))).includes('ne sont jamais envoyées à un serveur'),
       'privacy statement missing',
+    );
+    // The app must not promise more than it does: the map provider sees the area on screen.
+    expect(
+      (await text(id('privacy-screen'))).includes('dans quel quartier vous vous trouvez'),
+      'the page does not say what the map provider can tell',
     );
   });
 

@@ -538,6 +538,61 @@ try {
     expect((await chadi.row(shared(CAFE)).count()) === 0, 'still listed for the others');
   });
 
+  await check('nobody can list a place again where its host asked for its removal', async () => {
+    await chadi.addPlace({
+      lat: 45.50301,
+      lng: -73.57001,
+      name: 'Chez Médina',
+      category: 'restaurant',
+      acceptRules: true,
+    });
+    await chadi.id('submit-error').waitFor();
+    expect(
+      (await chadi.screen('add-screen')).includes(
+        'Un lieu a été retiré de la carte à cet endroit, à la demande de son responsable.',
+      ),
+      'message',
+    );
+    expect(
+      (await emulator.sql(`select 1 as x from public.places where name = 'Chez Médina'`)).length ===
+        0,
+      'the place was created',
+    );
+  });
+
+  await check(
+    'an account cannot ask, "as the host", for place after place to be removed',
+    async () => {
+      // Elias already asked for one. A second is accepted; a third is refused with an explanation.
+      const elias = people.find((person) => person.name === 'Elias');
+      const spare = await emulator.sql(
+        `insert into public.places (name, category, lat, lng) values
+         ('Retrait deux', 'other', 45.5052, -73.5601), ('Retrait trois', 'other', 45.5062, -73.5611)
+       returning id, name`,
+      );
+      const idOf = (name) => shared(spare.find((row) => row.name === name).id);
+      for (const [name, accepted] of [
+        ['Retrait deux', true],
+        ['Retrait trois', false],
+      ]) {
+        await elias.openPlace(idOf(name));
+        await elias.id('owner-removal').click();
+        await elias.id('report-submit').click();
+        if (accepted) {
+          await elias.id('report-done').waitFor();
+        } else {
+          await elias.page
+            .getByText('Vous avez déjà demandé le retrait de plusieurs lieux')
+            .waitFor();
+        }
+      }
+      const left = await emulator.sql(
+        `select name, status from public.places where name like 'Retrait %' order by name`,
+      );
+      expect(left[0].status === 'hidden' && left[1].status === 'active', JSON.stringify(left));
+    },
+  );
+
   /* ====================================================================================== */
   console.log('editing and deleting');
   let atlas = null;
@@ -555,6 +610,10 @@ try {
     )[0];
     await amina.id('edit-place').click();
     await amina.id('add-screen').waitFor();
+    expect(
+      (await amina.screen('add-screen')).includes('ses confirmations repartent de zéro'),
+      'no warning that renaming or moving resets the confirmations',
+    );
     expect(
       (await amina.id('field-name').inputValue()) === 'Salle de sport Atlas',
       'form not pre-filled',
@@ -598,10 +657,11 @@ try {
   console.log('limits and failures');
 
   await check('the daily limit of new places is explained, not shown as a crash', async () => {
-    // Amina already added one place today; nine more reach the limit of ten.
+    // Amina already added places today; as if she had reached the limit of ten.
     await emulator.exec(
       `insert into public.places (created_by, name, category, lat, lng)
-       select :'author'::uuid, 'Déjà ajouté ' || n, 'other', 10 + n * 0.01, 10 from generate_series(1, 9) n;`,
+       select :'author'::uuid, 'Déjà ajouté ' || n, 'other', 10 + n * 0.01, 10 from generate_series(1, 9) n;
+       update private.daily_usage set n = 10 where user_id = :'author'::uuid and kind = 'place';`,
       { author: amina.userId },
     );
     await amina.addPlace({ lat: 45.51, lng: -73.59, name: 'Onzième lieu', category: 'other' });

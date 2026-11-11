@@ -52,6 +52,8 @@ export const errors: Messages['errors'] = {
   not_found: 'This place no longer exists.',
   invalid: 'Some of the information is not valid.',
   duplicate: 'This place already seems to be on the map, very close by.',
+  withdrawn:
+    'A place was taken off the map at this spot at the request of the person in charge. It cannot be added there again.',
   unavailable: 'The service is temporarily unavailable. Please try again later.',
   unknown: 'Something went wrong. Please try again.',
 };

@@ -6,6 +6,8 @@ type Reply = { status?: number; body?: unknown } | Error;
 function harness(initialSession: unknown = null) {
   const calls: Call[] = [];
   const replies: Record<string, Reply[]> = {};
+  /** Called when a request reaches the "server", before it answers. */
+  const hooks: { onRequest: ((path: string) => void) | null } = { onRequest: null };
   let now = Date.parse('2026-11-11T12:00:00Z');
   const stored: { value: unknown } = { value: initialSession };
   const store: SessionStore = {
@@ -24,6 +26,7 @@ function harness(initialSession: unknown = null) {
       headers: init.headers as Record<string, string>,
       body: JSON.parse(String(init.body)),
     });
+    hooks.onRequest?.(path);
     const queue = replies[path] ?? [];
     const reply = queue.length > 1 ? queue.shift()! : queue[0];
     if (reply === undefined) throw new Error(`unexpected request to ${path}`);
@@ -46,6 +49,7 @@ function harness(initialSession: unknown = null) {
   return {
     calls,
     stored,
+    hooks,
     client,
     reply: (path: string, ...list: Reply[]) => (replies[path] = list),
     advance: (ms: number) => (now += ms),
@@ -141,6 +145,133 @@ describe('SupabaseLite', () => {
     expect(h.stored.value).toBeNull();
 
     expect(await client.ensureSignedIn()).toBe('user-3');
+  });
+
+  it('keeps the anonymous identity when the renewal is refused for any passing reason', async () => {
+    // A busy server, a time-out, a blocked request, an error page, a revoked project key:
+    // none of these says the session is dead, and an anonymous account cannot be recovered.
+    for (const refusal of [
+      { status: 429, body: { code: 429, error_code: 'over_request_rate_limit', msg: 'Too many' } },
+      { status: 408, body: {} },
+      { status: 403, body: undefined },
+      { status: 401, body: { message: 'Invalid API key' } },
+      { status: 400, body: { error_code: 'validation_failed', msg: 'Bad request' } },
+      { status: 503, body: {} },
+    ]) {
+      const h = harness();
+      h.reply(SIGNUP, { body: session('1') });
+      h.reply(REFRESH, refusal);
+      h.reply(RPC, { body: [] });
+      const client = h.client();
+      await client.ensureSignedIn();
+      h.advance(4000_000);
+
+      // A map read goes through as a visitor…
+      await expect(client.rpc('places_in_bounds', {})).resolves.toEqual([]);
+      // …a contribution fails for now…
+      await expect(client.rpc('places_in_bounds', {}, { auth: 'required' })).rejects.toBeInstanceOf(
+        SupabaseError,
+      );
+      // …and the account is still there for when the server answers normally again.
+      expect(await client.hasSession()).toBe(true);
+      expect(h.stored.value).toMatchObject({ userId: 'user-1', refreshToken: 'refresh-1' });
+      expect(h.calls.filter((call) => call.url === SIGNUP)).toHaveLength(1);
+
+      h.reply(REFRESH, { body: session('2') });
+      await expect(client.ensureSignedIn()).resolves.toBe('user-2');
+    }
+  });
+
+  it('recognises every way the sign-in service says a session no longer exists', async () => {
+    for (const body of [
+      {
+        code: 400,
+        error_code: 'refresh_token_not_found',
+        msg: 'Invalid Refresh Token: Refresh Token Not Found',
+      },
+      {
+        code: 400,
+        error_code: 'refresh_token_already_used',
+        msg: 'Invalid Refresh Token: Already Used',
+      },
+      {
+        code: 400,
+        error_code: 'session_not_found',
+        msg: 'Invalid Refresh Token: No Valid Session Found',
+      },
+      { code: 400, error_code: 'user_banned', msg: 'Invalid Refresh Token: User Banned' },
+      // Older versions of the service.
+      { error: 'invalid_grant', error_description: 'Invalid Refresh Token' },
+      { msg: 'Invalid Refresh Token' },
+    ]) {
+      const h = harness();
+      h.reply(SIGNUP, { body: session('1') }, { body: session('9') });
+      h.reply(REFRESH, { status: 400, body });
+      const client = h.client();
+      await client.ensureSignedIn();
+      h.advance(4000_000);
+      await expect(client.ensureSignedIn()).resolves.toBe('user-9');
+    }
+  });
+
+  it('uses the session another tab renewed instead of renewing again with an old token', async () => {
+    const h = harness();
+    h.reply(SIGNUP, { body: session('1') });
+    h.reply(RPC, { body: [] });
+    const first = h.client();
+    await first.ensureSignedIn();
+    // A second tab reads the same storage, then renews the session an hour later.
+    const second = h.client();
+    await second.hasSession();
+    h.advance(4000_000);
+    h.reply(REFRESH, { body: session('2') });
+    await second.ensureSignedIn();
+    expect(h.calls.filter((call) => call.url === REFRESH)).toHaveLength(1);
+
+    // The first tab still holds the old token in memory: it must pick up the new session
+    // from storage rather than present a token the server has already replaced.
+    h.reply(REFRESH, {
+      status: 400,
+      body: {
+        error_code: 'refresh_token_already_used',
+        msg: 'Invalid Refresh Token: Already Used',
+      },
+    });
+    await first.rpc('places_in_bounds', {}, { auth: 'required' });
+    expect(h.calls.at(-1)!.headers.Authorization).toBe('Bearer access-2');
+    expect(h.calls.filter((call) => call.url === REFRESH)).toHaveLength(1);
+    expect(h.calls.filter((call) => call.url === SIGNUP)).toHaveLength(1);
+  });
+
+  it('does not wipe a session another tab renewed while its own renewal was being refused', async () => {
+    const h = harness();
+    h.reply(SIGNUP, { body: session('1') });
+    h.reply(RPC, { body: [] });
+    const client = h.client();
+    await client.ensureSignedIn();
+    h.advance(4000_000);
+    // While this tab's renewal is on its way, another tab saves a newer session.
+    const newer = {
+      accessToken: 'access-7',
+      refreshToken: 'refresh-7',
+      expiresAt: h.nowSeconds() + 3600,
+      userId: 'user-1',
+    };
+    h.reply(REFRESH, {
+      status: 400,
+      body: {
+        error_code: 'refresh_token_already_used',
+        msg: 'Invalid Refresh Token: Already Used',
+      },
+    });
+    h.hooks.onRequest = (path) => {
+      if (path === REFRESH) h.stored.value = newer;
+    };
+    await client.rpc('places_in_bounds', {}, { auth: 'required' });
+    expect(h.calls.filter((call) => call.url === REFRESH)).toHaveLength(1);
+    expect(h.calls.at(-1)!.headers.Authorization).toBe('Bearer access-7');
+    expect(h.stored.value).toEqual(newer);
+    expect(h.calls.filter((call) => call.url === SIGNUP)).toHaveLength(1);
   });
 
   it('a reader with a stale session and no network reads as a visitor; a writer gets the error', async () => {

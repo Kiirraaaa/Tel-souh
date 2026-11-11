@@ -48,25 +48,34 @@ les droits sur la base.
 
 ## Comment la sécurité est assurée
 
-- Les trois tables sont **privées** : aucun client ne peut les lire ni les modifier directement.
+- Les tables sont **privées** : aucun client ne peut les lire ni les modifier directement.
 - Tout passe par quelques fonctions de la base, qui vérifient qui appelle.
 - L'identifiant de l'auteur d'un lieu ne sort jamais de la base : l'application sait seulement
-  si un lieu est « le mien ».
+  si un lieu est « le mien ». Les dates ne sortent qu'**au jour près**, jamais à la minute.
 - Lire la carte ne crée aucun compte ; seul le fait de contribuer en crée un, anonyme.
-- Limites par personne et par jour : 10 lieux, 60 confirmations, 20 signalements.
-- Un lieu est masqué automatiquement dès que **3 personnes différentes** le signalent, ou
-  **immédiatement** si le signalement vient du responsable du lieu (« ne souhaite pas y
-  figurer »). L'auteur ne peut ni confirmer ni signaler son propre lieu ; il voit son lieu
-  masqué dans « Mes lieux », avec la mention « Masqué », et peut le corriger ou le supprimer.
+- Limites par personne et par jour : 10 lieux, 60 confirmations, 20 signalements. Elles
+  tiennent même si les demandes arrivent toutes au même instant, et supprimer un lieu ne
+  redonne pas de crédit pour la journée.
+- Un lieu est masqué automatiquement dès que **3 personnes différentes** le signalent.
+  L'auteur ne peut ni confirmer ni signaler son propre lieu ; il voit son lieu masqué dans
+  « Mes lieux », avec la mention « Masqué », et peut le corriger ou le supprimer.
+- **Demande de retrait par le responsable du lieu** (« ne souhaite pas y figurer ») : le
+  lieu est masqué **immédiatement**, et durablement — même si la personne qui l'a demandé
+  efface ensuite ses données. Rien ne peut être ajouté de nouveau à moins de 30 mètres, sous
+  quelque nom que ce soit, tant que vous n'avez pas tranché (voir « Modérer »). Pour qu'on ne
+  puisse pas vider la carte avec cette fonction, un même compte ne peut demander le retrait
+  que de **2 lieux**.
 - Un même lieu ne peut pas être ajouté deux fois : même nom (sans tenir compte des
   majuscules, des accents ni de la ponctuation) à moins de 40 mètres environ.
+- Un auteur qui change le nom d'un lieu ou le déplace de plus de 50 mètres repart de zéro :
+  les confirmations sont effacées, et votre approbation éventuelle est annulée.
 
 Ces règles sont vérifiées de deux façons, sur un vrai PostgreSQL (version 15 ou plus récente
-installée localement : `initdb`, `pg_ctl`, `psql`) :
+installée localement : `initdb`, `pg_ctl`, `psql`, `pgbench`) :
 
 ```bash
-npm run test:db          # 101 contrôles des règles de sécurité, fonction par fonction
-npm run e2e:community    # 30 contrôles : l'application pilotée dans des navigateurs, à plusieurs
+npm run test:db          # 141 contrôles des règles, fonction par fonction, dont des rafales de demandes simultanées
+npm run e2e:community    # 32 contrôles : l'application pilotée dans des navigateurs, à plusieurs
 ```
 
 Le second imite la couche HTTP de Supabase (`e2e/supabase-emulator.mjs`) devant la vraie
@@ -74,11 +83,23 @@ base : il prouve que l'application et les fonctions de la base se comprennent, p
 projet Supabase est bien réglé. **Le premier essai sur votre projet reste à faire** (voir la
 fin de ce guide).
 
+### Ce que ces règles n'empêchent pas
+
+Créer un compte anonyme est gratuit : quelqu'un de déterminé peut en créer plusieurs (Supabase
+en limite le nombre par adresse IP et par heure) et, avec trois comptes, faire masquer un
+lieu, ou avec un compte faire retirer deux lieux « au nom du responsable ». Rien n'est
+perdu — les lieux masqués restent dans la base et vous pouvez les rétablir — mais **c'est à
+vous de regarder les signalements**, surtout au début. Le rempart suivant serait un CAPTCHA
+sur la création de compte ; l'application ne sait pas encore l'afficher (voir plus haut).
+
+N'activez pas d'autre mode de connexion (courriel, téléphone, Google…) dans **Authentication
+→ Sign In / Providers** : l'application n'en a pas besoin.
+
 ## Modérer (vous êtes l'administrateur)
 
 Tout se fait dans **SQL Editor**. Les trois valeurs de la colonne `moderation` :
-`unreviewed` (par défaut), `approved` (vérifié : les signalements ne le masquent plus),
-`removed` (retiré définitivement de la carte).
+`unreviewed` (par défaut), `approved` (vérifié : ni les signalements ni une demande de
+retrait ne le masquent plus), `removed` (retiré définitivement de la carte).
 
 ```sql
 -- Signalements récents, avec le lieu concerné
@@ -86,22 +107,33 @@ select r.created_at, r.reason, r.comment, p.id, p.name, p.status, p.moderation
 from place_reports r join places p on p.id = r.place_id
 order by r.created_at desc limit 50;
 
--- Lieux actuellement masqués
-select id, name, category, report_count, moderation, created_at
+-- Lieux actuellement masqués, et pourquoi
+select id, name, category, report_count, moderation,
+       withdrawn_at is not null as retrait_demande, created_at
 from places where status = 'hidden' order by created_at desc;
 
+-- Demandes de retrait « au nom du responsable », les plus récentes d'abord
+select withdrawn_at, id, name, confirmations, lat, lng
+from places where withdrawn_at is not null order by withdrawn_at desc;
+
 -- Vous avez vérifié un lieu : il reste affiché quoi qu'il arrive
+-- (c'est aussi ainsi qu'on annule une demande de retrait abusive)
 update places set moderation = 'approved' where id = 'IDENTIFIANT-DU-LIEU';
 
--- Retirer un lieu de la carte (demande d'un responsable, contenu abusif…)
+-- Retirer un lieu de la carte (demande d'un responsable, contenu abusif…).
+-- Rien ne pourra être ajouté de nouveau à cet endroit.
 update places set moderation = 'removed' where id = 'IDENTIFIANT-DU-LIEU';
 
 -- Annuler votre décision et revenir au fonctionnement automatique
 update places set moderation = 'unreviewed' where id = 'IDENTIFIANT-DU-LIEU';
 
+-- Libérer un emplacement : supprimer pour de bon un lieu retiré, pour qu'un lieu puisse
+-- de nouveau être ajouté à cet endroit (le commerce a changé de propriétaire, par exemple)
+delete from places where id = 'IDENTIFIANT-DU-LIEU';
+
 -- Les personnes qui contribuent le plus aujourd'hui (identifiants anonymes)
-select created_by, count(*) from places
-where created_at > now() - interval '24 hours' group by 1 order by 2 desc;
+select user_id, kind, n from private.daily_usage
+where day = (now() at time zone 'utc')::date order by n desc limit 20;
 ```
 
 Consultez les signalements régulièrement, surtout les demandes de retrait : un commerce qui

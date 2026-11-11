@@ -43,7 +43,7 @@ db_start() {
   local port="$1" bindir work
   bindir="$(db_bindir)" || return 2
   work="$(mktemp -d)"
-  cp "$db_here"/*.sql "$(db_migration)" "$work"/
+  cp "$db_here"/*.sql "$db_here"/*.pgbench "$(db_migration)" "$work"/
   if [ "$(id -u)" = "0" ]; then chown -R postgres "$work"; fi
   # UTF-8 like Supabase, so that text lengths count characters. No language settings on top
   # ("--no-locale"): the migration must not rely on them, and this is the strictest case.
@@ -67,6 +67,15 @@ db_psql() {
   bindir="$(db_bindir)" || return 2
   db_as_pg env PGOPTIONS='-c client_min_messages=warning' "$bindir/psql" -X -h "$work" -p "$port" \
     -U postgres -d postgres -q "$@"
+}
+
+# db_burst <dir> <port> <clients> <script>: <clients> connections each run the script once, all
+# at the same time. Scripts are expected to fail for some of them (that is what is tested).
+db_burst() {
+  local work="$1" port="$2" clients="$3" script="$4" bindir
+  bindir="$(db_bindir)" || return 2
+  db_as_pg "$bindir/pgbench" -h "$work" -p "$port" -U postgres -n -c "$clients" -j 4 -t 1 \
+    -f "$work/$script" postgres >/dev/null 2>&1 || true
 }
 
 # Run directly (not sourced): the small command line described at the top.

@@ -1,0 +1,6 @@
+-- One account reports many different places at the same instant.
+begin;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000b2","role":"authenticated"}', true);
+select set_config('role', 'authenticated', true);
+select public.report_place((select id from test.targets where kind = 'report' and n = :client_id), 'other');
+commit;

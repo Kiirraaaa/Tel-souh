@@ -50,6 +50,8 @@ export const errors = {
   not_found: "Ce lieu n'existe plus.",
   invalid: 'Certaines informations ne sont pas valides.',
   duplicate: 'Ce lieu semble déjà figurer sur la carte, tout près.',
+  withdrawn:
+    'Un lieu a été retiré de la carte à cet endroit, à la demande de son responsable. Il ne peut pas y être ajouté de nouveau.',
   unavailable: 'Service momentanément indisponible. Réessayez plus tard.',
   unknown: "Une erreur s'est produite. Réessayez.",
 };

@@ -53,6 +53,7 @@ function fakeBackend(answers: Record<string, unknown> = {}, hasSession = true) {
     signal?: AbortSignal;
   }[] = [];
   let forgotten = 0;
+  let signedIn = hasSession;
   const backend: PlacesBackend = {
     rpc: async <T>(
       name: string,
@@ -64,12 +65,21 @@ function fakeBackend(answers: Record<string, unknown> = {}, hasSession = true) {
       if (answer instanceof Error) throw answer;
       return answer as T;
     },
-    hasSession: async () => hasSession,
+    hasSession: async () => signedIn,
     forgetSession: async () => {
       forgotten += 1;
+      signedIn = false;
     },
   };
-  return { backend, calls, forgotten: () => forgotten };
+  return {
+    backend,
+    calls,
+    forgotten: () => forgotten,
+    /** What the real client does when the server refuses a session for good. */
+    dropSession: () => {
+      signedIn = false;
+    },
+  };
 }
 
 const BOX = { south: 45, north: 46, west: -74, east: -73 };
@@ -158,6 +168,7 @@ describe('toPlaceError', () => {
     expect(from(403, '42501')).toBe('forbidden');
     expect(from(400, 'OP404')).toBe('not_found');
     expect(from(400, 'OP409')).toBe('duplicate');
+    expect(from(400, 'OP410')).toBe('withdrawn');
     expect(from(400, 'OP429')).toBe('rate_limited');
     expect(from(400, '23514')).toBe('invalid');
     expect(from(400, '23502')).toBe('invalid');
@@ -320,5 +331,29 @@ describe('SupabasePlaceRepository', () => {
     const failing = fakeBackend({ delete_my_data: new SupabaseError(503, null, 'down') }, true);
     await expectCode(new SupabasePlaceRepository(failing.backend).deleteMyData(), 'unavailable');
     expect(failing.forgotten()).toBe(0);
+
+    // Refused while the session is still held (a busy sign-in service, for instance): the
+    // person is told, and can try again — nothing is reported as erased.
+    const refused = fakeBackend({ delete_my_data: new SupabaseError(401, '42501', 'no') }, true);
+    await expectCode(new SupabasePlaceRepository(refused.backend).deleteMyData(), 'forbidden');
+    expect(refused.forgotten()).toBe(0);
+  });
+
+  it('has nothing left to erase online once the server no longer knows the session', async () => {
+    // The client dropped a session the server refused for good, then the call went out as a
+    // visitor and was refused: there is no account this device could still act for.
+    const gone = fakeBackend({ delete_my_data: new SupabaseError(401, '42501', 'no') }, true);
+    const backend: PlacesBackend = {
+      ...gone.backend,
+      rpc: async <T>(
+        name: string,
+        args: Record<string, unknown>,
+        options?: { auth?: AuthMode; signal?: AbortSignal },
+      ): Promise<T> => {
+        gone.dropSession();
+        return gone.backend.rpc<T>(name, args, options);
+      },
+    };
+    await expect(new SupabasePlaceRepository(backend).deleteMyData()).resolves.toBeUndefined();
   });
 });

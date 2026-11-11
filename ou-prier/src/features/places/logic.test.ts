@@ -294,6 +294,30 @@ describe('place input validation', () => {
     expect(validatePlaceInput({ ...base, category: 'castle' })).toEqual({ category: 'required' });
   });
 
+  it('removes invisible and text-reordering characters', () => {
+    const rlo = String.fromCharCode(0x202e);
+    const zeroWidth = String.fromCharCode(0x200b);
+    const mark = String.fromCharCode(0x200f);
+    const cleaned = normalizePlaceInput({
+      name: `Caf${rlo}é ${zeroWidth}Atlas${String.fromCharCode(0xfeff)}`,
+      category: 'restaurant',
+      lat: 45.5,
+      lng: -73.57,
+      notes: `${zeroWidth} Au fond.${rlo}`,
+      amenities: [],
+      ownerConsent: false,
+    });
+    expect(cleaned.name).toBe('Café Atlas');
+    expect(cleaned.notes).toBe('Au fond.');
+    // A name made only of such characters is an empty name.
+    const blank = normalizePlaceInput({ ...cleaned, name: `${zeroWidth}${zeroWidth}${mark}` });
+    expect(validatePlaceInput(blank).name).toBe('required');
+    // Letters of right-to-left scripts are untouched.
+    expect(normalizePlaceInput({ ...cleaned, name: `مسجد${mark} السلام` }).name).toBe(
+      'مسجد السلام',
+    );
+  });
+
   it('normalizes text and amenities', () => {
     const normalized = normalizePlaceInput({
       ...base,

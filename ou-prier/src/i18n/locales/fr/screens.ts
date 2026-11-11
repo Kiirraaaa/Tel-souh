@@ -25,7 +25,7 @@ export const map = {
 
   locationTitle: 'Trouver les lieux autour de vous',
   locationBody:
-    'Votre position reste sur votre téléphone : elle sert à centrer la carte et à calculer les distances.',
+    'Vos coordonnées restent sur votre téléphone : elles servent à centrer la carte et à calculer les distances. Seule la zone de carte affichée est demandée aux serveurs.',
   locationAllow: 'Utiliser ma position',
   locationChooseCity: 'Choisir une ville',
   locationDenied:
@@ -87,6 +87,8 @@ export const place = {
 export const add = {
   titleNew: 'Ajouter un lieu',
   titleEdit: 'Modifier le lieu',
+  editResetHint:
+    "Si vous changez le nom ou déplacez le lieu de plus de 50 mètres, ses confirmations repartent de zéro : ce n'est plus le lieu que les autres ont confirmé.",
   positionTitle: 'Où se trouve le lieu ?',
   positionHint: "Déplacez la carte pour placer l'épingle sur l'entrée du lieu.",
   useMyPosition: 'Ma position',
@@ -139,6 +141,8 @@ export const report = {
   comment: 'Précisions',
   commentPlaceholder: 'Ce que vous avez constaté',
   submit: 'Envoyer le signalement',
+  ownerLimit:
+    "Vous avez déjà demandé le retrait de plusieurs lieux avec cette application. Pour d'autres lieux, contactez-nous (voir Réglages › Confidentialité et sources).",
   done: 'Signalement envoyé. Merci.',
   deviceOnly:
     'Ce lieu est enregistré sur votre téléphone uniquement : vous pouvez le modifier ou le supprimer.',
@@ -170,7 +174,7 @@ export const onboarding = {
     "L'application indique les lieux que vous pouvez rejoindre à pied avant la fin de la prière en cours.",
   point3Title: "Votre vie privée d'abord",
   point3Body:
-    'Aucun compte, aucune publicité, aucun pistage. Votre position ne quitte pas votre téléphone.',
+    'Aucun compte, aucune publicité, aucun outil de pistage. Vos coordonnées ne sont jamais envoyées : seule la zone de carte affichée est demandée aux serveurs.',
   start: 'Utiliser ma position',
   later: 'Choisir une ville',
   skip: 'Plus tard',

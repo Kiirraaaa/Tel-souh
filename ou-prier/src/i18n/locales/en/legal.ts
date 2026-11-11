@@ -28,13 +28,13 @@ export const privacy: Messages['privacy'] = {
   notBody: 'No mandatory account, no advertising, no analytics, no data resale.',
   locationTitle: 'Your position',
   locationBody:
-    'It is used to centre the map, sort places by distance and calculate prayer times. It is processed on your phone and is not sent to any server.',
+    'It is used to centre the map, sort places by distance and calculate prayer times. This is all computed on your phone: your coordinates are never sent to a server.',
   networkTitle: 'What is transmitted',
   networkBody:
-    "To display itself, the map requests images and the list of places for the visible area: a rectangle, never your exact position. As with any website, the services contacted see your IP address: the base map provider, the OpenStreetMap servers (Overpass) for mosques, Photon (komoot) when you search for a city, and the app's shared database when it is enabled.",
+    "To display itself, the map asks the base map provider for the images of the area on screen. When the map is centred on you, that provider can therefore tell which neighbourhood you are in — to within a few hundred metres — without receiving your coordinates. Lists of places are requested for much wider areas (several kilometres). As with any website, the services contacted also see your IP address and the name of the app: the base map provider, the OpenStreetMap servers (Overpass) for mosques, Photon (komoot) when you search for a city, and the app's shared database when it is enabled.",
   contributionsTitle: 'Your contributions',
   contributionsBody:
-    'When you add, confirm or report a place, an anonymous identifier is created — no email, no phone number — to limit abuse. It is never shown to other users. You can erase your data in Settings › My data.',
+    'When you add, confirm or report a place, an anonymous identifier is created — no email, no phone number — to limit abuse. It is never shown to other users, who only see the day (never the time) of a contribution. Once created, this identifier accompanies your requests to the shared database, so that your places and confirmations can be recognised. You can erase your data in Settings › My data.',
   sourcesTitle: 'Sources and licences',
   sourcesBody:
     'Base map and places marked "OpenStreetMap": © OpenStreetMap contributors, data under the ODbL licence. Places added by the community are published under the same licence. Prayer times are calculated with the Adhan library. City search: Photon, by komoot.',

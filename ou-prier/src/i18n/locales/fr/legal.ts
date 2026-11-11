@@ -29,13 +29,13 @@ export const privacy = {
     "Pas de compte obligatoire, pas de publicité, pas d'outil de mesure d'audience, pas de revente de données.",
   locationTitle: 'Votre position',
   locationBody:
-    "Elle sert à centrer la carte, à trier les lieux par distance et à calculer les horaires de prière. Elle est traitée sur votre téléphone et n'est envoyée à aucun serveur.",
+    'Elle sert à centrer la carte, à trier les lieux par distance et à calculer les horaires de prière. Ces calculs sont faits sur votre téléphone : vos coordonnées ne sont jamais envoyées à un serveur.',
   networkTitle: 'Ce qui est transmis',
   networkBody:
-    "Pour s'afficher, la carte demande des images et la liste des lieux pour la zone visible : un rectangle, jamais votre position exacte. Comme pour tout site web, les services contactés voient votre adresse IP : le fournisseur du fond de carte, les serveurs OpenStreetMap (Overpass) pour les mosquées, Photon (komoot) lorsque vous recherchez une ville, et la base de données partagée de l'application lorsqu'elle est activée.",
+    "Pour s'afficher, la carte demande au fournisseur du fond de carte les images de la zone affichée. Quand la carte est centrée sur vous, ce fournisseur peut donc savoir dans quel quartier vous vous trouvez — à quelques centaines de mètres près — sans recevoir vos coordonnées. Les listes de lieux sont demandées pour des zones bien plus larges (plusieurs kilomètres). Comme pour tout site web, les services contactés voient aussi votre adresse IP et le nom de l'application : le fournisseur du fond de carte, les serveurs OpenStreetMap (Overpass) pour les mosquées, Photon (komoot) lorsque vous recherchez une ville, et la base de données partagée de l'application lorsqu'elle est activée.",
   contributionsTitle: 'Vos contributions',
   contributionsBody:
-    "Lorsque vous ajoutez, confirmez ou signalez un lieu, un identifiant anonyme est créé — sans courriel ni numéro de téléphone — pour limiter les abus. Il n'est jamais montré aux autres utilisateurs. Vous pouvez effacer vos données dans Réglages › Mes données.",
+    "Lorsque vous ajoutez, confirmez ou signalez un lieu, un identifiant anonyme est créé — sans courriel ni numéro de téléphone — pour limiter les abus. Il n'est jamais montré aux autres utilisateurs, qui ne voient que le jour (jamais l'heure) d'une contribution. Une fois créé, cet identifiant accompagne vos demandes à la base partagée, pour reconnaître vos lieux et vos confirmations. Vous pouvez effacer vos données dans Réglages › Mes données.",
   sourcesTitle: 'Sources et licences',
   sourcesBody:
     "Fond de carte et lieux marqués « OpenStreetMap » : © les contributeurs d'OpenStreetMap, données sous licence ODbL. Les lieux ajoutés par la communauté sont publiés sous la même licence. Horaires de prière calculés avec la bibliothèque Adhan. Recherche de villes : Photon, par komoot.",

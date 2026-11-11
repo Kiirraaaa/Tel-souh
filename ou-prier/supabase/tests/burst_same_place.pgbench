@@ -1,0 +1,6 @@
+-- Many different people add the same place at the same instant.
+begin;
+select set_config('request.jwt.claims', json_build_object('sub', (select id from test.burst_users where n = :client_id), 'role', 'authenticated')::text, true);
+select set_config('role', 'authenticated', true);
+select public.create_place('Même lieu au même instant', 'shop', 31.5, 31.5);
+commit;

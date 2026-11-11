@@ -418,6 +418,11 @@ export default function AddPlaceScreen() {
         returnKeyType="done"
         testID="field-name"
       />
+      {editingId && shared ? (
+        <Text variant="caption" color="textMuted" testID="edit-reset-hint">
+          {t('add.editResetHint')}
+        </Text>
+      ) : null}
 
       <View style={styles.block}>
         <Text variant="smallStrong">{t('add.category')}</Text>

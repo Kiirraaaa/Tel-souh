@@ -39,7 +39,14 @@ export default function ReportScreen() {
       await places.report(id, reason, comment.trim() || null);
       setDone(true);
     } catch (cause) {
-      setError(`errors.${isPlaceError(cause) ? cause.code : 'unknown'}`);
+      const code = isPlaceError(cause) ? cause.code : 'unknown';
+      // A host speaks for their own premises: the database accepts a couple of removal
+      // requests per account, and "try again tomorrow" would be the wrong thing to say.
+      setError(
+        code === 'rate_limited' && reason === 'owner_refuses'
+          ? 'report.ownerLimit'
+          : `errors.${code}`,
+      );
     } finally {
       setSending(false);
     }

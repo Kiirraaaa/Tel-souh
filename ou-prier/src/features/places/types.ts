@@ -128,6 +128,7 @@ export type PlaceErrorCode =
   | 'rate_limited' // too many contributions in a short time
   | 'invalid' // the input was rejected
   | 'duplicate' // the same place is already listed nearby
+  | 'withdrawn' // a place was taken off the map at this spot at its host's request
   | 'unavailable' // the data source is not configured or temporarily down
   | 'unknown';
 
@@ -165,7 +166,16 @@ export type PlaceInputField = 'name' | 'category' | 'location' | 'address' | 'no
 export type PlaceInputIssue = 'required' | 'too_short' | 'too_long' | 'invalid';
 export type PlaceInputErrors = Partial<Record<PlaceInputField, PlaceInputIssue>>;
 
-const clean = (value: string | null | undefined) => (value ?? '').trim().replace(/\s+/g, ' ');
+/**
+ * Characters that are invisible or that reorder the text around them (zero-width spaces and
+ * joiners, direction marks and overrides, the byte-order mark, the soft hyphen). A name made
+ * only of them would look blank, and an override can make a name read as another. The
+ * database removes the same ones (private.strip_invisible).
+ */
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u00AD]/g;
+
+const clean = (value: string | null | undefined) =>
+  (value ?? '').replace(INVISIBLE, '').trim().replace(/\s+/g, ' ');
 
 /** Trims text, collapses whitespace, empties become null, duplicate amenities are removed. */
 export function normalizePlaceInput(input: NewPlaceInput): NewPlaceInput {
@@ -175,7 +185,7 @@ export function normalizePlaceInput(input: NewPlaceInput): NewPlaceInput {
     lat: input.lat,
     lng: input.lng,
     address: clean(input.address) || null,
-    notes: (input.notes ?? '').trim() || null,
+    notes: (input.notes ?? '').replace(INVISIBLE, '').trim() || null,
     hours: clean(input.hours) || null,
     amenities: AMENITIES.filter((amenity) => input.amenities.includes(amenity)),
     ownerConsent: Boolean(input.ownerConsent),
