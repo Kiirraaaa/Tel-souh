@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   Chip,
+  IconButton,
   LoadingIndicator,
   Screen,
   SwitchRow,
@@ -91,6 +92,8 @@ export default function AddPlaceScreen() {
   const [submitError, setSubmitError] = useState<TKey | null>(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(editingId != null);
+  // A drag that starts on the map must move the map, not scroll the form around it.
+  const [touchingMap, setTouchingMap] = useState(false);
 
   // Editing: fill the form with the existing place.
   const { fetchPlace } = places;
@@ -233,50 +236,54 @@ export default function AddPlaceScreen() {
       }>
       <Stack.Screen options={{ title: editingId ? t('add.titleEdit') : t('add.titleNew') }} />
 
-      {/* The map stays fixed above the form: inside a scrolling area, dragging it would scroll the page. */}
-      <View style={styles.mapSection}>
-        <Text variant="subheading">{t('add.positionTitle')}</Text>
-        <Text variant="small" color="textSecondary">
-          {t('add.positionHint')}
-        </Text>
-        <View
-          style={[styles.map, { borderColor: errors.location ? colors.danger : colors.border }]}>
-          <PlacesMap
-            ref={map}
-            markers={[]}
-            pickMode
-            userLocation={location.position}
-            initialCenter={start}
-            initialZoom={17}
-            colorScheme={scheme}
-            colors={mapColors}
-            tiles={TILES}
-            lang={lang}
-            onRegionChange={(region) => setPosition(region.center)}
-            testID="pick-map"
-          />
-        </View>
-        {fieldError('location') ? (
-          <Text variant="caption" color="danger">
-            {fieldError('location')}
-          </Text>
-        ) : null}
-        {location.position ? (
-          <Button
-            title={t('add.useMyPosition')}
-            icon="crosshairs-gps"
-            variant="secondary"
-            onPress={() => location.position && map.current?.flyTo(location.position, 18)}
-            testID="use-my-position"
-          />
-        ) : null}
-      </View>
-
       <ScrollView
         style={styles.flex}
         contentContainerStyle={styles.form}
+        scrollEnabled={!touchingMap}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
+        <View style={styles.block}>
+          <Text variant="subheading">{t('add.positionTitle')}</Text>
+          <Text variant="small" color="textSecondary">
+            {t('add.positionHint')}
+          </Text>
+          <View
+            style={[styles.map, { borderColor: errors.location ? colors.danger : colors.border }]}
+            onTouchStart={() => setTouchingMap(true)}
+            onTouchEnd={() => setTouchingMap(false)}
+            onTouchCancel={() => setTouchingMap(false)}>
+            <PlacesMap
+              ref={map}
+              markers={[]}
+              pickMode
+              userLocation={location.position}
+              initialCenter={start}
+              initialZoom={17}
+              colorScheme={scheme}
+              colors={mapColors}
+              tiles={TILES}
+              lang={lang}
+              onRegionChange={(region) => setPosition(region.center)}
+              testID="pick-map"
+            />
+            {location.position ? (
+              <IconButton
+                icon="crosshairs-gps"
+                variant="floating"
+                accessibilityLabel={t('add.useMyPosition')}
+                onPress={() => location.position && map.current?.flyTo(location.position, 18)}
+                style={styles.locate}
+                testID="use-my-position"
+              />
+            ) : null}
+          </View>
+          {fieldError('location') ? (
+            <Text variant="caption" color="danger">
+              {fieldError('location')}
+            </Text>
+          ) : null}
+        </View>
+
         <TextField
           label={t('add.name')}
           value={name}
@@ -407,17 +414,16 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  mapSection: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
-    gap: spacing.xs,
-  },
   form: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
+    paddingTop: spacing.lg,
     paddingBottom: spacing.xxl,
     gap: spacing.lg,
+  },
+  locate: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
   },
   block: {
     gap: spacing.sm,

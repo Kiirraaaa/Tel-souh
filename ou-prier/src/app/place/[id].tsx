@@ -200,7 +200,7 @@ export default function PlaceScreen() {
           testID="directions"
         />
       }>
-      <Stack.Screen options={{ title }} />
+      <Stack.Screen options={{ title, headerTitle: '' }} />
 
       <View style={styles.header}>
         <View style={[styles.badge, { backgroundColor: colors[placeColor(place)] }]}>

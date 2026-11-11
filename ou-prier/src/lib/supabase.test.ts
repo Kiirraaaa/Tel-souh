@@ -1,0 +1,238 @@
+import { SupabaseError, SupabaseLite, type SessionStore } from './supabase';
+
+type Call = { url: string; headers: Record<string, string>; body: unknown };
+type Reply = { status?: number; body?: unknown } | Error;
+
+function harness(initialSession: unknown = null) {
+  const calls: Call[] = [];
+  const replies: Record<string, Reply[]> = {};
+  let now = Date.parse('2026-11-11T12:00:00Z');
+  const stored: { value: unknown } = { value: initialSession };
+  const store: SessionStore = {
+    load: async () => stored.value,
+    save: async (session) => {
+      stored.value = JSON.parse(JSON.stringify(session));
+    },
+    clear: async () => {
+      stored.value = null;
+    },
+  };
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    const path = url.replace('https://project.supabase.co', '');
+    calls.push({
+      url: path,
+      headers: init.headers as Record<string, string>,
+      body: JSON.parse(String(init.body)),
+    });
+    const queue = replies[path] ?? [];
+    const reply = queue.length > 1 ? queue.shift()! : queue[0];
+    if (reply === undefined) throw new Error(`unexpected request to ${path}`);
+    if (reply instanceof Error) throw reply;
+    const status = reply.status ?? 200;
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => (reply.body === undefined ? '' : JSON.stringify(reply.body)),
+    };
+  }) as unknown as typeof fetch;
+  const client = () =>
+    new SupabaseLite({
+      url: 'https://project.supabase.co/',
+      key: 'sb_publishable_test_key_0123456789',
+      fetchImpl,
+      store,
+      now: () => now,
+    });
+  return {
+    calls,
+    stored,
+    client,
+    reply: (path: string, ...list: Reply[]) => (replies[path] = list),
+    advance: (ms: number) => (now += ms),
+    nowSeconds: () => now / 1000,
+  };
+}
+
+const session = (id: string, expiresIn = 3600) => ({
+  access_token: `access-${id}`,
+  refresh_token: `refresh-${id}`,
+  expires_in: expiresIn,
+  user: { id: `user-${id}`, is_anonymous: true },
+});
+
+const RPC = '/rest/v1/rpc/places_in_bounds';
+const SIGNUP = '/auth/v1/signup';
+const REFRESH = '/auth/v1/token?grant_type=refresh_token';
+
+describe('SupabaseLite', () => {
+  it('reads as a visitor without ever creating an account', async () => {
+    const h = harness();
+    h.reply(RPC, { body: [{ id: 1 }] });
+    await expect(h.client().rpc(RPC.slice(13), { p_south: 1 })).resolves.toEqual([{ id: 1 }]);
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0].headers.apikey).toBe('sb_publishable_test_key_0123456789');
+    expect(h.calls[0].headers.Authorization).toBe('Bearer sb_publishable_test_key_0123456789');
+    expect(h.calls[0].body).toEqual({ p_south: 1 });
+    expect(h.stored.value).toBeNull();
+  });
+
+  it('signs in anonymously, without any personal data, only when a write needs it', async () => {
+    const h = harness();
+    h.reply(SIGNUP, { body: session('1') });
+    h.reply('/rest/v1/rpc/create_place', { body: { id: 'x' } });
+    const client = h.client();
+    await client.rpc('create_place', { p_name: 'Lieu' }, { auth: 'required' });
+    expect(h.calls.map((call) => call.url)).toEqual([SIGNUP, '/rest/v1/rpc/create_place']);
+    expect(h.calls[0].body).toEqual({ data: {}, gotrue_meta_security: {} });
+    expect(h.calls[1].headers.Authorization).toBe('Bearer access-1');
+    expect(await client.hasSession()).toBe(true);
+    expect(await client.ensureSignedIn()).toBe('user-1');
+  });
+
+  it('keeps the session across restarts and uses it for reads', async () => {
+    const h = harness();
+    h.reply(SIGNUP, { body: session('1') });
+    h.reply(RPC, { body: [] });
+    await h.client().ensureSignedIn();
+    const restarted = h.client();
+    await restarted.rpc('places_in_bounds', {});
+    expect(h.calls.map((call) => call.url)).toEqual([SIGNUP, RPC]);
+    expect(h.calls[1].headers.Authorization).toBe('Bearer access-1');
+  });
+
+  it('refreshes an expiring session before using it, once for simultaneous callers', async () => {
+    const h = harness();
+    h.reply(SIGNUP, { body: session('1') });
+    h.reply(REFRESH, { body: session('2') });
+    h.reply(RPC, { body: [] });
+    const client = h.client();
+    await client.ensureSignedIn();
+    h.advance(3590_000);
+    await Promise.all([
+      client.rpc('places_in_bounds', {}),
+      client.rpc('places_in_bounds', {}),
+      client.ensureSignedIn(),
+    ]);
+    expect(h.calls.filter((call) => call.url === REFRESH)).toHaveLength(1);
+    expect(h.calls.find((call) => call.url === REFRESH)!.body).toEqual({
+      refresh_token: 'refresh-1',
+    });
+    expect(
+      h.calls
+        .filter((call) => call.url === RPC)
+        .every((call) => call.headers.Authorization === 'Bearer access-2'),
+    ).toBe(true);
+  });
+
+  it('starts over with a new anonymous session when the old one is refused (writes only)', async () => {
+    const h = harness();
+    h.reply(SIGNUP, { body: session('1') }, { body: session('3') });
+    h.reply(REFRESH, {
+      status: 400,
+      body: { error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' },
+    });
+    h.reply(RPC, { body: [] });
+    const client = h.client();
+    await client.ensureSignedIn();
+    h.advance(4000_000);
+
+    await client.rpc('places_in_bounds', {});
+    expect(h.calls.at(-1)!.headers.Authorization).toBe('Bearer sb_publishable_test_key_0123456789');
+    expect(h.stored.value).toBeNull();
+
+    expect(await client.ensureSignedIn()).toBe('user-3');
+  });
+
+  it('a reader with a stale session and no network reads as a visitor; a writer gets the error', async () => {
+    const h = harness();
+    h.reply(SIGNUP, { body: session('1') });
+    h.reply(REFRESH, new TypeError('Network request failed'));
+    h.reply(RPC, { body: [] });
+    const client = h.client();
+    await client.ensureSignedIn();
+    h.advance(4000_000);
+    await expect(client.rpc('places_in_bounds', {})).resolves.toEqual([]);
+    await expect(client.rpc('places_in_bounds', {}, { auth: 'required' })).rejects.toBeInstanceOf(
+      TypeError,
+    );
+    // The session is kept: the network will come back.
+    expect(await client.hasSession()).toBe(true);
+  });
+
+  it('renews once and retries when the server rejects the token', async () => {
+    const h = harness();
+    h.reply(SIGNUP, { body: session('1') });
+    h.reply(REFRESH, { body: session('2') });
+    h.reply(
+      RPC,
+      { status: 401, body: { code: 'PGRST301', message: 'JWT expired' } },
+      { body: [{ ok: true }] },
+    );
+    const client = h.client();
+    await client.ensureSignedIn();
+    await expect(client.rpc('places_in_bounds', {})).resolves.toEqual([{ ok: true }]);
+    expect(h.calls.map((call) => call.url)).toEqual([SIGNUP, RPC, REFRESH, RPC]);
+  });
+
+  it('reports server errors with their status and code', async () => {
+    const h = harness();
+    h.reply(RPC, { status: 400, body: { code: 'OP429', message: 'daily limit reached' } });
+    const error = await h
+      .client()
+      .rpc('places_in_bounds', {})
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SupabaseError);
+    expect(error).toMatchObject({ status: 400, code: 'OP429', message: 'daily limit reached' });
+
+    h.reply(RPC, { status: 502 });
+    await expect(h.client().rpc('places_in_bounds', {})).rejects.toMatchObject({
+      status: 502,
+      code: null,
+    });
+  });
+
+  it('accepts an empty answer (functions returning nothing)', async () => {
+    const h = harness();
+    h.reply(RPC, { status: 204 });
+    await expect(h.client().rpc('places_in_bounds', {})).resolves.toBeNull();
+  });
+
+  it('ignores a damaged stored session', async () => {
+    const h = harness({ accessToken: 5, refreshToken: null });
+    h.reply(RPC, { body: [] });
+    const client = h.client();
+    expect(await client.hasSession()).toBe(false);
+    await client.rpc('places_in_bounds', {});
+    expect(h.calls[0].headers.Authorization).toBe('Bearer sb_publishable_test_key_0123456789');
+  });
+
+  it('forgets the session on request', async () => {
+    const h = harness();
+    h.reply(SIGNUP, { body: session('1') });
+    const client = h.client();
+    await client.ensureSignedIn();
+    await client.forgetSession();
+    expect(h.stored.value).toBeNull();
+    expect(await client.hasSession()).toBe(false);
+  });
+
+  it('gives up on a hanging request and honours cancellation', async () => {
+    const hang = ((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      })) as unknown as typeof fetch;
+    const client = new SupabaseLite({
+      url: 'https://project.supabase.co',
+      key: 'k'.repeat(30),
+      fetchImpl: hang,
+      timeoutMs: 20,
+      store: { load: async () => null, save: async () => true, clear: async () => undefined },
+    });
+    await expect(client.rpc('places_in_bounds', {})).rejects.toThrow('aborted');
+    const controller = new AbortController();
+    controller.abort();
+    await expect(client.rpc('places_in_bounds', {}, { signal: controller.signal })).rejects.toThrow(
+      'aborted',
+    );
+  });
+});
