@@ -74,6 +74,10 @@ export type PlacesMapProps = {
   /** A tap on the map background (not on a marker). */
   onMapPress?: (position: LatLng) => void;
   onLongPress?: (position: LatLng) => void;
+  /** Fired once when the base map cannot be loaded (offline, or the tile server refuses). */
+  onTileError?: () => void;
+  /** Language of the page, for screen readers ("fr", "en"). */
+  lang?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };

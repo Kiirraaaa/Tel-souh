@@ -50,7 +50,8 @@
     "build:map": "node scripts/build-leaflet-assets.mjs",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "e2e:map": "node e2e/map-page.e2e.mjs"
   },
   "private": true,
   "jest": {
