@@ -30,18 +30,33 @@ puis-je prier, à pied, d'ici là ? »*
 
 ## L'essayer
 
-Il faut [Node.js](https://nodejs.org) 20 ou plus récent.
+Il faut un ordinateur (Mac, Windows ou Linux) avec [Node.js](https://nodejs.org) **22.13 ou
+plus récent** (la version « LTS » proposée sur le site convient), et un compte Expo gratuit
+([expo.dev/signup](https://expo.dev/signup)).
 
 ```bash
 cd ou-prier
 npm install
+npx expo login     # une fois : ouvre le navigateur pour se connecter au compte Expo
 npx expo start
 ```
 
-- **Sur votre téléphone** : installez l'application **Expo Go** (App Store / Google Play) et
-  scannez le code QR affiché dans le terminal. Le téléphone et l'ordinateur doivent être sur
-  le même réseau Wi-Fi.
 - **Dans un navigateur** : appuyez sur `w` dans le terminal.
+- **Sur un téléphone** : installez l'application **Expo Go**, connectez-vous-y avec le
+  **même compte Expo** (avatar en haut à droite), puis scannez le code QR affiché dans le
+  terminal (avec l'appareil photo sur iPhone). Le téléphone et l'ordinateur doivent être sur
+  le même réseau Wi-Fi ; sinon, lancez `npx expo start --tunnel`.
+
+Deux obstacles fréquents, d'après la documentation d'Expo au moment d'écrire ces lignes
+(novembre 2026) :
+
+- *« Sign in required »* : depuis la version 57 d'Expo Go, il faut être connecté au même
+  compte dans le terminal **et** dans Expo Go.
+- *Projet « incompatible » avec Expo Go* : ce projet utilise la version 58 d'Expo, et
+  l'Expo Go de l'App Store peut être plus ancien. Sur iPhone, Expo indique alors d'ouvrir
+  [sign.expo.dev](https://sign.expo.dev), d'y choisir la version 58 et de suivre les étapes
+  (identifiant Apple, iPhone relié à l'ordinateur) pour installer l'Expo Go correspondant.
+  L'installation est à refaire quand son certificat expire.
 
 Sans autre réglage, l'application est en **mode personnel** : les lieux que vous ajoutez
 restent sur votre téléphone. Pour que les lieux soient **partagés entre tous les
