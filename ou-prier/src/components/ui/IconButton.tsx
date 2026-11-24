@@ -1,22 +1,29 @@
-import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { HIT_TARGET, elevation, radius, useTheme, type ThemeColors } from '@/theme';
+import { HIT_TARGET, useTheme, type ThemeColors } from '@/theme';
 
 import { Icon, type IconName } from './Icon';
+import { Material, useMaterialKind } from './Material';
+import { PressableScale } from './PressableScale';
 
 export type IconButtonProps = {
   icon: IconName;
   /** Read by screen readers — required because there is no visible text. */
   accessibilityLabel: string;
   onPress?: () => void;
-  /** `floating` is a round button with a shadow, meant to sit on top of the map. */
-  variant?: 'plain' | 'filled' | 'floating';
+  /**
+   * `plain`: glyph only. `filled`: neutral fill. `tinted`: soft brand tint. `floating`: a 48 pt
+   * glass circle with a soft shadow, for controls that sit on top of the map.
+   */
+  variant?: 'plain' | 'filled' | 'tinted' | 'floating';
   color?: keyof ThemeColors;
   size?: number;
   disabled?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
+
+const FLOATING_SIZE = 48;
 
 export function IconButton({
   icon,
@@ -29,16 +36,42 @@ export function IconButton({
   testID,
   style,
 }: IconButtonProps) {
-  const { colors } = useTheme();
+  const { colors, shadows } = useTheme();
+  const materialKind = useMaterialKind();
+  const glyphColor: keyof ThemeColors = disabled
+    ? 'textMuted'
+    : (color ?? (variant === 'tinted' ? 'onPrimarySoft' : 'text'));
+  const glyph = <Icon name={icon} size={size} color={glyphColor} weight="medium" />;
+
+  if (variant === 'floating') {
+    return (
+      <PressableScale
+        onPress={onPress}
+        disabled={disabled}
+        // Glass disappears under an opacity below 1: floating buttons only shrink.
+        dim={false}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={{ disabled }}
+        testID={testID}
+        style={[
+          styles.floating,
+          // Liquid Glass draws its own shadow; blur and solid fallbacks get a soft one.
+          materialKind !== 'glass' && shadows.floating,
+          style,
+        ]}>
+        <Material interactive style={styles.floatingMaterial}>
+          {glyph}
+        </Material>
+      </PressableScale>
+    );
+  }
+
   const background =
-    variant === 'filled'
-      ? colors.surfaceAlt
-      : variant === 'floating'
-        ? colors.surface
-        : 'transparent';
+    variant === 'filled' ? colors.fill : variant === 'tinted' ? colors.primarySoft : 'transparent';
 
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
@@ -46,22 +79,9 @@ export function IconButton({
       accessibilityState={{ disabled }}
       hitSlop={6}
       testID={testID}
-      style={({ pressed }) => [
-        styles.base,
-        { backgroundColor: background, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
-        variant === 'floating' && [
-          styles.floating,
-          { borderColor: colors.border },
-          elevation(2, colors.shadow),
-        ],
-        style,
-      ]}>
-      <Icon
-        name={icon}
-        size={size}
-        color={color ?? (variant === 'floating' ? 'primary' : 'text')}
-      />
-    </Pressable>
+      style={[styles.base, { backgroundColor: background }, style]}>
+      <View style={styles.center}>{glyph}</View>
+    </PressableScale>
   );
 }
 
@@ -69,13 +89,23 @@ const styles = StyleSheet.create({
   base: {
     width: HIT_TARGET,
     height: HIT_TARGET,
-    borderRadius: radius.pill,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  center: {
     alignItems: 'center',
     justifyContent: 'center',
   },
   floating: {
-    width: 48,
-    height: 48,
-    borderWidth: StyleSheet.hairlineWidth,
+    width: FLOATING_SIZE,
+    height: FLOATING_SIZE,
+    borderRadius: 999,
+  },
+  floatingMaterial: {
+    flex: 1,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

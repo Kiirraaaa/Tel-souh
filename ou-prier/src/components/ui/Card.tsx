@@ -1,20 +1,27 @@
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { ReactNode } from 'react';
 
-import { radius, spacing, useTheme } from '@/theme';
+import { radius, rounded, spacing, useTheme } from '@/theme';
+
+import { PressableScale } from './PressableScale';
 
 export type CardProps = {
   children: ReactNode;
   onPress?: () => void;
   /** Read by screen readers when the whole card is a button. */
   accessibilityLabel?: string;
-  /** `alt` uses the tinted background for a quieter, nested look. */
+  /** `alt` uses the nested-surface colour; the others a soft tint. */
   tone?: 'surface' | 'alt' | 'primary' | 'accent' | 'warning' | 'danger';
   padded?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
 
+/**
+ * A surface on the screen background: no border, no shadow (the colour difference is enough,
+ * as in iOS grouped lists). With `padded={false}` it holds rows edge to edge — prefer
+ * `InsetGroup` for that.
+ */
 export function Card({
   children,
   onPress,
@@ -36,11 +43,8 @@ export function Card({
 
   const boxStyle = [
     styles.base,
-    padded && styles.padded,
-    {
-      backgroundColor: backgrounds[tone],
-      borderColor: tone === 'surface' ? colors.border : 'transparent',
-    },
+    padded ? styles.padded : styles.clip,
+    { backgroundColor: backgrounds[tone] },
     style,
   ];
 
@@ -53,26 +57,27 @@ export function Card({
   }
 
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       testID={testID}
-      style={({ pressed }) => [boxStyle, pressed && styles.pressed]}>
+      dim={false}
+      style={boxStyle}>
       {children}
-    </Pressable>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
+    ...rounded(radius.lg),
   },
   padded: {
     padding: spacing.lg,
   },
-  pressed: {
-    opacity: 0.75,
+  // Rows inside keep their press highlight within the rounded corners.
+  clip: {
+    overflow: 'hidden',
   },
 });

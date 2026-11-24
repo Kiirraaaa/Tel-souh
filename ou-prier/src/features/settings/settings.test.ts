@@ -51,4 +51,15 @@ describe('sanitizeSettings', () => {
       sanitizeSettings({ lastView: { lat: 45.5, lng: 'west', zoom: 12 } }).lastView,
     ).toBeNull();
   });
+
+  it('keeps the haptics choice, on by default', () => {
+    expect(DEFAULT_SETTINGS.haptics).toBe(true);
+    expect(sanitizeSettings({}).haptics).toBe(true);
+    expect(sanitizeSettings({ haptics: false }).haptics).toBe(false);
+    expect(sanitizeSettings({ haptics: true }).haptics).toBe(true);
+    // Anything that is not a boolean (an older app, a hand-edited value) falls back to on.
+    for (const haptics of ['false', 0, null, {}]) {
+      expect(sanitizeSettings({ haptics }).haptics).toBe(true);
+    }
+  });
 });

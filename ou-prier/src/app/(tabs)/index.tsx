@@ -49,7 +49,7 @@ import { usePrayerStatus } from '@/features/prayer/usePrayerStatus';
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
 import { boundsContain, scaleBounds, type LatLng } from '@/lib/geo';
-import { HIT_TARGET, elevation, radius, spacing, useTheme } from '@/theme';
+import { HIT_TARGET, radius, rounded, spacing, useTheme } from '@/theme';
 
 const GROUPS: { value: PlaceGroup; label: TKey }[] = [
   { value: 'all', label: 'map.groupAll' },
@@ -77,7 +77,7 @@ export default function MapScreen() {
   const location = useLocation();
   const places = usePlaces();
   const live = usePrayerStatus();
-  const { colors, scheme } = useTheme();
+  const { colors, scheme, shadows } = useTheme();
   const { t, lang } = useI18n();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
@@ -327,9 +327,7 @@ export default function MapScreen() {
       ) : null}
 
       {needsLocationPrompt ? (
-        <View
-          style={[styles.prompt, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          testID="location-prompt">
+        <View style={[styles.prompt, { backgroundColor: colors.surface }]} testID="location-prompt">
           <Text variant="subheading">{t('map.locationTitle')}</Text>
           <Text variant="small" color="textSecondary">
             {location.status === 'denied' && !location.canAskAgain
@@ -457,10 +455,9 @@ export default function MapScreen() {
                 styles.search,
                 {
                   backgroundColor: colors.surface,
-                  borderColor: colors.border,
                   opacity: pressed ? 0.85 : 1,
                 },
-                elevation(2, colors.shadow),
+                shadows.floating,
               ]}>
               <Icon name="magnify" size={20} color="textSecondary" />
               <Text variant="small" color="textSecondary" numberOfLines={1} style={styles.flex}>
@@ -509,10 +506,7 @@ export default function MapScreen() {
 
           {statusMessage ? (
             <View
-              style={[
-                styles.status,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
+              style={[styles.status, { backgroundColor: colors.surface }, shadows.floating]}
               accessibilityLiveRegion="polite"
               testID="map-status">
               <Text variant="caption" color="textSecondary">
@@ -538,7 +532,7 @@ export default function MapScreen() {
             style={({ pressed }) => [
               styles.addButton,
               { backgroundColor: pressed ? colors.primaryPressed : colors.primary },
-              elevation(3, colors.shadow),
+              shadows.floating,
             ]}>
             <Icon name="plus" size={22} color="onPrimary" />
             <Text variant="smallStrong" color="onPrimary">
@@ -552,7 +546,7 @@ export default function MapScreen() {
         style={[
           styles.panel,
           wide ? styles.panelWide : { height: panelHeight },
-          { backgroundColor: colors.background, borderColor: colors.border },
+          { backgroundColor: colors.background, borderColor: colors.separator },
         ]}>
         <Pressable
           onPress={() => setListOpen((open) => !open)}
@@ -638,7 +632,6 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   filters: {
     gap: spacing.sm,
@@ -650,7 +643,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   fabs: {
     position: 'absolute',
@@ -693,7 +685,7 @@ const styles = StyleSheet.create({
   },
   visit: {
     padding: spacing.md,
-    borderRadius: radius.lg,
+    ...rounded(radius.lg),
     gap: spacing.sm,
   },
   visitActions: {
@@ -703,8 +695,7 @@ const styles = StyleSheet.create({
   },
   prompt: {
     padding: spacing.lg,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
+    ...rounded(radius.lg),
     gap: spacing.sm,
   },
 });

@@ -2,6 +2,9 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo } from 'react';
+import { StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { LocationProvider } from '@/features/location/LocationProvider';
 import { PlacesProvider } from '@/features/places/PlacesProvider';
@@ -13,10 +16,17 @@ import { AppThemeProvider, useTheme } from '@/theme';
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 export default function RootLayout() {
+  // Gestures (sheets, drags) need GestureHandlerRootView at the very top; KeyboardProvider
+  // lets screens follow the keyboard frame by frame. Neither draws anything, so the rule
+  // below — nothing on screen before the saved settings are read — still holds.
   return (
-    <SettingsProvider>
-      <ThemedApp />
-    </SettingsProvider>
+    <GestureHandlerRootView style={styles.root}>
+      <KeyboardProvider>
+        <SettingsProvider>
+          <ThemedApp />
+        </SettingsProvider>
+      </KeyboardProvider>
+    </GestureHandlerRootView>
   );
 }
 
@@ -57,7 +67,7 @@ function Navigation() {
         background: colors.background,
         card: colors.background,
         text: colors.text,
-        border: colors.border,
+        border: colors.separator,
         notification: colors.danger,
       },
     };
@@ -91,3 +101,9 @@ function Navigation() {
     </ThemeProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+});

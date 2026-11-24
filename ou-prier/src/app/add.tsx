@@ -41,7 +41,7 @@ import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
 import { isValidLatLng, type LatLng } from '@/lib/geo';
 import { leaveScreen } from '@/lib/navigation';
-import { elevation, radius, spacing, useTheme } from '@/theme';
+import { radius, rounded, spacing, useTheme } from '@/theme';
 
 const TILES = getDefaultTiles();
 
@@ -76,7 +76,7 @@ export default function AddPlaceScreen() {
   const places = usePlaces();
   const location = useLocation();
   const { settings, resolved, update } = useSettings();
-  const { colors, scheme } = useTheme();
+  const { colors, scheme, shadows } = useTheme();
   const { t, lang } = useI18n();
   const shared = places.mode === 'community';
 
@@ -308,12 +308,7 @@ export default function AddPlaceScreen() {
             style={StyleSheet.absoluteFill}
             testID="pick-map"
           />
-          <View
-            style={[
-              styles.hint,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-              elevation(2, colors.shadow),
-            ]}>
+          <View style={[styles.hint, { backgroundColor: colors.surface }, shadows.floating]}>
             <Text variant="small" color="textSecondary">
               {t('add.positionHint')}
             </Text>
@@ -374,7 +369,7 @@ export default function AddPlaceScreen() {
         <View
           style={[
             styles.preview,
-            { borderColor: errors.location ? colors.danger : colors.border },
+            { borderColor: errors.location ? colors.danger : 'transparent' },
           ]}>
           {/* Remounted when the position changes: a still picture, not a second live map. */}
           <PlacesMap
@@ -521,7 +516,9 @@ export default function AddPlaceScreen() {
       </Card>
 
       {shared ? (
-        <Card padded={false} style={rulesError ? { borderColor: colors.danger } : undefined}>
+        <Card
+          padded={false}
+          style={rulesError ? { borderColor: colors.danger, borderWidth: 1.5 } : undefined}>
           <SwitchRow
             title={t('add.rulesAccept')}
             icon="shield-check-outline"
@@ -560,8 +557,7 @@ const styles = StyleSheet.create({
     right: spacing.md,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    ...rounded(radius.md),
   },
   locate: {
     position: 'absolute',
@@ -573,8 +569,8 @@ const styles = StyleSheet.create({
   },
   preview: {
     height: 150,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+    ...rounded(radius.lg),
+    borderWidth: 1.5,
     overflow: 'hidden',
   },
   chips: {

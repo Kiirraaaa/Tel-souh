@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import { Platform, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
-import { HIT_TARGET, radius, spacing, typography, useTheme } from '@/theme';
+import { HIT_TARGET, radius, rounded, spacing, typography, useTheme } from '@/theme';
 
+import { Icon } from './Icon';
 import { Text } from './Text';
 
 export type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColor'> & {
@@ -15,6 +16,10 @@ export type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColo
   optionalLabel?: string;
 };
 
+/**
+ * A filled iOS-style text field with its label above. An error outlines the field in red and
+ * says what is wrong right under it (never in an alert).
+ */
 export function TextField({
   label,
   hint,
@@ -30,9 +35,9 @@ export function TextField({
   return (
     <View style={styles.wrapper}>
       <View style={styles.labelRow}>
-        <Text variant="smallStrong">{label}</Text>
+        <Text variant="subheadStrong">{label}</Text>
         {optionalLabel ? (
-          <Text variant="caption" color="textMuted">
+          <Text variant="footnote" color="textMuted">
             {optionalLabel}
           </Text>
         ) : null}
@@ -42,6 +47,8 @@ export function TextField({
         accessibilityHint={hint}
         multiline={multiline}
         placeholderTextColor={colors.textMuted}
+        selectionColor={colors.primary}
+        cursorColor={colors.primary}
         onFocus={(event) => {
           setFocused(true);
           rest.onFocus?.(event);
@@ -56,17 +63,24 @@ export function TextField({
           multiline && styles.multiline,
           {
             color: colors.text,
-            backgroundColor: colors.surface,
-            borderColor: hasError ? colors.danger : focused ? colors.primary : colors.border,
+            backgroundColor: hasError ? colors.dangerSoft : colors.fill,
+            borderColor: hasError ? colors.danger : focused ? colors.primary : 'transparent',
           },
         ]}
       />
       {hasError ? (
-        <Text variant="caption" color="danger" accessibilityLiveRegion="polite">
-          {error}
-        </Text>
+        <View style={styles.message}>
+          <Icon name="alert-circle-outline" size={15} color="danger" />
+          <Text
+            variant="footnote"
+            color="danger"
+            accessibilityLiveRegion="polite"
+            style={styles.messageText}>
+            {error}
+          </Text>
+        </View>
       ) : hint ? (
-        <Text variant="caption" color="textMuted">
+        <Text variant="footnote" color="textMuted">
           {hint}
         </Text>
       ) : null}
@@ -76,7 +90,7 @@ export function TextField({
 
 const styles = StyleSheet.create({
   wrapper: {
-    gap: spacing.xs,
+    gap: spacing.xs + 2,
   },
   labelRow: {
     flexDirection: 'row',
@@ -86,14 +100,24 @@ const styles = StyleSheet.create({
   input: {
     ...typography.body,
     minHeight: HIT_TARGET + 4,
-    borderWidth: 1,
-    borderRadius: radius.md,
+    borderWidth: 1.5,
+    ...rounded(radius.sm + 2),
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.sm + 2,
+    // The browser's own focus ring would double the field's focus border.
+    ...(Platform.OS === 'web' ? { outlineWidth: 0 } : null),
   },
   multiline: {
-    minHeight: 96,
+    minHeight: 104,
     textAlignVertical: 'top',
     paddingTop: spacing.md,
+  },
+  message: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.xs,
+  },
+  messageText: {
+    flex: 1,
   },
 });

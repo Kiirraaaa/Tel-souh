@@ -132,7 +132,7 @@ export default function PrayersScreen() {
                   styles.timeRow,
                   index > 0 && {
                     borderTopWidth: StyleSheet.hairlineWidth,
-                    borderTopColor: colors.border,
+                    borderTopColor: colors.separator,
                   },
                   active && { backgroundColor: colors.primarySoft },
                 ]}

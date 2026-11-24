@@ -14,6 +14,7 @@ import { defaultMethodForRegion, type CalcMethodId } from '@/features/prayer/met
 import type { PrayerSettings } from '@/features/prayer/prayer-times';
 import { defaultDistanceUnit, type DistanceUnit } from '@/i18n/format';
 import { resolveLanguage, type Lang } from '@/i18n/translate';
+import { setHapticsEnabled } from '@/lib/haptics';
 import { readJson, writeJson } from '@/lib/storage';
 
 import { DEFAULT_SETTINGS, sanitizeSettings, type Settings } from './settings';
@@ -101,6 +102,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  // The haptics helpers are called from anywhere (handlers, worklets): mirror the setting there.
+  useEffect(() => {
+    setHapticsEnabled(settings.haptics);
+  }, [settings.haptics]);
 
   const update = useCallback((patch: Partial<Settings>) => {
     touched.current = true;

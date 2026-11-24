@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
-import { Icon, ListRow, Text, type IconName } from '@/components/ui';
+import { Icon, ListRow, PressableScale, RowDivider, Text, type IconName } from '@/components/ui';
 import { HIT_TARGET, spacing, useTheme } from '@/theme';
 
 export type Choice<T extends string> = { value: T; label: string; detail?: string };
@@ -44,54 +44,64 @@ export function ChoiceRow<T extends string>({
         chevron={false}
         right={
           <View style={styles.right}>
-            <Text variant="small" color="textSecondary" numberOfLines={1} style={styles.value}>
+            <Text variant="body" color="textSecondary" numberOfLines={1} style={styles.value}>
               {current?.label}
             </Text>
-            <Icon name={open ? 'chevron-up' : 'chevron-down'} size={22} color="textMuted" />
+            <Icon
+              name={open ? 'chevron-up' : 'chevron-down'}
+              size={Platform.OS === 'ios' ? 14 : 20}
+              color="textMuted"
+              weight="semibold"
+            />
           </View>
         }
         onPress={() => setOpen((isOpen) => !isOpen)}
         testID={testID}
       />
       {open ? (
-        <View
-          style={[styles.choices, { backgroundColor: colors.surfaceAlt }]}
-          accessibilityRole="radiogroup">
+        <View style={styles.choices} accessibilityRole="radiogroup">
+          <RowDivider />
           {hint ? (
-            <Text variant="caption" color="textSecondary" style={styles.hint}>
+            <Text variant="footnote" color="textSecondary" style={styles.hint}>
               {hint}
             </Text>
           ) : null}
-          {choices.map((choice) => {
+          {choices.map((choice, index) => {
             const selected = choice.value === value;
             return (
-              <Pressable
-                key={choice.value}
-                onPress={() => {
-                  onChange(choice.value);
-                  setOpen(false);
-                }}
-                accessibilityRole="radio"
-                accessibilityLabel={
-                  choice.detail ? `${choice.label}, ${choice.detail}` : choice.label
-                }
-                accessibilityState={{ selected, checked: selected }}
-                testID={testID ? `${testID}-${choice.value}` : undefined}
-                style={({ pressed }) => [styles.choice, pressed && styles.pressed]}>
-                <Icon
-                  name={selected ? 'radiobox-marked' : 'radiobox-blank'}
-                  size={22}
-                  color={selected ? 'primary' : 'textMuted'}
-                />
-                <View style={styles.choiceTexts}>
-                  <Text variant={selected ? 'bodyStrong' : 'body'}>{choice.label}</Text>
-                  {choice.detail ? (
-                    <Text variant="caption" color="textSecondary">
-                      {choice.detail}
-                    </Text>
-                  ) : null}
-                </View>
-              </Pressable>
+              <View key={choice.value}>
+                {index > 0 ? <RowDivider /> : null}
+                <PressableScale
+                  onPress={() => {
+                    onChange(choice.value);
+                    setOpen(false);
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityLabel={
+                    choice.detail ? `${choice.label}, ${choice.detail}` : choice.label
+                  }
+                  accessibilityState={{ selected, checked: selected }}
+                  testID={testID ? `${testID}-${choice.value}` : undefined}
+                  scale={false}
+                  dim={false}
+                  style={styles.choice}
+                  pressedStyle={{ backgroundColor: colors.fillStrong }}>
+                  <View style={styles.choiceTexts}>
+                    <Text variant="body">{choice.label}</Text>
+                    {choice.detail ? (
+                      <Text variant="footnote" color="textSecondary">
+                        {choice.detail}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {/* The current choice carries a checkmark, as in iOS selection lists. */}
+                  <View style={styles.check}>
+                    {selected ? (
+                      <Icon name="check" size={20} color="primary" weight="semibold" />
+                    ) : null}
+                  </View>
+                </PressableScale>
+              </View>
             );
           })}
         </View>
@@ -112,10 +122,14 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   choices: {
-    paddingVertical: spacing.sm,
+    paddingBottom: spacing.xs,
+    gap: 0,
   },
   hint: {
-    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    // Lined up with the row titles, after the icon tile.
+    paddingLeft: spacing.lg + 30 + spacing.md,
+    paddingRight: spacing.lg,
     paddingBottom: spacing.sm,
   },
   choice: {
@@ -123,13 +137,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingLeft: spacing.lg + 30 + spacing.md,
+    paddingRight: spacing.lg,
+    paddingVertical: spacing.sm + 2,
   },
   choiceTexts: {
     flex: 1,
   },
-  pressed: {
-    opacity: 0.6,
+  check: {
+    width: 22,
+    alignItems: 'center',
   },
 });

@@ -90,6 +90,8 @@ export const settings = {
   walkSlow: 'Tranquille',
   walkNormal: 'Normale',
   walkFast: 'Rapide',
+  haptics: 'Retours haptiques',
+  hapticsHint: 'De légères vibrations confirment vos actions.',
 
   locationSection: 'Position',
   locationDevice: 'Position du téléphone',

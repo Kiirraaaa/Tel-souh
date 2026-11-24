@@ -1,6 +1,6 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
-import { Chip, Icon, Text } from '@/components/ui';
+import { Chip, Icon, PressableScale, Text } from '@/components/ui';
 import { trustLevel, type PlaceWithDistance } from '@/features/places/logic';
 import {
   CATEGORY_ICONS,
@@ -13,7 +13,7 @@ import {
 } from '@/features/places/presentation';
 import { reachability, type PrayerName } from '@/features/prayer/prayer-times';
 import { useI18n } from '@/i18n';
-import { HIT_TARGET, radius, spacing, useTheme } from '@/theme';
+import { HIT_TARGET, radius, rounded, spacing, useTheme } from '@/theme';
 
 export type PlaceRowProps = {
   entry: PlaceWithDistance;
@@ -57,8 +57,11 @@ export function PlaceRow({ entry, running, selected = false, onPress, testID }: 
     walkMinutes != null ? t('map.walk', { duration: duration(Math.max(1, walkMinutes)) }) : null;
 
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
+      // A list row: it highlights instead of shrinking.
+      scale={false}
+      dim={false}
       accessibilityRole="button"
       accessibilityLabel={[
         title,
@@ -70,26 +73,21 @@ export function PlaceRow({ entry, running, selected = false, onPress, testID }: 
       ]
         .filter(Boolean)
         .join(', ')}
+      accessibilityState={{ selected }}
       testID={testID}
-      style={({ pressed }) => [
-        styles.row,
-        {
-          backgroundColor: selected ? colors.primarySoft : colors.surface,
-          borderColor: selected ? colors.primary : colors.border,
-          opacity: pressed ? 0.75 : 1,
-        },
-      ]}>
+      style={[styles.row, { backgroundColor: selected ? colors.primarySoft : colors.surface }]}
+      pressedStyle={{ backgroundColor: selected ? colors.primarySoft : colors.surfaceAlt }}>
       <View style={[styles.badge, { backgroundColor: colors[placeColor(place)] }]}>
         <Icon name={CATEGORY_ICONS[place.category]} size={20} rawColor="#FFFFFF" />
       </View>
 
       <View style={styles.body}>
         <View style={styles.titleLine}>
-          <Text variant="bodyStrong" numberOfLines={1} style={styles.title}>
+          <Text variant="headline" numberOfLines={1} style={styles.title}>
             {title}
           </Text>
           {distanceLabel ? (
-            <Text variant="smallStrong" color="textSecondary">
+            <Text variant="subhead" color="textSecondary" style={styles.tabular}>
               {distanceLabel}
             </Text>
           ) : null}
@@ -97,11 +95,11 @@ export function PlaceRow({ entry, running, selected = false, onPress, testID }: 
 
         {subtitle || walkLabel ? (
           <View style={styles.titleLine}>
-            <Text variant="small" color="textSecondary" numberOfLines={1} style={styles.title}>
+            <Text variant="subhead" color="textSecondary" numberOfLines={1} style={styles.title}>
               {subtitle}
             </Text>
             {walkLabel ? (
-              <Text variant="small" color="textSecondary">
+              <Text variant="subhead" color="textSecondary" style={styles.tabular}>
                 {walkLabel}
               </Text>
             ) : null}
@@ -136,8 +134,13 @@ export function PlaceRow({ entry, running, selected = false, onPress, testID }: 
         </View>
       </View>
 
-      <Icon name="chevron-right" size={22} color="textMuted" />
-    </Pressable>
+      <Icon
+        name="chevron-right"
+        size={Platform.OS === 'ios' ? 14 : 20}
+        color="textMuted"
+        weight="semibold"
+      />
+    </PressableScale>
   );
 }
 
@@ -149,9 +152,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingVertical: spacing.md,
     paddingLeft: spacing.md,
-    paddingRight: spacing.sm,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingRight: spacing.md,
+    ...rounded(radius.lg),
   },
   badge: {
     width: 40,
@@ -171,6 +173,9 @@ const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
+  },
+  tabular: {
+    fontVariant: ['tabular-nums'],
   },
   chips: {
     flexDirection: 'row',

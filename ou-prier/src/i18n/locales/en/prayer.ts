@@ -92,6 +92,8 @@ export const settings: Messages['settings'] = {
   walkSlow: 'Relaxed',
   walkNormal: 'Normal',
   walkFast: 'Fast',
+  haptics: 'Haptic feedback',
+  hapticsHint: 'Light vibrations confirm your actions.',
 
   locationSection: 'Position',
   locationDevice: 'Phone position',

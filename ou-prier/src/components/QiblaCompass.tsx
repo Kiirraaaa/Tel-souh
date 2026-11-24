@@ -56,8 +56,8 @@ export function QiblaCompass() {
           style={[
             styles.dial,
             {
-              borderColor: aligned ? colors.success : colors.border,
-              backgroundColor: colors.surfaceAlt,
+              borderColor: aligned ? colors.success : colors.separator,
+              backgroundColor: colors.fill,
             },
             { transform: [{ rotate: `${dialRotation}deg` }] },
           ]}
@@ -65,7 +65,7 @@ export function QiblaCompass() {
           accessibilityRole="image"
           accessibilityLabel={t('prayer.compassAccessibility', { bearing: bearing(qibla) })}
           testID="qibla-dial">
-          <Text variant="smallStrong" color="danger" style={styles.north}>
+          <Text variant="footnoteStrong" color="danger" style={styles.north}>
             {t('compass.N')}
           </Text>
           <View style={[styles.arrowArm, { transform: [{ rotate: `${qibla}deg` }] }]}>
@@ -79,7 +79,7 @@ export function QiblaCompass() {
             ? t('prayer.qiblaBearingFrom', { bearing: bearing(qibla), place: chosenCity })
             : t('prayer.qiblaBearing', { bearing: bearing(qibla) })}
         </Text>
-        <Text variant="small" color={aligned ? 'success' : 'textSecondary'} align="center">
+        <Text variant="subhead" color={aligned ? 'success' : 'textSecondary'} align="center">
           {heading == null
             ? t('prayer.qiblaStatic')
             : aligned
@@ -97,7 +97,7 @@ export function QiblaCompass() {
         ) : null}
         {compassBlocked ? (
           <View style={styles.permission} testID="compass-permission">
-            <Text variant="caption" color="textSecondary" align="center">
+            <Text variant="footnote" color="textSecondary" align="center">
               {t('prayer.compassNeedsLocation')}
             </Text>
             {location.canAskAgain && location.status !== 'unavailable' ? (
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
     width: DIAL,
     height: DIAL,
     borderRadius: radius.pill,
-    borderWidth: 3,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: spacing.sm,

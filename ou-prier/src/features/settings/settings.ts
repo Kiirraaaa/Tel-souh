@@ -14,6 +14,8 @@ export interface Settings {
   distanceUnit: 'system' | 'km' | 'mi';
   /** Used for the walking-time estimates, in km/h. */
   walkingSpeedKmh: number;
+  /** Light vibrations that confirm actions (iPhone and Android; never on the web). */
+  haptics: boolean;
   /** The first-launch introduction has been seen. */
   onboardingDone: boolean;
   /** ISO date at which the user accepted the contribution rules, or null. */
@@ -47,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timeFormat: 'system',
   distanceUnit: 'system',
   walkingSpeedKmh: 4.8,
+  haptics: true,
   onboardingDone: false,
   guidelinesAcceptedAt: null,
   manualLocation: null,
@@ -129,6 +132,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     timeFormat: oneOf(raw.timeFormat, ['system', '24h', '12h'], d.timeFormat),
     distanceUnit: oneOf(raw.distanceUnit, ['system', 'km', 'mi'], d.distanceUnit),
     walkingSpeedKmh: speed,
+    haptics: typeof raw.haptics === 'boolean' ? raw.haptics : d.haptics,
     onboardingDone: raw.onboardingDone === true,
     guidelinesAcceptedAt:
       typeof raw.guidelinesAcceptedAt === 'string' &&

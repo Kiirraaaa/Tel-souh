@@ -40,7 +40,7 @@ import { useI18n, type TKey } from '@/i18n';
 import { confirmAsync, directionsUrl, openLink, shareText } from '@/lib/actions';
 import { APP_URL } from '@/lib/config';
 import { leaveScreen } from '@/lib/navigation';
-import { radius, spacing, useTheme } from '@/theme';
+import { radius, rounded, spacing, useTheme } from '@/theme';
 
 const TILES = getDefaultTiles();
 
@@ -263,7 +263,7 @@ export default function PlaceScreen() {
         </Card>
       ) : null}
 
-      <View style={[styles.map, { borderColor: colors.border }]}>
+      <View style={[styles.map, { backgroundColor: colors.surfaceAlt }]}>
         <PlacesMap
           markers={markers}
           selectedId={place.id}
@@ -485,8 +485,7 @@ const styles = StyleSheet.create({
   },
   map: {
     height: 180,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
+    ...rounded(radius.lg),
     overflow: 'hidden',
   },
   confirm: {

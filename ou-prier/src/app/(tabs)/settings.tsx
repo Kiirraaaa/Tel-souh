@@ -132,7 +132,7 @@ export default function SettingsScreen() {
               testID="setting-madhab"
             />
           </View>
-          <RowDivider />
+          <RowDivider inset="text" />
           <ChoiceRow
             title={t('settings.highLatitude')}
             icon="weather-night"
@@ -170,7 +170,7 @@ export default function SettingsScreen() {
               testID="setting-theme"
             />
           </View>
-          <RowDivider />
+          <RowDivider inset="text" />
           <View style={styles.inline}>
             <Text variant="body">{t('settings.timeFormat')}</Text>
             <SegmentedControl
@@ -185,7 +185,7 @@ export default function SettingsScreen() {
               testID="setting-time"
             />
           </View>
-          <RowDivider />
+          <RowDivider inset="text" />
           <View style={styles.inline}>
             <Text variant="body">{t('settings.distanceUnit')}</Text>
             <SegmentedControl
@@ -200,7 +200,7 @@ export default function SettingsScreen() {
               testID="setting-distance"
             />
           </View>
-          <RowDivider />
+          <RowDivider inset="text" />
           <View style={styles.inline}>
             <Text variant="body">{t('settings.walkingSpeed')}</Text>
             <SegmentedControl
@@ -333,7 +333,11 @@ async function openMail(address: string): Promise<void> {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={styles.section}>
-      <Text variant="smallStrong" color="textSecondary" accessibilityRole="header">
+      <Text
+        variant="footnote"
+        color="textSecondary"
+        accessibilityRole="header"
+        style={styles.sectionTitle}>
         {title}
       </Text>
       {children}
@@ -342,6 +346,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
+  // Lined up with the text of the rows below, as iOS section headers are.
+  sectionTitle: {
+    paddingHorizontal: spacing.lg,
+  },
   section: {
     gap: spacing.sm,
   },
