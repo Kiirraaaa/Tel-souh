@@ -6,6 +6,7 @@ import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
+import { baseStackOptions } from '@/components/navigation/chrome';
 import { LocationProvider } from '@/features/location/LocationProvider';
 import { PlacesProvider } from '@/features/places/PlacesProvider';
 import { SettingsProvider, useSettings } from '@/features/settings/SettingsProvider';
@@ -76,14 +77,8 @@ function Navigation() {
   return (
     <ThemeProvider value={navigationTheme}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: colors.background },
-          headerTintColor: colors.text,
-          headerShadowVisible: false,
-          headerBackTitle: t('common.back'),
-          contentStyle: { backgroundColor: colors.background },
-        }}>
+      {/* Monochrome bars, no hairline, bare back chevron; glass on iOS 26 (see chrome.ts). */}
+      <Stack screenOptions={baseStackOptions(colors, t('common.back'))}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: t('common.appName') }} />
         <Stack.Screen name="welcome" options={{ headerShown: false, title: t('common.appName') }} />
         <Stack.Screen name="place/[id]" options={{ title: '' }} />
