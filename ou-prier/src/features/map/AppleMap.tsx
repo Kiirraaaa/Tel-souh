@@ -37,20 +37,22 @@ import { useMotion } from '@/theme';
 import type { NativeMaps } from './apple-native';
 import {
   APPLE_MAX_MARKERS,
+  MARGIN_PROBE_MIN_INSET,
   MoveTracker,
   PressFilter,
   ReadyQueue,
   RegionGate,
+  appleMargins,
   planSelection,
   prepareMarkers,
   type ShownSelection,
 } from './apple-core';
 import { READY_TIMEOUT_MS, engineFailure, watchdogShouldRun } from './engine';
 import {
-  mapRegionForZoom,
-  mapRegionFromNative,
+  mapRegionFromApple,
+  nativeRegionToShow,
   planFitBounds,
-  regionForZoom,
+  usableInset,
   type NativeRegion,
   type Size,
 } from './region';
@@ -81,9 +83,22 @@ import type {
  *   the first region is computed from the initial centre and zoom (`RegionGate`).
  * - `animateToRegion(region, ms)`: `ms = 0` moves without animation (Reduce Motion).
  *   `fitToCoordinates` is MapKit's `setVisibleMapRect:edgePadding:animated:`.
- * - `mapPadding` sets MapKit's `layoutMargins`: the Apple logo and the Legal link stay in the
- *   uncovered part, and (per the toolbox, unverified on a device) MapKit centres programmatic
- *   moves there too.
+ * - `mapPadding` sets MapKit's `layoutMargins` (`AIRMap setMapPadding:`), and nothing else:
+ *   the Apple logo and the Legal link stay in the uncovered part. What MapKit then means by
+ *   "region" (the whole view, or only the part inside the margins) is not in that code, so it
+ *   is MEASURED: after a region change, `pointForCoordinate` (new architecture: the
+ *   `RNMapsAirModule` TurboModule → `AIRMap getPointForCoordinates:` →
+ *   `convertCoordinate:toPointToView:self`, i.e. points in the map view itself) says where the
+ *   reported centre is drawn — in the middle of the whole view or of the uncovered part. The
+ *   answer is kept for the session (`appleMargins`, `apple-core.ts`); until it is known the
+ *   uncovered part is assumed. Every conversion goes through `region.ts` under that answer:
+ *   reported regions become the WHOLE map plus `coveredBottom` (the contract of `types.ts`),
+ *   and `flyTo` asks for the region that draws its target in the middle of the uncovered part
+ *   at the zoom asked for (`nativeRegionToShow`).
+ * - `fitToCoordinates` is `setVisibleMapRect:edgePadding:animated:` on a polyline through the
+ *   coordinates; whether MapKit adds its layout margins to that edge padding is not in the
+ *   library's code either, so with a covered bottom it is not used (`planFitBounds` computes
+ *   the region instead).
  * - Markers without children and without image are MapKit's own balloons
  *   (`MKMarkerAnnotationView`). Their `displayPriority`, `zIndex` and title visibility are
  *   copied to the balloon once, when it is created: later changes are ignored by the native
@@ -167,6 +182,23 @@ export function AppleMap({ ref, maps, style, testID, ...props }: Props) {
   const [presses] = useState(() => new PressFilter());
   const [moves] = useState(() => new MoveTracker());
 
+  /** Points covered at the bottom that count (none in pick mode), for this size. */
+  const coveredFor = useCallback(
+    (current: Size | null) =>
+      pickMode || !current ? 0 : usableInset(bottomInset ?? 0, current.height),
+    [bottomInset, pickMode],
+  );
+  const covered = coveredFor(size);
+  /** The inset in force, for answers that arrive later (measurements). */
+  const coveredRef = useRef(covered);
+  useEffect(() => {
+    coveredRef.current = covered;
+  }, [covered]);
+  /** The last region MapKit reported, to convert it again once the behaviour is measured. */
+  const lastNative = useRef<Region | null>(null);
+  /** Bumped by every move: a measurement answered after a newer move is ignored. */
+  const probeSeq = useRef(0);
+
   /* ---------- size and start ---------- */
 
   const onLayout = useCallback(
@@ -179,12 +211,20 @@ export function AppleMap({ ref, maps, style, testID, ...props }: Props) {
           ? previous
           : { width, height },
       );
+      // The initial centre is drawn in the middle of the uncovered part, as `flyTo` does.
       setInitialRegion(
         (previous) =>
-          previous ?? regionForZoom(initialCenter, initialZoom ?? DEFAULT_ZOOM, { width, height }),
+          previous ??
+          nativeRegionToShow(
+            initialCenter,
+            initialZoom ?? DEFAULT_ZOOM,
+            { width, height },
+            coveredFor({ width, height }),
+            appleMargins.mode,
+          ),
       );
     },
-    [initialCenter, initialZoom],
+    [coveredFor, initialCenter, initialZoom],
   );
 
   /* ---------- the imperative handle, queued until ready ---------- */
@@ -201,13 +241,25 @@ export function AppleMap({ ref, maps, style, testID, ...props }: Props) {
             command.zoom != null && Number.isFinite(command.zoom)
               ? command.zoom
               : (lastRegion.current?.zoom ?? initialZoom ?? DEFAULT_ZOOM);
-          const region = regionForZoom(command.center, zoom, current);
+          const region = nativeRegionToShow(
+            command.center,
+            zoom,
+            current,
+            coveredFor(current),
+            appleMargins.mode,
+          );
           if (!region) return;
           moves.programmatic(now());
           map.animateToRegion(region, reduceMotion ? 0 : MOVE_MS);
           return;
         }
-        const plan = planFitBounds(command.bounds, command.paddingPx, current);
+        const plan = planFitBounds(
+          command.bounds,
+          command.paddingPx,
+          current,
+          coveredFor(current),
+          appleMargins.mode,
+        );
         if (!plan) return;
         moves.programmatic(now());
         if (plan.kind === 'coordinates') {
@@ -223,7 +275,7 @@ export function AppleMap({ ref, maps, style, testID, ...props }: Props) {
         console.warn('[map] Apple map command failed', error);
       }
     },
-    [initialZoom, moves, reduceMotion],
+    [coveredFor, initialZoom, moves, reduceMotion],
   );
 
   useEffect(() => {
@@ -246,15 +298,30 @@ export function AppleMap({ ref, maps, style, testID, ...props }: Props) {
     setReady(true);
     onReady?.();
     const current = sizeRef.current;
+    // What MapKit would report for the initial region, until it reports one itself.
+    const inset = coveredFor(current);
     const first = gate.open(
-      current ? mapRegionForZoom(initialCenter, initialZoom ?? DEFAULT_ZOOM, current) : null,
+      current
+        ? mapRegionFromApple(
+            nativeRegionToShow(
+              initialCenter,
+              initialZoom ?? DEFAULT_ZOOM,
+              current,
+              inset,
+              appleMargins.mode,
+            ),
+            current,
+            inset,
+            appleMargins.mode,
+          )
+        : null,
     );
     if (first) {
       lastRegion.current = first;
       onRegionChange?.(first);
     }
     queue.markReady();
-  }, [gate, initialCenter, initialZoom, onReady, onRegionChange, queue]);
+  }, [coveredFor, gate, initialCenter, initialZoom, onReady, onRegionChange, queue]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) =>
@@ -292,6 +359,7 @@ export function AppleMap({ ref, maps, style, testID, ...props }: Props) {
   }));
 
   const onRegionChangeStart = useCallback(() => {
+    probeSeq.current += 1;
     moves.start(now(), queue.ready);
     if (pickMode) lift.set(withSpring(1, spring('micro')));
   }, [lift, moves, pickMode, queue, spring]);
@@ -303,12 +371,59 @@ export function AppleMap({ ref, maps, style, testID, ...props }: Props) {
         lift.set(withSpring(0, spring('snappy')));
         if (haptic) haptics.snap();
       }
-      const region = mapRegionFromNative(native, sizeRef.current);
+      const current = sizeRef.current;
+      const inset = coveredRef.current;
+      const region = mapRegionFromApple(native, current, inset, appleMargins.mode);
       if (!region) return;
+      lastNative.current = native;
       lastRegion.current = region;
       if (markers.length > APPLE_MAX_MARKERS) setCullCenter(region.center);
       const out = gate.offer(region);
       if (out) onRegionChange?.(out);
+
+      // Until it is known, measure where MapKit draws the centre it just reported.
+      const map = mapRef.current;
+      if (
+        appleMargins.known ||
+        !current ||
+        inset < MARGIN_PROBE_MIN_INSET ||
+        typeof map?.pointForCoordinate !== 'function'
+      ) {
+        return;
+      }
+      probeSeq.current += 1;
+      const seq = probeSeq.current;
+      let measurement: ReturnType<MapViewType['pointForCoordinate']>;
+      try {
+        measurement = map.pointForCoordinate({
+          latitude: native.latitude,
+          longitude: native.longitude,
+        });
+      } catch {
+        // The native call itself was refused: keep the assumption, never break the map for it.
+        return;
+      }
+      measurement
+        .then((point) => {
+          // A newer move, another inset or another size: this answer says nothing any more.
+          if (seq !== probeSeq.current || coveredRef.current !== inset) return;
+          const latest = sizeRef.current;
+          if (!latest || latest.width !== current.width || latest.height !== current.height) {
+            return;
+          }
+          if (!mapRef.current) return;
+          if (!appleMargins.observe(point, current, inset)) return;
+          // The behaviour was not the one assumed: say again where the map really is.
+          if (lastNative.current !== native) return;
+          const fixed = mapRegionFromApple(native, current, inset, appleMargins.mode);
+          if (!fixed) return;
+          lastRegion.current = fixed;
+          const again = gate.offer(fixed);
+          if (again) onRegionChange?.(again);
+        })
+        .catch(() => {
+          // Not available (old architecture, view not registered yet): keep the assumption.
+        });
     },
     [gate, lift, markers.length, moves, onRegionChange, pickMode, spring],
   );
@@ -384,10 +499,8 @@ export function AppleMap({ ref, maps, style, testID, ...props }: Props) {
     shownSelection.current = next;
   }, [ready, selectedId, shown, tapCount]);
 
-  const mapPadding = useMemo(
-    () => ({ top: 0, left: 0, right: 0, bottom: pickMode ? 0 : Math.max(0, bottomInset ?? 0) }),
-    [bottomInset, pickMode],
-  );
+  // The same usable inset as every conversion (none in pick mode, as before).
+  const mapPadding = useMemo(() => ({ top: 0, left: 0, right: 0, bottom: covered }), [covered]);
 
   const showCredit = shown.length > 0 && !pickMode;
   const openCopyright = useCallback(() => {

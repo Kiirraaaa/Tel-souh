@@ -993,6 +993,169 @@ try {
     }
   });
 
+  console.log('map: directions, the sheet and the view');
+  {
+    // A phone of its own: its clock is moved forward, which the rest of the walk must not see.
+    const phone = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      locale: 'fr-CA',
+      timezoneId: 'America/Toronto',
+      geolocation: HERE,
+      permissions: ['geolocation'],
+    });
+    await wire(phone);
+    await phone.addInitScript(() => {
+      // Every message the map page sends (in the app) and receives (in the page).
+      window.__mapEvents = [];
+      window.__mapCommands = [];
+      window.addEventListener('message', (event) => {
+        const data = event.data;
+        if (!data || data.channel !== 'ou-prier-map') return;
+        if (data.event) window.__mapEvents.push(data.event);
+        if (data.command) window.__mapCommands.push(data.command);
+      });
+      // The phone's maps app, for directions: only remember where it was asked to go.
+      window.open = (url) => {
+        window.__opened = String(url);
+        return null;
+      };
+      if (window.top === window && !localStorage.getItem('ouprier:settings.v1'))
+        localStorage.setItem('ouprier:settings.v1', JSON.stringify({ onboardingDone: true }));
+    });
+    const other = await phone.newPage();
+    other.on('pageerror', (error) => errors.push(String(error)));
+    await other.clock.install({ time: NOON });
+    const oid = (testId) => other.getByTestId(testId);
+    const frame = () => other.frameLocator('[data-testid="map-screen"] iframe');
+    const run = async (ms = 1200) => {
+      await other.clock.runFor(ms);
+      await other.waitForTimeout(250);
+    };
+    const detent = async () =>
+      Number(await oid('places-sheet-handle').getAttribute('aria-valuenow'));
+    const mapEvents = () =>
+      other.evaluate(() =>
+        window.__mapEvents.filter((e) => e.type === 'regionChange').map((e) => e.region),
+      );
+    const mapCommands = async () => {
+      const handle = await other.locator('[data-testid="map-screen"] iframe').elementHandle();
+      return (await handle.contentFrame()).evaluate(() => window.__mapCommands);
+    };
+    const merc = (lat) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+    try {
+      await other.goto(origin);
+      await oid('map-screen').waitFor();
+      await frame().locator('.pu-dot').waitFor();
+      await run();
+      await other.locator('[data-testid^="place-row-osm:"]').first().waitFor();
+
+      await check(
+        'directions from the place card close it, and the question comes back on the map',
+        async () => {
+          await frame().locator('.pm[title="Musalla Concordia"]').click();
+          await oid('selected-place').waitFor();
+          await oid('selected-directions').click();
+          await oid('selected-place').waitFor({ state: 'detached' });
+          const opened = await other.evaluate(() => window.__opened);
+          expect(/google\.com\/maps\/dir\//.test(opened ?? ''), `directions opened: ${opened}`);
+          expect((await oid('visit-yes').count()) === 0, 'asked before the person could go');
+          await other.clock.fastForward('11:00');
+          await oid('visit-yes').waitFor();
+          const screen = await oid('map-screen').boundingBox();
+          const sheetTop = (await oid('places-sheet-handle').boundingBox()).y;
+          const yes = await oid('visit-yes').boundingBox();
+          expect(
+            yes.y >= sheetTop && yes.y + yes.height <= screen.y + screen.height,
+            `the question is not in the visible part of the sheet (at ${Math.round(yes.y)})`,
+          );
+          expect(
+            (await text(oid('places-sheet'))).includes(
+              'Avez-vous pu prier à « Musalla Concordia »',
+            ),
+            'the question names another place',
+          );
+          await oid('visit-yes').click();
+          await oid('visit-notice').waitFor();
+          expect((await oid('visit-yes').count()) === 0, 'the question stayed after the answer');
+        },
+      );
+
+      await check(
+        'moving the sheet after a selection leaves the map where the person put it',
+        async () => {
+          expect((await detent()) === 1, `detent: ${await detent()}`);
+          await frame().locator('.pm[title="Musalla Concordia"]').click();
+          await oid('selected-place').waitFor();
+          await run();
+          // Two strokes to the left: the place goes off the screen.
+          for (let i = 0; i < 2; i++) {
+            await other.mouse.move(350, 300);
+            await other.mouse.down();
+            await other.mouse.move(150, 300, { steps: 10 });
+            await other.mouse.up();
+            await run(400);
+          }
+          await run();
+          const panned = (await mapEvents()).at(-1);
+          expect(
+            panned.bounds.west > -73.5751,
+            `the place is still in view after the pan: ${JSON.stringify(panned.bounds)}`,
+          );
+          const flyTos = (await mapCommands()).filter((c) => c.type === 'flyTo').length;
+          const seen = (await mapEvents()).length;
+          // Half → full → collapsed.
+          await oid('places-sheet-handle').click();
+          await oid('places-sheet-handle').click();
+          await other.waitForTimeout(900);
+          await run(2000);
+          expect((await detent()) === 0, `detent: ${await detent()}`);
+          expect(await oid('selected-place').isVisible(), 'the selection was lost');
+          const after = (await mapEvents()).slice(seen);
+          expect(
+            after.every(
+              (e) =>
+                Math.abs(e.center.lat - panned.center.lat) < 1e-9 &&
+                Math.abs(e.center.lng - panned.center.lng) < 1e-9,
+            ),
+            `the map moved: ${JSON.stringify(after.map((e) => e.center))}`,
+          );
+          const flyTosAfter = (await mapCommands()).filter((c) => c.type === 'flyTo').length;
+          expect(flyTosAfter === flyTos, `the map was sent ${flyTosAfter - flyTos} move(s)`);
+        },
+      );
+
+      await check(
+        '"+" starts from the middle of what is visible once the sheet has moved',
+        async () => {
+          await oid('selected-close').click();
+          await oid('selected-place').waitFor({ state: 'detached' });
+          const view = (await mapEvents()).at(-1);
+          const screen = await oid('map-screen').boundingBox();
+          const covered =
+            screen.y + screen.height - (await oid('places-sheet-handle').boundingBox()).y;
+          // The view was reported with the sheet at half height; it is collapsed now.
+          expect(
+            Math.abs(view.coveredBottom - covered) > 50,
+            `reported ${view.coveredBottom}, covered ${covered}: nothing to tell apart`,
+          );
+          await oid('add-place').click();
+          await other.waitForURL(/\/add\?/);
+          const params = new URL(other.url()).searchParams;
+          const lat = Number(params.get('lat'));
+          const lng = Number(params.get('lng'));
+          const perDegree = (256 * 2 ** view.zoom) / 360;
+          const above = (merc(lat) - merc(view.center.lat)) * perDegree;
+          expect(
+            Math.abs(above - covered / 2) <= 3 && Math.abs(lng - view.center.lng) < 1e-9,
+            `start ${Math.round(above)} pt above the map centre, expected ${Math.round(covered / 2)}`,
+          );
+        },
+      );
+    } finally {
+      await phone.close();
+    }
+  }
+
   console.log('whole session');
   await check('no script error, and no request to an unexpected host', async () => {
     expect(errors.length === 0, errors.slice(0, 3).join(' | '));

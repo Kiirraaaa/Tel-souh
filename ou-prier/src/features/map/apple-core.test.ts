@@ -1,9 +1,12 @@
 import {
   MAP_TAP_AFTER_MARKER_MS,
+  MARGIN_PROBE_MIN_INSET,
+  MarginBehaviour,
   MoveTracker,
   PressFilter,
   ReadyQueue,
   RegionGate,
+  classifyMargins,
   planSelection,
   prepareMarkers,
 } from './apple-core';
@@ -233,5 +236,61 @@ describe('prepareMarkers', () => {
         (m) => m.id,
       ),
     ).toEqual(['east']);
+  });
+});
+
+describe('classifyMargins', () => {
+  const size = { width: 390, height: 844 };
+  const inset = 358;
+
+  it("tells where MapKit draws the region's centre: middle of the uncovered part, or of the view", () => {
+    expect(classifyMargins({ x: 195, y: (844 - 358) / 2 + 3 }, size, inset)).toBe('inner');
+    expect(classifyMargins({ x: 195.5, y: 844 / 2 - 2 }, size, inset)).toBe('whole');
+  });
+
+  it('cannot tell from a small inset, a moved map, a point near neither, or nonsense', () => {
+    const small = MARGIN_PROBE_MIN_INSET - 1;
+    expect(classifyMargins({ x: 195, y: (844 - small) / 2 }, size, small)).toBeNull();
+    expect(classifyMargins({ x: 230, y: 243 }, size, inset)).toBeNull();
+    expect(classifyMargins({ x: 195, y: 332 }, size, inset)).toBeNull();
+    expect(classifyMargins({ x: '195', y: 243 }, size, inset)).toBeNull();
+    expect(classifyMargins({ x: Number.NaN, y: 243 }, size, inset)).toBeNull();
+    expect(classifyMargins(null, size, inset)).toBeNull();
+    expect(classifyMargins({ x: 195, y: 243 }, null, inset)).toBeNull();
+  });
+});
+
+describe('MarginBehaviour', () => {
+  const size = { width: 390, height: 844 };
+  const inner = { x: 195, y: 243 };
+  const whole = { x: 195, y: 422 };
+
+  it('assumes the uncovered part until measured', () => {
+    const margins = new MarginBehaviour();
+    expect(margins.mode).toBe('inner');
+    expect(margins.known).toBe(false);
+  });
+
+  it('decides after two agreeing measurements, says when the mode changed, then keeps it', () => {
+    const margins = new MarginBehaviour();
+    expect(margins.observe(whole, size, 358)).toBe(false);
+    expect(margins.mode).toBe('inner');
+    expect(margins.observe(whole, size, 358)).toBe(true);
+    expect(margins.mode).toBe('whole');
+    expect(margins.known).toBe(true);
+    expect(margins.observe(inner, size, 358)).toBe(false);
+    expect(margins.observe(inner, size, 358)).toBe(false);
+    expect(margins.mode).toBe('whole');
+  });
+
+  it('confirming the assumption changes nothing; a stray reading starts the count again', () => {
+    const margins = new MarginBehaviour();
+    expect(margins.observe(whole, size, 358)).toBe(false);
+    expect(margins.observe(inner, size, 358)).toBe(false);
+    expect(margins.known).toBe(false);
+    expect(margins.observe({ x: 300, y: 422 }, size, 358)).toBe(false);
+    expect(margins.observe(inner, size, 358)).toBe(false);
+    expect(margins.known).toBe(true);
+    expect(margins.mode).toBe('inner');
   });
 });

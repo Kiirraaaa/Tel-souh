@@ -74,7 +74,16 @@ export function MapSheet({
 
   const sheetSpring = motion.spring('sheet');
   const flingSpring = motion.spring('sheetFling');
+  // `motion.spring()` builds a new object on every call. The settle effect below reads the
+  // latest one through this ref instead of depending on it: if it were a dependency, any
+  // re-render of the screen while the sheet animates or is dragged would make it jump to its
+  // detent. The ref is updated first (effects run in order).
+  const settleSpring = useRef(sheetSpring);
+  useEffect(() => {
+    settleSpring.current = sheetSpring;
+  });
 
+  // Runs only when the detent or the heights change.
   useEffect(() => {
     currentIndex.current = index;
     const target = [collapsed, half, full][index];
@@ -87,9 +96,9 @@ export function MapSheet({
     }
     settledByDrag.current = null;
     // A new detent animates; new heights for the same detent (first layout, rotation) jump.
-    if (indexChanged && !first) position.set(withSpring(target, sheetSpring));
+    if (indexChanged && !first) position.set(withSpring(target, settleSpring.current));
     else position.set(target);
-  }, [index, collapsed, half, full, position, sheetSpring]);
+  }, [index, collapsed, half, full, position]);
 
   const onDragEnd = (target: SheetIndex) => {
     if (target === currentIndex.current) return;

@@ -26,7 +26,7 @@ import {
   sheetHeights,
   type SheetIndex,
 } from '@/components/map/sheet-logic';
-import { needsRecentre, visibleCenter } from '@/components/map/viewport';
+import { insetOfView, needsRecentre, visibleCenter } from '@/components/map/viewport';
 import { useTabBottomInset } from '@/components/navigation/tab-insets';
 import { PlaceRow } from '@/components/PlaceRow';
 import { PrayerBanner } from '@/components/PrayerBanner';
@@ -106,8 +106,11 @@ export default function MapScreen() {
   /** What to say after the answer to "were you able to pray there?", for a few seconds. */
   const [visitNotice, setVisitNotice] = useState<'thanks' | 'noted' | 'failed' | null>(null);
   const [answering, setAnswering] = useState(false);
-  /** The link of the selected place, when sharing copied it (browsers without a share sheet). */
-  const [copiedLink, setCopiedLink] = useState<string | null>(null);
+  /**
+   * The link sharing copied (browsers without a share sheet), with the place it is for: the
+   * share may finish after another place was selected, and must not show on that one's card.
+   */
+  const [copied, setCopied] = useState<{ placeId: string; link: string } | null>(null);
 
   /* ---- Layout: a bottom sheet on phones, a side panel on wide screens ---- */
   // The map tab's own size (on iPhone it runs behind the tab bar, so it is the window's).
@@ -255,32 +258,54 @@ export default function MapScreen() {
     (id: string) => {
       if (id !== selectedId) haptics.selection();
       setSelectedId(id);
-      setCopiedLink(null);
+      setCopied(null);
       setSheetIndex((current) => (current === COLLAPSED ? HALF : current));
     },
     [selectedId],
   );
   const deselect = useCallback(() => {
     setSelectedId(null);
-    setCopiedLink(null);
+    setCopied(null);
   }, []);
 
+  // Asking for directions (from the place card, or from the place's page opened from it)
+  // closes the card: "were you able to pray there?" lives at the top of the list, which the
+  // card hides, and the person comes back to the map to find it there.
+  const visitAt = settings.pendingVisit?.at ?? null;
+  const [seenVisitAt, setSeenVisitAt] = useState(visitAt);
+  if (visitAt !== seenVisitAt) {
+    setSeenVisitAt(visitAt);
+    if (visitAt != null && selectedId != null) {
+      setSelectedId(null);
+      setCopied(null);
+    }
+  }
+
+  // What the recentring below needs to know about the layout, read when a place is selected
+  // but never a reason to move the map by itself: moving the sheet or resizing the window
+  // afterwards must leave the map where the person put it. Updated before the effect below
+  // runs (effects run in order).
+  const layout = useRef({ mapInset, controlsRowTop, width: screen.width, height: screen.height });
+  useEffect(() => {
+    layout.current = { mapInset, controlsRowTop, width: screen.width, height: screen.height };
+  });
+
   // After the render that shows the card: the map was told the new inset first (its effects
-  // run before this one), so the place lands in the part the sheet leaves visible.
+  // run before this one), and `mapInset` is already the height the sheet is about to have (a
+  // tap with the sheet collapsed raises it in the same render), so the place lands in the
+  // part the sheet leaves visible.
   const selectedLat = selectedEntry?.place.lat;
   const selectedLng = selectedEntry?.place.lng;
   // A place the user just tapped is usually in view: the map moves only if the sheet (or the
-  // controls at the top) would hide it.
-  const screenWidth = screen.width;
-  const screenHeight = screen.height;
+  // controls at the top) would hide it. Runs when the selection changes, and only then.
   useEffect(() => {
     if (selectedId == null || selectedLat == null || selectedLng == null) return;
     const point = { lat: selectedLat, lng: selectedLng };
     const view = lastRegion.current;
-    const size = { width: screenWidth, height: screenHeight };
-    if (view && !needsRecentre(point, view, size, mapInset, controlsRowTop)) return;
+    const { width, height, mapInset: inset, controlsRowTop: topClear } = layout.current;
+    if (view && !needsRecentre(point, view, { width, height }, inset, topClear)) return;
     map.current?.flyTo(point);
-  }, [selectedId, selectedLat, selectedLng, mapInset, controlsRowTop, screenWidth, screenHeight]);
+  }, [selectedId, selectedLat, selectedLng]);
 
   const onLocate = useCallback(async () => {
     if (location.position) {
@@ -304,9 +329,7 @@ export default function MapScreen() {
           ? visibleCenter(
               region,
               { width: screen.width, height: screen.height },
-              // The inset the map had when it drew this view (the first view is drawn before
-              // the map hears about the sheet); Apple's map does not say: the current one.
-              region.coveredBottom ?? mapInset,
+              insetOfView(region.coveredBottom, mapInset),
             )
           : null) ??
         effective;
@@ -592,15 +615,20 @@ export default function MapScreen() {
     <PlaceCard
       entry={selectedEntry}
       running={running}
-      copiedLink={copiedLink}
+      copiedLink={copied?.placeId === selectedEntry.place.id ? copied.link : null}
+      // Recording the visit closes this card (see `seenVisitAt` above).
       onDirections={() =>
         openDirections(selectedEntry.place, placeTitle(selectedEntry.place, t), update)
       }
       onDetails={() => openPlace(selectedEntry.place.id)}
       onShare={() => {
-        const title = placeTitle(selectedEntry.place, t);
-        void sharePlace(selectedEntry.place, t('place.shareText', { name: title })).then(
-          setCopiedLink,
+        const { place } = selectedEntry;
+        const title = placeTitle(place, t);
+        // The answer is kept with the place it is for; the card shows it only on that place.
+        void sharePlace(place, t('place.shareText', { name: title })).then((link) =>
+          setCopied((current) =>
+            link ? { placeId: place.id, link } : current?.placeId === place.id ? null : current,
+          ),
         );
       }}
       onClose={deselect}

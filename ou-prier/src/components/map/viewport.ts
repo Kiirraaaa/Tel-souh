@@ -49,6 +49,23 @@ export function visibleCenter(region: ViewRegion, size: ViewSize, bottomInset: n
 }
 
 /**
+ * The inset to use with `visibleCenter` for the view the map last reported, given the inset
+ * the map has now (`current`) and the one it reported with that view (`reported`, when the
+ * engine says).
+ *
+ * The sheet covers `current` points now, whatever it covered when the view was reported: the
+ * sheet can move without the map moving, so the reported value is stale as soon as it has.
+ * One exception: a view reported with nothing covered (`0`) while something is covered now is
+ * the very first view, drawn before the inset reached the map (it is not reported again until
+ * the map moves). That view was aimed at the whole map — its centre is where the map was told
+ * to open, usually the person's position — so its middle is the region's own centre.
+ */
+export function insetOfView(reported: number | undefined, current: number): number {
+  if (reported === 0) return 0;
+  return Math.max(0, current);
+}
+
+/**
  * Whether the map must move to show `point` once the sheet covers `bottomInset` points: true
  * when it would sit under the sheet, under the controls at the top (`topClear`: where the map
  * is free again), or off the map. A place the user just tapped is usually in view already, and

@@ -1,4 +1,10 @@
-import { needsRecentre, pointOnScreen, visibleCenter, type ViewRegion } from './viewport';
+import {
+  insetOfView,
+  needsRecentre,
+  pointOnScreen,
+  visibleCenter,
+  type ViewRegion,
+} from './viewport';
 
 /** A 400×800 map around Montréal, as the page would report it at about zoom 15. */
 const SIZE = { width: 400, height: 800 };
@@ -93,5 +99,24 @@ describe('needsRecentre', () => {
     expect(needsRecentre(at(120), REGION, SIZE, 400, 100)).toBe(true);
     expect(needsRecentre({ lat: 45.6, lng: -73.57 }, REGION, SIZE, 0, 0)).toBe(true);
     expect(needsRecentre({ lat: 45.5, lng: -73.4 }, REGION, SIZE, 0, 0)).toBe(true);
+  });
+});
+
+describe('insetOfView', () => {
+  it('uses the inset the map has now, not the one reported with an older view', () => {
+    // Reported at half height (358), the sheet has since been collapsed (120).
+    expect(insetOfView(358, 120)).toBe(120);
+    expect(insetOfView(120, 358)).toBe(358);
+    // Apple's map reports nothing: the current inset.
+    expect(insetOfView(undefined, 200)).toBe(200);
+  });
+
+  it('keeps the first view, drawn before the inset reached the map, aimed at the whole map', () => {
+    expect(insetOfView(0, 358)).toBe(0);
+  });
+
+  it('never gives a negative inset', () => {
+    expect(insetOfView(undefined, -5)).toBe(0);
+    expect(insetOfView(200, -5)).toBe(0);
   });
 });

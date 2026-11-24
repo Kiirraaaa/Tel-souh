@@ -7,9 +7,16 @@ centres communautaires — en plus des mosquées et salles de prière déjà car
 Elle répond à une question précise : *« Il me reste 25 minutes avant la fin de Dhuhr. Où
 puis-je prier, à pied, d'ici là ? »*
 
-| Carte et lieux proches | Fiche d'un lieu | Ajouter un lieu | Horaires et qibla | Thème sombre |
-| --- | --- | --- | --- | --- |
-| ![Carte](docs/captures/carte.png) | ![Lieu](docs/captures/lieu.png) | ![Ajout](docs/captures/ajout.png) | ![Prières](docs/captures/prieres.png) | ![Sombre](docs/captures/carte-sombre.png) |
+| Carte et lieux proches | Fiche d'un lieu | Ajouter un lieu | Horaires de prière |
+| --- | --- | --- | --- |
+| ![Carte](docs/captures/carte.png) | ![Lieu](docs/captures/lieu.png) | ![Ajout](docs/captures/ajout.png) | ![Prières](docs/captures/prieres.png) |
+
+| Boussole de la qibla | Réglages | Recherche d'une ville | Thème sombre |
+| --- | --- | --- | --- |
+| ![Qibla](docs/captures/qibla.png) | ![Réglages](docs/captures/reglages.png) | ![Recherche](docs/captures/recherche.png) | ![Sombre](docs/captures/carte-sombre.png) |
+
+*Captures prises dans un navigateur, à la taille d'un iPhone. Sur un iPhone, le fond de carte
+est celui de Plans d'Apple et la barre d'onglets est celle du système.*
 
 ## Ce que fait l'application
 
@@ -28,6 +35,11 @@ puis-je prier, à pied, d'ici là ? »*
   choisit OpenStreetMap dans les réglages ; OpenStreetMap sur Android et sur le web — voit donc
   le quartier affiché ; c'est dit dans l'application).
 - Français et anglais, thème clair et sombre, utilisable hors ligne pour les zones déjà vues.
+- **Une interface pensée comme une application d'Apple** : barre d'onglets et en-têtes du
+  système avec grands titres, carte Plans d'Apple sur iPhone, feuille qu'on tire vers le haut
+  comme dans Plans, animations à ressort, retours haptiques (désactivables), effet de verre ou
+  de flou sur ce qui flotte au-dessus de la carte, icônes SF Symbols sur iPhone. Les réglages
+  d'accessibilité « Réduire les animations » et « Réduire la transparence » sont respectés.
 
 ## L'essayer
 
@@ -70,11 +82,11 @@ Vérifié automatiquement :
 
 | Quoi | Commande | Résultat |
 | --- | --- | --- |
-| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 238 tests |
+| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 434 tests |
 | Types et analyse statique | `npm run typecheck`, `npm run lint` | aucun défaut |
-| Page de carte dans un vrai navigateur, côté web et côté mobile, souris et doigts | `npm run e2e:map` | 53 contrôles |
-| Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 26 contrôles |
-| Mode partagé : plusieurs personnes, chacune dans son navigateur, sur une même base | `npm run e2e:community` | 32 contrôles |
+| Page de carte dans un vrai navigateur, côté web et côté mobile, souris et doigts | `npm run e2e:map` | 59 contrôles |
+| Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 43 contrôles |
+| Mode partagé : plusieurs personnes, chacune dans son navigateur, sur une même base | `npm run e2e:community` | 33 contrôles |
 | Sécurité de la base partagée sur un vrai PostgreSQL, y compris sous des rafales de demandes simultanées | `npm run test:db` | 143 contrôles |
 | Compilation des versions iOS et Android | `npx expo export --platform ios --platform android` | réussie |
 
@@ -84,18 +96,35 @@ couverts par des tests chaque fois que c'était possible sans appareil. Une reco
 reste à mettre en œuvre : l'affichage d'un CAPTCHA à la création du compte anonyme, pour
 freiner la création de comptes en série (voir `supabase/README.md`).
 
+La refonte de l'interface (novembre 2026) a été relue à son tour, deux fois : une relecture
+« comme sur un vrai iPhone », qui cherchait ce qui marche dans un navigateur mais casserait
+sur un téléphone, et une relecture de code générale. Leurs constats ont été corrigés.
+
 **Non vérifié : le fonctionnement sur un vrai iPhone ou un vrai téléphone Android.**
 L'application a été développée et testée dans un navigateur ; les versions iOS et Android
-compilent, mais personne ne les a encore utilisées sur un appareil. La relecture « comme sur
-un téléphone » a trouvé et fait corriger huit défauts invisibles dans un navigateur — il en
-reste sûrement. Avant de diffuser, testez en priorité sur téléphone :
+compilent, mais personne ne les a encore utilisées sur un appareil. Les relectures « comme
+sur un téléphone » ont trouvé et fait corriger onze défauts invisibles dans un navigateur —
+il en reste sûrement. C'est encore plus vrai depuis la refonte : la barre d'onglets, les
+en-têtes, la carte de l'iPhone, les gestes, le verre et les vibrations sont des éléments du
+système qu'un navigateur ne montre pas. Avant de diffuser, testez en priorité sur iPhone :
 
-1. la carte : déplacement, zoom à deux doigts, appui long pour ajouter un lieu ;
-2. le retour dans l'application après un passage par l'application d'itinéraire (la carte
+1. **la carte**, qui est sur iPhone celle de Plans d'Apple : déplacement, zoom à deux
+   doigts, marqueurs, choix d'un lieu, appui long pour ajouter un lieu. Si elle pose
+   problème, *Réglages › Fond de carte › OpenStreetMap* remet l'ancienne carte ;
+   l'application y revient d'elle-même si la carte d'Apple ne démarre pas ;
+2. **la feuille de l'écran Carte** : la tirer par son en-tête entre ses trois hauteurs,
+   vérifier qu'elle se pose juste au-dessus de la barre d'onglets et que le champ de
+   recherche reste visible quand elle est repliée ;
+3. **la barre d'onglets et les grands titres** (Prières, Réglages), en mode clair et sombre.
+   En cas de souci, `EXPO_PUBLIC_TABS=js` dans `.env` remet les onglets dessinés par
+   l'application ;
+4. le retour dans l'application après un passage par l'application d'itinéraire (la carte
    doit réapparaître là où elle était) ;
-3. l'ajout d'un lieu : choix de la position, puis formulaire avec le clavier ouvert ;
-4. la demande de position, puis la boussole de la qibla ;
-5. le bas des écrans sur un iPhone sans bouton d'accueil (rien ne doit passer sous la barre).
+5. l'ajout d'un lieu : choix de la position (l'épingle se soulève pendant le déplacement),
+   puis formulaire avec le clavier ouvert (le champ en cours et le bouton restent visibles) ;
+6. la demande de position, puis la boussole de la qibla : le cadran doit tourner sans
+   à-coups, avec une vibration légère quand le téléphone fait face à la qibla ;
+7. le bas des écrans sur un iPhone sans bouton d'accueil (rien ne doit passer sous la barre).
 
 **Non vérifié non plus : un vrai projet Supabase.** Le mode partagé est testé de bout en
 bout sur un vrai PostgreSQL avec le schéma de l'application — toutes les règles (qui peut
@@ -114,7 +143,8 @@ réglage apporte.
 | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY` | Active le partage des lieux entre utilisateurs. |
 | `EXPO_PUBLIC_APP_ORIGIN` | Adresse https de votre site. Les serveurs de cartes exigent que l'application s'identifie. **Obligatoire avant publication.** |
 | `EXPO_PUBLIC_CONTACT_EMAIL` | Contact affiché dans l'application (demandes de retrait, données personnelles). |
-| `EXPO_PUBLIC_TILE_URL` et associées | Fournisseur du fond de carte (voir ci-dessous). |
+| `EXPO_PUBLIC_TILE_URL` et associées | Fournisseur du fond de carte OpenStreetMap (voir ci-dessous) : Android, web, et iPhone quand la carte d'Apple n'est pas utilisée. |
+| `EXPO_PUBLIC_TABS` | `js` remet sur téléphone la barre d'onglets dessinée par l'application, si la barre native du système pose problème. À laisser vide sinon. |
 
 Ces valeurs sont intégrées à l'application et donc publiques : n'y mettez aucun secret.
 
@@ -127,7 +157,9 @@ L'application est fonctionnelle, mais une publication sur les stores demande enc
    service bénévole réservé au développement et aux usages légers ; il peut bloquer une
    application publiée. Choisissez un fournisseur de tuiles « raster » (plusieurs ont une
    offre gratuite avec clé : vérifiez leurs conditions pour un usage commercial) et
-   renseignez `EXPO_PUBLIC_TILE_URL` et `EXPO_PUBLIC_TILE_ATTRIBUTION`.
+   renseignez `EXPO_PUBLIC_TILE_URL` et `EXPO_PUBLIC_TILE_ATTRIBUTION`. Sur iPhone, le fond
+   de carte est normalement celui de Plans d'Apple (inclus dans iOS, sans clé) : ce point
+   concerne Android, le web et la carte de repli de l'iPhone.
 3. **Un site et une adresse de contact** : `EXPO_PUBLIC_APP_ORIGIN` et
    `EXPO_PUBLIC_CONTACT_EMAIL`. La version web peut servir de site
    (`npm run build:web`, puis hébergement du dossier `dist/`, par exemple avec EAS Hosting).
@@ -177,11 +209,19 @@ L'application est fonctionnelle, mais une publication sur les stores demande enc
 - **Une mosquée d'OpenStreetMap n'est jamais remplacée** par le lieu d'un autre
   utilisateur placé au même endroit (n'importe qui pourrait sinon la faire disparaître) :
   les deux sont affichés. Seul votre propre lieu remplace, pour vous, sa fiche OpenStreetMap.
+- **Carte de l'iPhone** : Plans d'Apple par défaut, parce qu'elle est bien plus fluide que
+  la carte OpenStreetMap affichée dans une page web. Contrepartie : sur iPhone, c'est Apple
+  qui reçoit les zones affichées (c'est dit dans la page « Confidentialité »), et chacun peut
+  revenir à OpenStreetMap dans les réglages. Sur Android, la carte reste OpenStreetMap : la
+  carte native y serait celle de Google, qui demande une clé d'API à créer chez Google.
 - **Ville par défaut** quand la position est inconnue : la grande ville francophone du pays
   du téléphone, Montréal sinon (`src/features/location/default-center.ts`).
 
 ## Limites connues
 
+- Sur la carte d'Apple, les marqueurs proches ne sont pas regroupés : au-delà de 500 lieux à
+  l'écran, seuls les plus proches du centre sont dessinés. La carte ne pivote pas (le nord
+  reste en haut).
 - Pas de rappel par notification avant la fin d'une prière.
 - Pas encore d'arabe (ni d'affichage de droite à gauche).
 - Les mosquées viennent des serveurs publics « Overpass » d'OpenStreetMap, gérés par des
@@ -215,8 +255,11 @@ PostgreSQL 15 ou plus récent installé sur la machine (`initdb`, `pg_ctl`, `psq
 
 ```
 src/app/                 écrans (un fichier = un écran)
-src/components/          composants d'interface
-src/features/map/        carte Leaflet (WebView sur mobile, iframe sur le web)
+src/components/          composants d'interface (ui/ : le système de design ; navigation/ :
+                         onglets et en-têtes ; map/, place/, prayer/, form/, settings/)
+src/theme/               couleurs, typographie, formes, ressorts d'animation
+src/features/map/        la carte : Plans d'Apple sur iPhone, Leaflet ailleurs (WebView sur
+                         Android, iframe sur le web) et en repli
 src/features/places/     lieux : modèle, OpenStreetMap, stockage local, base partagée
 src/features/prayer/     horaires de prière et qibla
 src/features/location/   position, boussole, recherche de ville
@@ -229,5 +272,7 @@ e2e/                     vérifications dans un navigateur
 ## Crédits
 
 Données cartographiques © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright)
-(licence ODbL). Carte : [Leaflet](https://leafletjs.com). Horaires :
+(licence ODbL). Carte : Plans d'Apple (MapKit, via
+[react-native-maps](https://github.com/react-native-maps/react-native-maps)) sur iPhone,
+[Leaflet](https://leafletjs.com) ailleurs. Horaires :
 [adhan](https://github.com/batoulapps/adhan-js). Recherche de villes : Photon, par komoot.

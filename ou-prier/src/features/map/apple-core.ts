@@ -1,3 +1,5 @@
+import { DEFAULT_MARGIN_MODE, nativeCentreY, type MarginMode, type Size } from './region';
+
 /**
  * The decisions of the Apple map engine that do not need a phone, without React (tested in
  * `apple-core.test.ts`). `AppleMap.tsx` is the thin shell that feeds them MapKit's events.
@@ -230,3 +232,73 @@ export function prepareMarkers<M extends MarkerLike>(
   }
   return kept;
 }
+
+/** Below this many covered points the two behaviours are too close to tell apart. */
+export const MARGIN_PROBE_MIN_INSET = 60;
+/** Agreeing measurements needed before the answer is kept. */
+export const MARGIN_PROBE_AGREEMENTS = 2;
+
+/**
+ * Which of the two behaviours (`MarginMode`, see `region.ts`) a measurement shows: `point` is
+ * where MapKit says it draws the centre of the region it just reported
+ * (`pointForCoordinate`), in a view of `size` with `inset` usable points covered at the
+ * bottom. The two candidates are `inset / 2` points apart; null when the measurement cannot
+ * tell (inset too small, the point is not on the vertical middle line — the map moved in the
+ * meantime —, or it is near neither candidate).
+ */
+export function classifyMargins(
+  point: { x?: unknown; y?: unknown } | null | undefined,
+  size: Size | null | undefined,
+  inset: number,
+): MarginMode | null {
+  if (!point || !size || !(inset >= MARGIN_PROBE_MIN_INSET)) return null;
+  const { x, y } = point;
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x + y)) return null;
+  if (Math.abs(x - size.width / 2) > 2) return null;
+  const tolerance = inset / 8;
+  const inner = Math.abs(y - nativeCentreY(size, inset, 'inner'));
+  const whole = Math.abs(y - nativeCentreY(size, inset, 'whole'));
+  if (inner <= tolerance && whole > tolerance) return 'inner';
+  if (whole <= tolerance && inner > tolerance) return 'whole';
+  return null;
+}
+
+/**
+ * What MapKit does with a bottom margin, measured on the device and then kept: until then,
+ * `DEFAULT_MARGIN_MODE`. The answer is decided after `MARGIN_PROBE_AGREEMENTS` measurements
+ * in a row agree (one stray reading never decides), and never changes afterwards.
+ */
+export class MarginBehaviour {
+  private decided: MarginMode | null = null;
+  private candidate: MarginMode | null = null;
+  private agreements = 0;
+
+  /** The behaviour to convert with now. */
+  get mode(): MarginMode {
+    return this.decided ?? DEFAULT_MARGIN_MODE;
+  }
+
+  /** True once measured: no need to measure again. */
+  get known(): boolean {
+    return this.decided !== null;
+  }
+
+  /** A measurement (see `classifyMargins`). Returns true when it changed `mode`. */
+  observe(point: { x?: unknown; y?: unknown } | null | undefined, size: Size, inset: number) {
+    if (this.decided) return false;
+    const seen = classifyMargins(point, size, inset);
+    if (!seen) return false;
+    if (seen === this.candidate) this.agreements += 1;
+    else {
+      this.candidate = seen;
+      this.agreements = 1;
+    }
+    if (this.agreements < MARGIN_PROBE_AGREEMENTS) return false;
+    const before = this.mode;
+    this.decided = seen;
+    return seen !== before;
+  }
+}
+
+/** MapKit's behaviour is the same for every map in the app: measured once per session. */
+export const appleMargins = new MarginBehaviour();
