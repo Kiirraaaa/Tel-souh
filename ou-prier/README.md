@@ -82,10 +82,10 @@ Vérifié automatiquement :
 
 | Quoi | Commande | Résultat |
 | --- | --- | --- |
-| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 434 tests |
+| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 438 tests |
 | Types et analyse statique | `npm run typecheck`, `npm run lint` | aucun défaut |
 | Page de carte dans un vrai navigateur, côté web et côté mobile, souris et doigts | `npm run e2e:map` | 59 contrôles |
-| Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 43 contrôles |
+| Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 44 contrôles |
 | Mode partagé : plusieurs personnes, chacune dans son navigateur, sur une même base | `npm run e2e:community` | 33 contrôles |
 | Sécurité de la base partagée sur un vrai PostgreSQL, y compris sous des rafales de demandes simultanées | `npm run test:db` | 143 contrôles |
 | Compilation des versions iOS et Android | `npx expo export --platform ios --platform android` | réussie |

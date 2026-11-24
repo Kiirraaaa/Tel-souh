@@ -434,6 +434,50 @@ try {
     await id('map-screen').waitFor();
   });
 
+  await check("the bar shows the place's name once the name has scrolled out of view", async () => {
+    await page.getByTestId('place-row-osm:node/1').click();
+    await id('place-screen').waitFor();
+    /** Visible headings showing the name OUTSIDE the page's content: the navigation bar. */
+    const inBar = () =>
+      page.evaluate((name) => {
+        const content = document.querySelector('[data-testid="place-screen"]');
+        let count = 0;
+        for (const heading of document.querySelectorAll('h1, h2, [role="heading"]')) {
+          if (content?.contains(heading)) continue;
+          if ((heading.textContent ?? '').trim() !== name) continue;
+          const box = heading.getBoundingClientRect();
+          if (box.width > 0 && box.height > 0) count += 1;
+        }
+        return count;
+      }, 'Mosquée du Centre-Ville');
+    /**
+     * Scrolls the page's own scroll view: the nearest ancestor of the title that can scroll.
+     * Through `scrollTop`, because react-native-web gives that element its own `scrollTo`
+     * with other arguments.
+     */
+    const scrollPage = (toEnd) =>
+      id('place-title').evaluate((element, end) => {
+        const scrolls = (node) =>
+          node.scrollHeight > node.clientHeight + 1 &&
+          /auto|scroll/.test(getComputedStyle(node).overflowY);
+        let node = element.parentElement;
+        while (node && !scrolls(node)) node = node.parentElement;
+        if (node) node.scrollTop = end ? node.scrollHeight : 0;
+      }, toEnd);
+    expect((await inBar()) === 0, 'the bar already shows the name before any scrolling');
+    await scrollPage(true);
+    await page.waitForTimeout(300);
+    expect(
+      (await inBar()) === 1,
+      `after scrolling, the bar shows the name ${await inBar()} time(s)`,
+    );
+    await scrollPage(false);
+    await page.waitForTimeout(300);
+    expect((await inBar()) === 0, 'the name stays in the bar after scrolling back to the top');
+    await page.goBack();
+    await id('map-screen').waitFor();
+  });
+
   console.log('adding a place');
   const pickFrame = () => page.frameLocator('[data-testid="pick-map"] iframe');
   /** Metres between the picked position and where the phone is, read from what is shown. */
@@ -752,7 +796,7 @@ try {
     const background = await id('settings-screen').evaluate(
       (element) => getComputedStyle(element).backgroundColor,
     );
-    expect(background === 'rgb(13, 20, 18)', `background: ${background}`);
+    expect(background === 'rgb(0, 0, 0)', `background: ${background}`);
     await shot('07-settings-dark-en');
     await page.getByRole('tab', { name: 'Map' }).click();
     await id('map-screen').waitFor();

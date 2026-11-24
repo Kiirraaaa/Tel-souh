@@ -34,6 +34,7 @@ import {
   StyleSheet,
   View,
   type LayoutChangeEvent,
+  type ScrollViewProps,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -73,6 +74,12 @@ export type ScreenProps = {
   footer?: ReactNode;
   testID?: string;
   contentStyle?: StyleProp<ViewStyle>;
+  /**
+   * Scroll events of the content (scrolling screens only), about one per frame. Meant for
+   * decisions that change rarely (has the title scrolled out of view?): derive a boolean and
+   * set state only when it flips — never store the offset in React state.
+   */
+  onScroll?: ScrollViewProps['onScroll'];
 };
 
 const DEFAULT_EDGES: readonly Edge[] = ['left', 'right', 'bottom'];
@@ -97,6 +104,7 @@ export function Screen({
   footer,
   testID,
   contentStyle,
+  onScroll,
 }: ScreenProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -127,6 +135,8 @@ export function Screen({
       contentInsetAdjustmentBehavior: 'automatic' as const,
       keyboardShouldPersistTaps: 'handled' as const,
       showsVerticalScrollIndicator: false,
+      onScroll,
+      scrollEventThrottle: onScroll ? 16 : undefined,
       // Without a footer the scroll view is the root view: it carries the screen's test id.
       testID: footer ? undefined : testID,
     };
@@ -187,7 +197,9 @@ export function Screen({
         contentContainerStyle={scrollContent}
         bottomOffset={KEYBOARD_GAP + (footer ? footerHeight - bottomInset : 0)}
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}>
+        showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={onScroll ? 16 : undefined}>
         {scrollChildren}
       </KeyboardAwareScrollView>
     ) : (
@@ -195,7 +207,9 @@ export function Screen({
         style={styles.flex}
         contentContainerStyle={scrollContent}
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}>
+        showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={onScroll ? 16 : undefined}>
         {scrollChildren}
       </ScrollView>
     )

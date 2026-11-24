@@ -35,3 +35,19 @@ export function reachTone(reach: Reach): InlineTone {
 export function celebratesConfirmation(before: boolean, after: boolean): boolean {
   return !before && after;
 }
+
+/**
+ * Whether the place's name has scrolled out of view, so that the navigation bar should show
+ * it (as the App Store does with an app's name).
+ *
+ * `offsetY` is the scroll view's content offset; `barOverlap` is how much of the top of the
+ * scroll view the bar covers (the header's height when the bar is drawn over the content —
+ * iOS 26 — where the offset at rest is minus that height; 0 when the bar takes its own room);
+ * `titleBottom` is the bottom edge of the name inside the content, 0 until it is measured.
+ */
+export function titleCovered(offsetY: number, barOverlap: number, titleBottom: number): boolean {
+  if (!Number.isFinite(offsetY) || !Number.isFinite(barOverlap) || !Number.isFinite(titleBottom)) {
+    return false;
+  }
+  return titleBottom > 0 && offsetY + Math.max(0, barOverlap) >= titleBottom;
+}

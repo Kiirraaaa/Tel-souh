@@ -1,13 +1,27 @@
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { HeaderHeightContext } from 'expo-router/react-navigation';
+import { use, useCallback, useMemo, useRef, useState } from 'react';
+import {
+  Platform,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 
+import { GLASS_CHROME } from '@/components/navigation/chrome';
 import { reachInfo } from '@/components/PlaceRow';
 import { HeaderShareButton } from '@/components/place/HeaderShareButton';
 import { InlineNote } from '@/components/place/InlineNote';
 import { PlaceSkeleton } from '@/components/place/PlaceSkeleton';
 import { PrayedHereButton } from '@/components/place/PrayedHereButton';
-import { celebratesConfirmation, placeMetaLine, reachTone } from '@/components/place/place-logic';
+import {
+  celebratesConfirmation,
+  placeMetaLine,
+  reachTone,
+  titleCovered,
+} from '@/components/place/place-logic';
 import {
   Button,
   Chip,
@@ -62,6 +76,36 @@ export default function PlaceScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<TKey | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // The navigation bar shows the place's name once the name itself has scrolled out of view
+  // (as the App Store does). One state change each time that line is crossed, nothing more.
+  const headerHeight = use(HeaderHeightContext) ?? 0;
+  // iOS 26 draws its glass bar over the content: the scroll offset at rest is minus its height.
+  const barOverlap = Platform.OS === 'ios' && GLASS_CHROME ? headerHeight : 0;
+  const titleBlockTop = useRef(0);
+  const nameBottom = useRef(0);
+  const nameInBar = useRef(false);
+  const [titleInBar, setTitleInBar] = useState(false);
+  const onTitleBlockLayout = useCallback((event: LayoutChangeEvent) => {
+    titleBlockTop.current = event.nativeEvent.layout.y;
+  }, []);
+  const onNameLayout = useCallback((event: LayoutChangeEvent) => {
+    const { y, height } = event.nativeEvent.layout;
+    nameBottom.current = y + height;
+  }, []);
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const covered = titleCovered(
+        event.nativeEvent.contentOffset.y,
+        barOverlap,
+        nameBottom.current > 0 ? titleBlockTop.current + nameBottom.current : 0,
+      );
+      if (covered === nameInBar.current) return;
+      nameInBar.current = covered;
+      setTitleInBar(covered);
+    },
+    [barOverlap],
+  );
 
   // Show what is in memory at once, then refresh from the source each time the page comes
   // into view (confirmations may have changed, or the place was just edited).
@@ -276,6 +320,7 @@ export default function PlaceScreen() {
   return (
     <Screen
       testID="place-screen"
+      onScroll={onScroll}
       footer={
         <Button
           title={t('place.directions')}
@@ -289,7 +334,7 @@ export default function PlaceScreen() {
       <Stack.Screen
         options={{
           title,
-          headerTitle: '',
+          headerTitle: titleInBar ? title : '',
           headerRight: () => (
             <HeaderShareButton label={t('place.share')} onPress={() => void onShare()} />
           ),
@@ -297,9 +342,13 @@ export default function PlaceScreen() {
       />
 
       {/* Name, what it is and how far, how much to trust it. */}
-      <View style={styles.titleBlock}>
+      <View style={styles.titleBlock} onLayout={onTitleBlockLayout}>
         <View style={styles.titles}>
-          <Text variant="title1" accessibilityRole="header" testID="place-title">
+          <Text
+            variant="title1"
+            accessibilityRole="header"
+            onLayout={onNameLayout}
+            testID="place-title">
             {title}
           </Text>
           {meta ? (

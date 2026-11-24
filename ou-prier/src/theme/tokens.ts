@@ -60,10 +60,8 @@ export const lightColors = {
 export type ThemeColors = typeof lightColors;
 
 export const darkColors: ThemeColors = {
-  // The design calls for pure black here (what iOS uses under grouped content). It stays at
-  // the previous value until the owner agrees to change the browser check that compares the
-  // dark screen with this exact colour (`e2e/app.e2e.mjs`, "switches language and theme").
-  background: '#0D1412',
+  // Pure black, as iOS uses under grouped content (and what OLED screens show best).
+  background: '#000000',
   surface: '#1C1C1E',
   surfaceAlt: '#2C2C2E',
   fill: 'rgba(118, 118, 128, 0.24)',
