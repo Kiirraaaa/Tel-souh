@@ -24,6 +24,11 @@ export type MapRegion = {
   center: LatLng;
   zoom: number;
   bounds: Bounds;
+  /**
+   * Points that were covered at the bottom (`bottomInset`) when the map drew this view, when
+   * the engine says so (Leaflet). Centre and bounds are always those of the whole map.
+   */
+  coveredBottom?: number;
 };
 
 export type MapTileConfig = {
@@ -85,8 +90,9 @@ export type PlacesMapProps = {
   lang?: string;
   /**
    * Points of the map covered at the bottom by a sheet; the map keeps its logo, legal notice
-   * and the targets of `flyTo`/`fitBounds` in the part that is not covered.
-   * (Apple engine only for now; the Leaflet engines ignore it.)
+   * and the targets of `flyTo`/`fitBounds` in the part that is not covered. The reported
+   * region stays the whole map. Pass a settled value (it is sent to the page when it changes),
+   * never one that changes on every frame. 0 or absent: nothing is covered.
    */
   bottomInset?: number;
   style?: StyleProp<ViewStyle>;
@@ -112,6 +118,8 @@ export type MapCommand =
   | { type: 'setPickMode'; enabled: boolean }
   | { type: 'setInteractive'; enabled: boolean }
   | { type: 'setTheme'; colorScheme: 'light' | 'dark'; colors: MapColors }
+  /** Points covered at the bottom (see `PlacesMapProps.bottomInset`). */
+  | { type: 'setBottomInset'; px: number }
   | { type: 'flyTo'; center: LatLng; zoom?: number }
   /** Moves at once, without animation (restoring the view after the page restarted). */
   | { type: 'setView'; center: LatLng; zoom: number }

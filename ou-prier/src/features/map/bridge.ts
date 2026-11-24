@@ -34,6 +34,8 @@ export function useMapBridge(props: PlacesMapProps, send: SendCommand) {
     interactive: props.interactive ?? true,
     colorScheme: props.colorScheme,
     colors: props.colors,
+    // Preview maps and the position picker have nothing over them.
+    bottomInset: props.pickMode || props.interactive === false ? 0 : props.bottomInset,
   };
   const callbacks: BridgeCallbacks = {
     onReady: props.onReady,

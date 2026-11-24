@@ -680,6 +680,99 @@ async function commonScenarios(label, api, tileLog) {
     );
   });
 
+  await check(
+    `${label}: with a bottom inset, flyTo and fitBounds aim at the uncovered part and the attribution sits above it`,
+    async () => {
+      const view = api.page.viewportSize();
+      const INSET = 300;
+      const attributionBottom = async () => {
+        const box = await api.frame().locator('.leaflet-control-attribution').boundingBox();
+        return box.y + box.height;
+      };
+      await api.send({ type: 'setBottomInset', px: INSET });
+      await sleep(450); // the controls slide up in 300 ms
+      expect(
+        await api
+          .frame()
+          .locator('.leaflet-control-attribution a', { hasText: 'OpenStreetMap' })
+          .isVisible(),
+        'attribution hidden',
+      );
+      const lifted = await attributionBottom();
+      expect(
+        Math.abs(lifted - (view.height - INSET)) <= 1,
+        `attribution ends at ${lifted}, the covered part starts at ${view.height - INSET}`,
+      );
+
+      // flyTo: the target in the middle of what is left visible.
+      const target = MARKERS[0];
+      await api.clearEvents();
+      await api.send({ type: 'flyTo', center: { lat: target.lat, lng: target.lng }, zoom: 16 });
+      const events = await waitFor(
+        api,
+        (list) => lastRegion(list)?.zoom === 16,
+        'flyTo region with an inset',
+      );
+      await sleep(150);
+      const pin = await api.frame().locator(`.pm[title="${target.label}"]`).boundingBox();
+      const tip = { x: pin.x + 22, y: pin.y + 46 };
+      expect(
+        Math.abs(tip.x - view.width / 2) <= 2 && Math.abs(tip.y - (view.height - INSET) / 2) <= 2,
+        `target drawn at ${Math.round(tip.x)},${Math.round(tip.y)}, expected ${view.width / 2},${(view.height - INSET) / 2}`,
+      );
+      // What the app is told is still the whole map: its centre is south of the target.
+      const region = lastRegion(events);
+      expect(region.center.lat < target.lat - 0.0005, `region centre ${region.center.lat}`);
+      expect(
+        target.lat - region.bounds.south > region.bounds.north - target.lat,
+        'the reported bounds leave out the covered part',
+      );
+
+      // fitBounds: every place lands above the covered part.
+      await api.clearEvents();
+      const lats = MARKERS.map((marker) => marker.lat);
+      const lngs = MARKERS.map((marker) => marker.lng);
+      await api.send({
+        type: 'fitBounds',
+        bounds: {
+          south: Math.min(...lats),
+          north: Math.max(...lats),
+          west: Math.min(...lngs),
+          east: Math.max(...lngs),
+        },
+        paddingPx: 20,
+      });
+      await waitFor(api, (list) => list.some((event) => event.type === 'regionChange'), 'fit');
+      await sleep(400);
+      for (const box of await Promise.all(
+        (await api.frame().locator('.pm').all()).map((pinElement) => pinElement.boundingBox()),
+      )) {
+        const y = box.y + 46;
+        expect(y <= view.height - INSET - 18 && y >= 18, `a place is drawn at y=${Math.round(y)}`);
+      }
+
+      // Values that make no sense are ignored.
+      for (const bad of ['x', -5, null, {}, [12]]) {
+        await api.send({ type: 'setBottomInset', px: bad });
+      }
+      await sleep(400);
+      expect(Math.abs((await attributionBottom()) - lifted) <= 1, 'a bad inset moved the controls');
+
+      await api.send({ type: 'setBottomInset', px: 0 });
+      await sleep(450);
+      expect(
+        Math.abs((await attributionBottom()) - view.height) <= 1,
+        'the attribution did not go back down',
+      );
+      await api.clearEvents();
+      await api.send({ type: 'flyTo', center: CENTER, zoom: 15 });
+      await waitFor(api, (list) => lastRegion(list)?.zoom === 15, 'back home');
+      const home = lastRegion(await api.events());
+      expect(Math.abs(home.center.lat - CENTER.lat) < 0.0002, 'without an inset, flyTo centres');
+      expect(api.errors.length === 0, `page errors: ${api.errors.join(' | ')}`);
+    },
+  );
+
   await check(`${label}: setInteractive(false) freezes the map`, async () => {
     await api.send({ type: 'setInteractive', enabled: false });
     await api.clearEvents();
@@ -811,6 +904,34 @@ try {
     expect(animation === 'none', `animation: ${animation}`);
     await api.context.close();
   });
+
+  await check(
+    'the selected pin grows with a spring-like animation, none with reduced motion',
+    async () => {
+      for (const reducedMotion of ['no-preference', 'reduce']) {
+        const api = await openWeb(browser, html(), [], { reducedMotion });
+        await api.send({ type: 'setMarkers', markers: MARKERS });
+        await api.frame().locator('.pm').first().waitFor();
+        await api.send({ type: 'setSelected', id: 'osm:node/1' });
+        await api.frame().locator('.pm-selected').waitFor();
+        const animation = await api
+          .frame()
+          .evaluate(
+            () => getComputedStyle(document.querySelector('.pm-selected svg')).animationName,
+          );
+        expect(
+          reducedMotion === 'reduce' ? animation === 'none' : animation === 'pm-grow',
+          `${reducedMotion}: animation ${animation}`,
+        );
+        await sleep(500);
+        const transform = await api
+          .frame()
+          .evaluate(() => getComputedStyle(document.querySelector('.pm-selected svg')).transform);
+        expect(/^matrix\(1\.22,/.test(transform), `${reducedMotion}: final transform ${transform}`);
+        await api.context.close();
+      }
+    },
+  );
 
   console.log('fingers');
   const PRESS = { x: 120, y: 260 };

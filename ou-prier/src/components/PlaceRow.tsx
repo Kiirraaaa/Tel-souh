@@ -12,20 +12,56 @@ import {
   trustKey,
 } from '@/features/places/presentation';
 import { reachability, type PrayerName } from '@/features/prayer/prayer-times';
-import { useI18n } from '@/i18n';
-import { HIT_TARGET, radius, rounded, spacing, useTheme } from '@/theme';
+import { useI18n, type TKey, type TParams } from '@/i18n';
+import { HIT_TARGET, radius, spacing, useTheme } from '@/theme';
 
 export type PlaceRowProps = {
   entry: PlaceWithDistance;
   /** The prayer whose time is running and the minutes left, to say whether the place is reachable. */
-  running?: { prayer: PrayerName; minutesLeft: number } | null;
+  running?: Running | null;
   selected?: boolean;
+  /**
+   * Where the row sits in a group of rows drawn as one rounded block (the map's list):
+   * only the outer corners are rounded. Default: a rounded block of its own.
+   */
+  position?: 'single' | 'first' | 'middle' | 'last';
   onPress: () => void;
   testID?: string;
 };
 
+export type Running = { prayer: PrayerName; minutesLeft: number };
+
+/**
+ * Whether there is time to walk to a place before the running prayer ends, and how to say it.
+ * Shared by the list rows and the place card on the map.
+ */
+export function reachInfo(
+  walkMinutes: number | null,
+  running: Running | null | undefined,
+  t: (key: TKey, params?: TParams) => string,
+): { reach: ReturnType<typeof reachability> | null; label: string | null } {
+  const reach =
+    running && walkMinutes != null ? reachability(walkMinutes, running.minutesLeft) : null;
+  const label =
+    reach === 'comfortable'
+      ? t('map.reachComfortable')
+      : reach === 'tight'
+        ? t('map.reachTight')
+        : reach === 'too_far' && running
+          ? t('map.reachTooFar', { prayer: t(`prayer.${running.prayer}`) })
+          : null;
+  return { reach, label };
+}
+
 /** One place in a list: what it is, how far, how trustworthy, and whether there is time to get there. */
-export function PlaceRow({ entry, running, selected = false, onPress, testID }: PlaceRowProps) {
+export function PlaceRow({
+  entry,
+  running,
+  selected = false,
+  position = 'single',
+  onPress,
+  testID,
+}: PlaceRowProps) {
   const { colors } = useTheme();
   const { t, distance, duration } = useI18n();
   const { place, meters, walkMinutes } = entry;
@@ -41,16 +77,7 @@ export function PlaceRow({ entry, running, selected = false, onPress, testID }: 
     .filter(Boolean)
     .join(' · ');
 
-  const reach =
-    running && walkMinutes != null ? reachability(walkMinutes, running.minutesLeft) : null;
-  const reachLabel =
-    reach === 'comfortable'
-      ? t('map.reachComfortable')
-      : reach === 'tight'
-        ? t('map.reachTight')
-        : reach === 'too_far' && running
-          ? t('map.reachTooFar', { prayer: t(`prayer.${running.prayer}`) })
-          : null;
+  const { reach, label: reachLabel } = reachInfo(walkMinutes, running, t);
 
   const distanceLabel = meters != null ? distance(meters) : null;
   const walkLabel =
@@ -75,7 +102,11 @@ export function PlaceRow({ entry, running, selected = false, onPress, testID }: 
         .join(', ')}
       accessibilityState={{ selected }}
       testID={testID}
-      style={[styles.row, { backgroundColor: selected ? colors.primarySoft : colors.surface }]}
+      style={[
+        styles.row,
+        CORNERS[position],
+        { backgroundColor: selected ? colors.primarySoft : colors.surface },
+      ]}
       pressedStyle={{ backgroundColor: selected ? colors.primarySoft : colors.surfaceAlt }}>
       <View style={[styles.badge, { backgroundColor: colors[placeColor(place)] }]}>
         <Icon name={CATEGORY_ICONS[place.category]} size={20} rawColor="#FFFFFF" />
@@ -144,6 +175,14 @@ export function PlaceRow({ entry, running, selected = false, onPress, testID }: 
   );
 }
 
+const ROUND = radius.lg;
+const CORNERS = {
+  single: { borderRadius: ROUND },
+  first: { borderTopLeftRadius: ROUND, borderTopRightRadius: ROUND },
+  middle: {},
+  last: { borderBottomLeftRadius: ROUND, borderBottomRightRadius: ROUND },
+} as const;
+
 const styles = StyleSheet.create({
   row: {
     minHeight: HIT_TARGET + 20,
@@ -153,7 +192,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     paddingLeft: spacing.md,
     paddingRight: spacing.md,
-    ...rounded(radius.lg),
+    borderCurve: 'continuous',
   },
   badge: {
     width: 40,

@@ -1,4 +1,4 @@
-import { MapBridge, type BridgeCallbacks, type BridgeState } from './bridge-core';
+import { MapBridge, normalizeInset, type BridgeCallbacks, type BridgeState } from './bridge-core';
 import type { MapColors, MapCommand, MapMarker, MapRegion } from './types';
 
 const COLORS: MapColors = {
@@ -164,6 +164,31 @@ describe('MapBridge', () => {
     expect(latest.onTileError).toHaveBeenCalledTimes(1);
   });
 
+  it('passes on how much of the map was covered when a view was drawn, if it makes sense', () => {
+    const onRegionChange = jest.fn();
+    const { bridge, send } = setup(state(), { onRegionChange });
+    bridge.sync(state(), { onRegionChange }, send);
+    bridge.handleMessage({ type: 'ready' });
+    bridge.handleMessage({
+      type: 'regionChange',
+      region: { ...region(45.5, -73.57, 14), coveredBottom: 358 },
+    });
+    expect(onRegionChange).toHaveBeenLastCalledWith({
+      ...region(45.5, -73.57, 14),
+      coveredBottom: 358,
+    });
+    bridge.handleMessage({
+      type: 'regionChange',
+      region: { ...region(45.5, -73.57, 14), coveredBottom: -3 },
+    });
+    expect(onRegionChange.mock.calls.at(-1)[0]).not.toHaveProperty('coveredBottom');
+    bridge.handleMessage({
+      type: 'regionChange',
+      region: { ...region(45.5, -73.57, 14), coveredBottom: 'x' },
+    });
+    expect(onRegionChange.mock.calls.at(-1)[0]).not.toHaveProperty('coveredBottom');
+  });
+
   it('ignores messages it does not understand', () => {
     const callbacks = { onMarkerPress: jest.fn(), onMapPress: jest.fn(), onReady: jest.fn() };
     const { bridge, sent } = setup(state(), callbacks);
@@ -248,6 +273,60 @@ describe('MapBridge', () => {
         center: { lat: 45.5, lng: -73.57 },
         zoom: 14,
       });
+    });
+  });
+  describe('the part of the map covered by a sheet', () => {
+    it('is sent only when it changes, as a whole number of points', () => {
+      const initial = state({ bottomInset: 78 });
+      const { bridge, sent, send } = setup(initial);
+      bridge.handleMessage({ type: 'ready' });
+      expect(sent).toContainEqual({ type: 'setBottomInset', px: 78 });
+
+      sent.length = 0;
+      bridge.sync({ ...initial }, {}, send);
+      bridge.sync({ ...initial, bottomInset: 78.2 }, {}, send);
+      expect(sent).toEqual([]);
+
+      bridge.sync({ ...initial, bottomInset: 357.6 }, {}, send);
+      expect(sent).toEqual([{ type: 'setBottomInset', px: 358 }]);
+
+      sent.length = 0;
+      bridge.sync({ ...initial, bottomInset: undefined }, {}, send);
+      expect(sent).toEqual([{ type: 'setBottomInset', px: 0 }]);
+    });
+
+    it('is replayed before the queued moves when the page starts, and not when it is 0', () => {
+      const { bridge, sent, send, types } = setup(state());
+      bridge.sync(state({ bottomInset: 358 }), {}, send);
+      bridge.dispatch({ type: 'flyTo', center: { lat: 45.6, lng: -73.6 } });
+      bridge.handleMessage({ type: 'ready' });
+      expect(types().indexOf('setBottomInset')).toBeGreaterThan(-1);
+      expect(types().indexOf('setBottomInset')).toBeLessThan(types().indexOf('flyTo'));
+
+      const fresh = setup(state({ bottomInset: 0 }));
+      fresh.bridge.handleMessage({ type: 'ready' });
+      expect(fresh.types()).not.toContain('setBottomInset');
+      expect(sent).toContainEqual({ type: 'setBottomInset', px: 358 });
+    });
+
+    it('is told again to a page that had to be started again', () => {
+      const initial = state({ bottomInset: 120 });
+      const { bridge, sent, send, types } = setup(initial);
+      bridge.handleMessage({ type: 'ready' });
+      bridge.handleMessage({ type: 'regionChange', region: region(45.5, -73.57, 14) });
+      bridge.markReloading();
+      bridge.sync({ ...initial, bottomInset: 300 }, {}, send);
+      sent.length = 0;
+      bridge.handleMessage({ type: 'ready' });
+      expect(sent).toContainEqual({ type: 'setBottomInset', px: 300 });
+      expect(types().indexOf('setBottomInset')).toBeLessThan(types().indexOf('setView'));
+    });
+
+    it('turns nonsense into 0', () => {
+      for (const bad of [undefined, -10, Number.NaN, Number.POSITIVE_INFINITY, 0]) {
+        expect(normalizeInset(bad)).toBe(0);
+      }
+      expect(normalizeInset(12.4)).toBe(12);
     });
   });
 });

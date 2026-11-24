@@ -18,6 +18,7 @@ import {
 import { useLocation } from '@/features/location/LocationProvider';
 import { PlacesMap, getDefaultTiles, placesToMarkers, type MapColors } from '@/features/map';
 import { trustLevel, withDistance } from '@/features/places/logic';
+import { openDirections, sharePlace } from '@/features/places/place-actions';
 import { usePlaces } from '@/features/places/PlacesProvider';
 import {
   AMENITY_ICONS,
@@ -29,7 +30,6 @@ import {
   needsLegalCaution,
   placeColor,
   placeTitle,
-  shareLinkFor,
   trustKey,
 } from '@/features/places/presentation';
 import { isPlaceError, type Place } from '@/features/places/types';
@@ -37,8 +37,7 @@ import { qiblaBearing, reachability } from '@/features/prayer/prayer-times';
 import { usePrayerStatus } from '@/features/prayer/usePrayerStatus';
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
-import { confirmAsync, directionsUrl, openLink, shareText } from '@/lib/actions';
-import { APP_URL } from '@/lib/config';
+import { confirmAsync, openLink } from '@/lib/actions';
 import { leaveScreen } from '@/lib/navigation';
 import { radius, rounded, spacing, useTheme } from '@/theme';
 
@@ -146,15 +145,11 @@ export default function PlaceScreen() {
       : null;
   const lastConfirmed = ago(place.lastConfirmedAt);
 
-  const onDirections = () => {
-    update({ pendingVisit: { placeId: place.id, placeName: title, at: new Date().toISOString() } });
-    void openLink(directionsUrl(place));
-  };
+  const onDirections = () => openDirections(place, title, update);
 
   const onShare = async () => {
-    const link = shareLinkFor(place, APP_URL);
-    const outcome = await shareText(`${t('place.shareText', { name: title })}\n${link}`);
-    if (outcome === 'copied') setNotice(link);
+    const copied = await sharePlace(place, t('place.shareText', { name: title }));
+    if (copied) setNotice(copied);
   };
 
   const onToggleConfirmed = () =>

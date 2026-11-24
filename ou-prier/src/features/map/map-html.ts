@@ -52,7 +52,9 @@ body.dark .leaflet-bar a { background: #16201D; color: #EAF2EF; border-bottom-co
 .leaflet-control-attribution { font-size: 11px; padding: 2px 6px; border-top-left-radius: 6px; }
 .pm { background: none; border: 0; }
 .pm svg { display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); transform-origin: 50% 96%; transition: transform 120ms ease-out; }
-.pm-selected svg { transform: scale(1.22); }
+.pm-selected svg { transform: scale(1.22); animation: pm-grow 360ms cubic-bezier(0.3, 1.45, 0.55, 1) both; }
+@keyframes pm-grow { from { transform: scale(1); } to { transform: scale(1.22); } }
+.leaflet-bottom { transition: bottom 300ms cubic-bezier(0.23, 1, 0.32, 1); }
 .pm:focus-visible { outline: 3px solid var(--c-selection, #14231F); outline-offset: 2px; border-radius: 8px; }
 .pc { background: none; border: 0; }
 .pc div { width: 38px; height: 38px; margin: 3px; border-radius: 19px; background: var(--c-cluster, #0E6B5C); border: 2px solid #fff; box-sizing: border-box; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); }
@@ -62,7 +64,8 @@ body.dark .leaflet-bar a { background: #16201D; color: #EAF2EF; border-bottom-co
 .pu-pulse { position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 11px; background: var(--c-user, #2563EB); opacity: 0.35; animation: pu-pulse 2.4s ease-out infinite; }
 @keyframes pu-pulse { 0% { transform: scale(0.8); opacity: 0.45; } 100% { transform: scale(2.4); opacity: 0; } }
 #pick { display: none; position: absolute; left: 50%; top: 50%; width: 44px; height: 48px; margin: -46px 0 0 -22px; z-index: 1000; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4)); }
-@media (prefers-reduced-motion: reduce) { .pu-pulse { animation: none; opacity: 0.2; } .pm svg { transition: none; } }
+@media (pointer: coarse) { .leaflet-control-zoom { display: none; } }
+@media (prefers-reduced-motion: reduce) { .pu-pulse { animation: none; opacity: 0.2; } .pm svg, .pm-selected svg { transition: none; animation: none; } .leaflet-bottom { transition: none; } }
 `;
 
 const PICK_PIN = `<svg viewBox="0 0 44 48" width="44" height="48" aria-hidden="true"><path d="M22 46C22 46 8.5 30 8.5 18a13.5 13.5 0 1 1 27 0C35.5 30 22 46 22 46z" fill="#B42318" stroke="#fff" stroke-width="2"/><circle cx="22" cy="18" r="5" fill="#fff"/></svg>`;

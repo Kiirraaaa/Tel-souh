@@ -24,7 +24,7 @@ function parseRegion(value: unknown): MapRegion | null {
   const numbers = [bounds.south, bounds.north, bounds.west, bounds.east, zoom];
   if (!isValidLatLng({ lat: center.lat, lng: center.lng })) return null;
   if (!numbers.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
-  return {
+  const region: MapRegion = {
     center: { lat: center.lat as number, lng: center.lng as number },
     zoom: zoom as number,
     bounds: {
@@ -34,6 +34,11 @@ function parseRegion(value: unknown): MapRegion | null {
       east: bounds.east as number,
     },
   };
+  const covered = value.coveredBottom;
+  if (typeof covered === 'number' && Number.isFinite(covered) && covered >= 0) {
+    region.coveredBottom = covered;
+  }
+  return region;
 }
 
 /**
@@ -102,7 +107,14 @@ export type BridgeState = {
   interactive: boolean;
   colorScheme: 'light' | 'dark';
   colors: MapColors;
+  /** Points of the map covered at the bottom; absent means 0. */
+  bottomInset?: number;
 };
+
+/** The inset as the page should get it: a whole, non-negative number of points. */
+export function normalizeInset(value: number | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
 
 export type BridgeCallbacks = Pick<
   PlacesMapProps,
@@ -158,6 +170,10 @@ export class MapBridge {
     if (state.userLocation !== previous.userLocation) {
       send({ type: 'setUserLocation', location: state.userLocation });
     }
+    const inset = normalizeInset(state.bottomInset);
+    if (inset !== normalizeInset(previous.bottomInset)) {
+      send({ type: 'setBottomInset', px: inset });
+    }
   }
 
   /** Handles one message from the page (an object, or its JSON text). */
@@ -174,6 +190,10 @@ export class MapBridge {
         send({ type: 'setMarkers', markers: state.markers });
         send({ type: 'setSelected', id: state.selectedId });
         send({ type: 'setUserLocation', location: state.userLocation });
+        // A (re)started page covers nothing: only a real inset needs telling, and before the
+        // queued moves so that they land in the part of the map that is not covered.
+        const inset = normalizeInset(state.bottomInset);
+        if (inset > 0) send({ type: 'setBottomInset', px: inset });
         if (this.viewToRestore) {
           send({
             type: 'setView',

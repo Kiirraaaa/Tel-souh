@@ -4,12 +4,7 @@ import { useI18n } from '@/i18n';
 import { useTheme } from '@/theme';
 
 import { JsTabs } from './JsTabs';
-
-/**
- * Escape hatch: `EXPO_PUBLIC_TABS=js` (read at build time) puts the JavaScript tab bar back on
- * phones, in case the native bar misbehaves on a device.
- */
-const USE_JS_TABS = process.env.EXPO_PUBLIC_TABS === 'js';
+import { NATIVE_TABS } from './tab-insets';
 
 /**
  * iOS and Android: the system tab bar (UITabBarController / Material bottom navigation).
@@ -25,7 +20,9 @@ export function AppTabs() {
   const { colors } = useTheme();
   const { t } = useI18n();
 
-  if (USE_JS_TABS) return <JsTabs />;
+  // Escape hatch: `EXPO_PUBLIC_TABS=js` (read at build time) puts the JavaScript tab bar
+  // back on phones, in case the native bar misbehaves on a device.
+  if (!NATIVE_TABS) return <JsTabs />;
 
   return (
     <NativeTabs tintColor={colors.primary}>

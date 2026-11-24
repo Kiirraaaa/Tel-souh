@@ -66,8 +66,9 @@ export const PAGE_SCRIPT = String.raw`
     zoomAnimation: !reduceMotion,
     markerZoomAnimation: !reduceMotion
   });
-  // Bottom left: the app draws its own buttons over the bottom-right corner.
-  if (finePointer && config.interactive !== false) L.control.zoom({ position: 'bottomleft' }).addTo(map);
+  // Bottom right, above the attribution: the app's side panel (wide screens) covers the
+  // left edge, and its floating buttons sit at the top.
+  if (finePointer && config.interactive !== false) L.control.zoom({ position: 'bottomright' }).addTo(map);
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
 
   // Attribution links must leave the map page; the app opens them in the browser.
@@ -322,6 +323,30 @@ export const PAGE_SCRIPT = String.raw`
     document.body.style.pointerEvents = enabled ? '' : 'none';
   }
 
+  /* ---------- the part covered by the app's sheet ---------- */
+
+  // Points of the map hidden under the app's bottom sheet. The controls (attribution, zoom)
+  // stay just above it, and the targets of flyTo / fitBounds land in the part left visible.
+  // The region reported to the app is still the whole map: places are loaded for all of it.
+  var bottomInset = 0;
+  function usableInset() {
+    var height = map.getSize().y;
+    return Math.max(0, Math.min(bottomInset, height - 80));
+  }
+  function setBottomInset(px) {
+    if (!num(px) || px < 0) return;
+    bottomInset = Math.round(Math.min(px, 10000));
+    var corners = document.querySelectorAll('.leaflet-bottom');
+    for (var i = 0; i < corners.length; i++) corners[i].style.bottom = usableInset() + 'px';
+  }
+  /** The map centre that shows latlng in the middle of the visible part, at zoom. */
+  function centreShowing(latlng, zoom) {
+    var inset = usableInset();
+    if (!inset) return latlng;
+    return map.unproject(map.project(latlng, zoom).add([0, inset / 2]), zoom);
+  }
+  map.on('resize', function () { setBottomInset(bottomInset); });
+
   /* ---------- events to the app ---------- */
 
   function wrapLng(lng) { return ((((lng + 180) % 360) + 360) % 360) - 180; }
@@ -337,7 +362,8 @@ export const PAGE_SCRIPT = String.raw`
         north: Math.min(90, b.getNorth()),
         west: whole ? -180 : wrapLng(b.getWest()),
         east: whole ? 180 : wrapLng(b.getEast())
-      }
+      },
+      coveredBottom: usableInset()
     };
   }
   var regionTimer = null;
@@ -380,11 +406,13 @@ export const PAGE_SCRIPT = String.raw`
       case 'setPickMode': setPickMode(command.enabled); break;
       case 'setInteractive': setInteractive(command.enabled !== false); break;
       case 'setTheme': applyTheme(command.colorScheme, command.colors); break;
+      case 'setBottomInset': setBottomInset(command.px); break;
       case 'flyTo':
         if (validLatLng(command.center)) {
           var zoom = num(command.zoom) ? Math.max(3, Math.min(maxZoom, command.zoom)) : map.getZoom();
-          if (reduceMotion) map.setView([command.center.lat, command.center.lng], zoom, { animate: false });
-          else map.flyTo([command.center.lat, command.center.lng], zoom, { duration: 0.6 });
+          var target = centreShowing(L.latLng(command.center.lat, command.center.lng), zoom);
+          if (reduceMotion) map.setView(target, zoom, { animate: false });
+          else map.flyTo(target, zoom, { duration: 0.6 });
         }
         break;
       case 'setView':
@@ -396,7 +424,12 @@ export const PAGE_SCRIPT = String.raw`
         var b = command.bounds;
         if (b && num(b.south) && num(b.north) && num(b.west) && num(b.east)) {
           var pad = num(command.paddingPx) ? Math.max(0, Math.min(200, command.paddingPx)) : 40;
-          map.fitBounds([[b.south, b.west], [b.north, b.east]], { padding: [pad, pad], maxZoom: 17, animate: !reduceMotion });
+          map.fitBounds([[b.south, b.west], [b.north, b.east]], {
+            paddingTopLeft: [pad, pad],
+            paddingBottomRight: [pad, pad + usableInset()],
+            maxZoom: 17,
+            animate: !reduceMotion
+          });
         }
         break;
       default: break;

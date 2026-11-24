@@ -179,6 +179,22 @@ const settle = async (ms = 1200) => {
   await page.waitForTimeout(250);
 };
 const text = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ').trim();
+/** How many place rows are entirely inside the map screen (not under its edge). */
+const rowsInView = async () => {
+  const screen = await id('map-screen').boundingBox();
+  let shown = 0;
+  for (const row of await page.locator('[data-testid^="place-row-"]').all()) {
+    const box = await row.boundingBox();
+    if (box && box.y >= screen.y && box.y + box.height <= screen.y + screen.height + 0.5)
+      shown += 1;
+  }
+  return shown;
+};
+/** The detent the sheet rests at, as its grabber tells screen readers (0, 1 or 2). */
+const sheetDetent = async () =>
+  Number(await id('places-sheet-handle').getAttribute('aria-valuenow'));
+/** Lets the sheet's spring finish. */
+const sheetSettles = () => page.waitForTimeout(900);
 
 try {
   console.log('first launch');
@@ -255,6 +271,79 @@ try {
     await shot('02-map');
   });
 
+  await check(
+    'the sheet opens at half height; its grabber cycles full, collapsed, half',
+    async () => {
+      expect((await sheetDetent()) === 1, `detent at start: ${await sheetDetent()}`);
+      const atHalf = await rowsInView();
+      expect(atHalf >= 1 && atHalf < 5, `rows in view at half height: ${atHalf}`);
+      expect(await id('open-search').isVisible(), 'search field');
+      expect(await id('filter-mosques').isVisible(), 'filter chips under the search field');
+
+      await id('places-sheet-handle').click();
+      await sheetSettles();
+      expect((await sheetDetent()) === 2, `detent after one tap: ${await sheetDetent()}`);
+      const atFull = await rowsInView();
+      expect(atFull > atHalf, `rows in view at full height: ${atFull} (half: ${atHalf})`);
+      await shot('02-map-sheet-full');
+
+      await id('places-sheet-handle').click();
+      await sheetSettles();
+      expect((await sheetDetent()) === 0, `detent after two taps: ${await sheetDetent()}`);
+      expect((await rowsInView()) === 0, 'rows still in view with the sheet collapsed');
+      const screen = await id('map-screen').boundingBox();
+      const search = await id('open-search').boundingBox();
+      expect(
+        search.y + search.height <= screen.y + screen.height,
+        'the search field is not visible with the sheet collapsed',
+      );
+      await shot('02-map-sheet-collapsed');
+
+      await id('places-sheet-handle').click();
+      await sheetSettles();
+      expect((await sheetDetent()) === 1, `detent after three taps: ${await sheetDetent()}`);
+      expect((await rowsInView()) === atHalf, 'not back to half height');
+    },
+  );
+
+  await check('the floating buttons go away at full height, and come back', async () => {
+    const shownState = () =>
+      id('locate').evaluate((element) => {
+        let opacity = 1;
+        for (let node = element; node; node = node.parentElement)
+          opacity *= Number(getComputedStyle(node).opacity);
+        return { opacity, pointer: getComputedStyle(element).pointerEvents };
+      });
+    const before = await shownState();
+    expect(before.opacity > 0.99 && before.pointer !== 'none', JSON.stringify(before));
+    await id('places-sheet-handle').click();
+    await sheetSettles();
+    const full = await shownState();
+    expect(full.opacity < 0.01, `opacity at full height: ${full.opacity}`);
+    expect(full.pointer === 'none', 'the hidden buttons still take taps');
+    expect(
+      (await id('map-controls').getAttribute('aria-hidden')) === 'true',
+      'the hidden buttons are still read out',
+    );
+    // Full → collapsed → half.
+    await id('places-sheet-handle').click();
+    await id('places-sheet-handle').click();
+    await sheetSettles();
+    const after = await shownState();
+    expect(after.opacity > 0.99 && after.pointer !== 'none', JSON.stringify(after));
+  });
+
+  await check("at half height the map's attribution sits just above the sheet", async () => {
+    const sheetTop = (await id('places-sheet-handle').boundingBox()).y;
+    const attribution = mapFrame().locator('.leaflet-control-attribution');
+    expect(await attribution.isVisible(), 'attribution hidden');
+    const box = await attribution.boundingBox();
+    expect(
+      box.y + box.height <= sheetTop + 1 && box.y + box.height >= sheetTop - 30,
+      `attribution ends at ${Math.round(box.y + box.height)}, sheet starts at ${Math.round(sheetTop)}`,
+    );
+  });
+
   await check('selecting a pin highlights the place above the list', async () => {
     await mapFrame().locator('.pm[title="Musalla Concordia"]').click();
     await id('selected-place').waitFor();
@@ -262,8 +351,61 @@ try {
     expect((await mapFrame().locator('.pm-selected').count()) === 1, 'pin not highlighted');
   });
 
+  await check('the place card offers directions, the full page and sharing', async () => {
+    const card = await text(id('selected-place'));
+    expect(card.includes('Salle de prière') && /\d+ m\b/.test(card), `card: ${card}`);
+    expect(card.includes('Atteignable à temps'), `reachability missing: ${card}`);
+    for (const action of ['selected-directions', 'selected-details', 'selected-share']) {
+      expect(await id(action).isVisible(), `${action} missing`);
+    }
+    expect(
+      (await id('selected-directions').innerText()).includes('Itinéraire'),
+      'directions label',
+    );
+    await shot('02-map-selected');
+    await id('selected-details').click();
+    await id('place-screen').waitFor();
+    expect(
+      (await text(id('place-screen'))).includes('Musalla Concordia'),
+      'the card opened another place',
+    );
+    await page.goBack();
+    await id('map-screen').waitFor();
+    await id('selected-place').waitFor();
+  });
+
+  await check('closing the card deselects the pin and brings the list back', async () => {
+    await id('selected-close').click();
+    await id('selected-place').waitFor({ state: 'detached' });
+    expect((await mapFrame().locator('.pm-selected').count()) === 0, 'pin still highlighted');
+    await page.getByTestId('place-row-osm:node/1').click({ trial: true });
+    expect((await rowsInView()) > 0, 'the list did not come back');
+  });
+
+  await check('a pin tapped with the sheet collapsed raises it to half height', async () => {
+    await id('places-sheet-handle').click();
+    await id('places-sheet-handle').click();
+    await sheetSettles();
+    expect((await sheetDetent()) === 0, 'sheet not collapsed');
+    await mapFrame().locator('.pm[title="Mosquée du Centre-Ville"]').click();
+    await id('selected-place').waitFor();
+    await sheetSettles();
+    expect((await sheetDetent()) === 1, `detent after the tap: ${await sheetDetent()}`);
+    expect(
+      (await text(id('selected-place'))).includes('Mosquée du Centre-Ville'),
+      'wrong place in the card',
+    );
+    // Tapping the map background deselects too.
+    await mapFrame()
+      .locator('#map')
+      .click({ position: { x: 200, y: 140 } });
+    await id('selected-place').waitFor({ state: 'detached' });
+    expect((await mapFrame().locator('.pm-selected').count()) === 0, 'pin still highlighted');
+  });
+
   await check('filters by kind of place', async () => {
-    await id('toggle-filters').click();
+    // The chips live under the search field, which a place card replaces.
+    if (await id('selected-close').count()) await id('selected-close').click();
     await id('filter-others').click();
     await page.getByText('Aucun lieu ne correspond à ces filtres').waitFor();
     expect((await mapFrame().locator('.pm').count()) === 0, 'pins still shown');
@@ -272,7 +414,6 @@ try {
     await id('filter-wheelchair').click();
     expect((await page.locator('[data-testid^="place-row-"]').count()) === 1, 'amenity filter');
     await id('filter-wheelchair').click();
-    await id('toggle-filters').click();
   });
 
   console.log('place');
@@ -421,14 +562,12 @@ try {
     await page.locator('[data-testid^="place-row-d:"]').waitFor();
     expect((await text(id('place-count'))) === '6 lieux', await text(id('place-count')));
     await mapFrame().locator('.pm[title="Librairie du Savoir (étage)"]').waitFor();
-    await id('toggle-filters').click();
     await id('filter-others').click();
     expect(
       (await page.locator('[data-testid^="place-row-"]').count()) === 1,
       'filter "other places"',
     );
     await id('filter-all').click();
-    await id('toggle-filters').click();
   });
 
   await check('remembers everything after a reload, without asking Overpass again', async () => {
@@ -631,6 +770,47 @@ try {
       }
     },
   );
+
+  await check('a desktop window shows the list in a floating side panel, not a sheet', async () => {
+    const desktop = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      deviceScaleFactor: shotsDir ? 2 : 1,
+      locale: 'fr-CA',
+      timezoneId: 'America/Toronto',
+      geolocation: HERE,
+      permissions: ['geolocation'],
+    });
+    await wire(desktop);
+    const wide = await desktop.newPage();
+    wide.on('pageerror', (error) => errors.push(String(error)));
+    try {
+      await wide.goto(origin);
+      await wide.getByTestId('welcome-skip').click();
+      await wide.getByTestId('map-screen').waitFor();
+      await wide.getByTestId('place-row-osm:node/1').waitFor();
+      expect((await wide.getByTestId('places-sheet').count()) === 0, 'a sheet on a desktop');
+      const panel = await wide.getByTestId('places-panel').boundingBox();
+      expect(
+        panel.x > 0 && panel.x < 40 && panel.width >= 340 && panel.width <= 420,
+        `panel at ${Math.round(panel.x)}, ${Math.round(panel.width)} wide`,
+      );
+      const screen = await wide.getByTestId('map-screen').boundingBox();
+      expect(
+        panel.height > screen.height - 80 && panel.y > screen.y,
+        `panel height ${Math.round(panel.height)}`,
+      );
+      const search = await wide.getByTestId('open-search').boundingBox();
+      expect(search.x >= panel.x && search.x + search.width <= panel.x + panel.width, 'search');
+      const locate = await wide.getByTestId('locate').boundingBox();
+      expect(
+        locate.x > screen.width - 120 && locate.y < screen.y + 140,
+        'floating buttons not at the top trailing edge',
+      );
+      if (shotsDir) await wide.screenshot({ path: join(shotsDir, '09-desktop.png') });
+    } finally {
+      await desktop.close();
+    }
+  });
 
   console.log('whole session');
   await check('no script error, and no request to an unexpected host', async () => {
