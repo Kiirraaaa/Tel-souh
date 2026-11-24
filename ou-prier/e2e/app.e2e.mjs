@@ -484,6 +484,31 @@ try {
     expect(screen.split('Ce champ est obligatoire.').length - 1 === 2, 'name and kind expected');
   });
 
+  await check('each error is shown right under the field it is about', async () => {
+    const under = async (fieldId, errorId) => {
+      const field = await id(fieldId).boundingBox();
+      const error = await id(errorId).boundingBox();
+      const gap = error.y - (field.y + field.height);
+      expect(
+        gap >= 0 && gap <= 24 && error.x < field.x + field.width && error.x + error.width > field.x,
+        `${errorId} is not right under ${fieldId} (gap ${Math.round(gap)} px)`,
+      );
+    };
+    await under('field-name', 'field-name-error');
+    expect(
+      (await text(id('field-name-error'))).endsWith('Ce champ est obligatoire.'),
+      'name error text',
+    );
+    // The kind of place: under the last row of tiles.
+    await under('category-other', 'field-category-error');
+    expect(
+      (await text(id('field-category-error'))).endsWith('Ce champ est obligatoire.'),
+      'kind error text',
+    );
+    expect(await id('form-errors').isVisible(), 'the summary is not in view');
+    await shot('04-add-errors');
+  });
+
   await check('a corrected field stops being shown as wrong', async () => {
     await id('field-name').fill('  Librairie   du Savoir ');
     const screen = await text(id('add-screen'));
@@ -554,6 +579,41 @@ try {
       'the confirmation mark was lost by the edit',
     );
   });
+
+  /** How the "I prayed here" button looks: its capsule's colour and what it tells screen readers. */
+  const prayedLook = async () => {
+    await page.waitForTimeout(300); // the colour change is a 200 ms transition
+    return id('prayed-here').evaluate((element) => ({
+      background: getComputedStyle(element.firstElementChild).backgroundColor,
+      selected: element.getAttribute('aria-selected'),
+    }));
+  };
+
+  await check(
+    '"I prayed here" looks confirmed, stays so after a reload, and can be undone',
+    async () => {
+      const confirmed = await prayedLook();
+      expect(confirmed.selected === 'true', `not marked as selected: ${confirmed.selected}`);
+      await page.reload();
+      await id('place-screen').waitFor();
+      await page.getByText('Vous avez prié ici').waitFor();
+      const reloaded = await prayedLook();
+      expect(
+        reloaded.background === confirmed.background && reloaded.selected === 'true',
+        `after a reload: ${JSON.stringify(reloaded)} (before: ${JSON.stringify(confirmed)})`,
+      );
+      await id('prayed-here').click();
+      await page.getByText("J'ai prié ici").waitFor();
+      const undone = await prayedLook();
+      expect(
+        undone.background !== confirmed.background && undone.selected === 'false',
+        `taken back but looks the same: ${JSON.stringify(undone)}`,
+      );
+      await id('prayed-here').click();
+      await page.getByText('Vous avez prié ici').waitFor();
+      expect((await prayedLook()).background === confirmed.background, 'not filled again');
+    },
+  );
 
   await check('shows the new place on the map and in the list', async () => {
     await page.goto(origin);
@@ -681,6 +741,19 @@ try {
       (await text(id('settings-screen'))).includes('Position du téléphone'),
       'device position not restored',
     );
+  });
+
+  await check('the clear button empties the search field; "Annuler" leaves', async () => {
+    await id('settings-search').click();
+    await id('search-screen').waitFor();
+    expect((await id('search-input-clear').count()) === 0, 'a clear button on an empty field');
+    await id('search-input').fill('Montréal');
+    await id('search-input-clear').click();
+    expect((await id('search-input').inputValue()) === '', 'the field was not emptied');
+    expect((await id('search-input-clear').count()) === 0, 'the clear button stayed');
+    await id('search-cancel').click();
+    await id('settings-screen').waitFor();
+    expect((await id('search-screen').count()) === 0, 'the search screen stayed open');
   });
 
   console.log('my data');

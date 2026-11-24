@@ -1,8 +1,20 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
-import { Banner, Button, Card, Icon, RowDivider, Screen, Text, TextField } from '@/components/ui';
+import { FormField } from '@/components/form/FormField';
+import { InlineNote } from '@/components/place/InlineNote';
+import { celebrateEntering } from '@/components/place/celebrate';
+import {
+  Button,
+  Icon,
+  InsetGroup,
+  PressableScale,
+  RowDivider,
+  Screen,
+  Text,
+} from '@/components/ui';
 import { usePlaces } from '@/features/places/PlacesProvider';
 import {
   PLACE_LIMITS,
@@ -12,8 +24,9 @@ import {
   type ReportReason,
 } from '@/features/places/types';
 import { useI18n, type TKey } from '@/i18n';
+import { haptics } from '@/lib/haptics';
 import { leaveScreen } from '@/lib/navigation';
-import { HIT_TARGET, spacing } from '@/theme';
+import { controlHeights, spacing, useMotion, useTheme } from '@/theme';
 
 /** Flags a community place for review, or lets a host ask for their place to be delisted. */
 export default function ReportScreen() {
@@ -21,6 +34,8 @@ export default function ReportScreen() {
   const id = typeof params.id === 'string' ? params.id : '';
   const asOwner = params.owner === '1';
   const places = usePlaces();
+  const { colors } = useTheme();
+  const motion = useMotion();
   const { t } = useI18n();
 
   const [reason, setReason] = useState<ReportReason | null>(asOwner ? 'owner_refuses' : null);
@@ -37,8 +52,10 @@ export default function ReportScreen() {
     setError(null);
     try {
       await places.report(id, reason, comment.trim() || null);
+      haptics.success();
       setDone(true);
     } catch (cause) {
+      haptics.error();
       const code = isPlaceError(cause) ? cause.code : 'unknown';
       // A host speaks for their own premises: the database accepts a couple of removal
       // requests per account, and "try again tomorrow" would be the wrong thing to say.
@@ -61,17 +78,35 @@ export default function ReportScreen() {
   if (!reportable) {
     return (
       <Screen testID="report-screen">
-        <Banner tone="info" message={t('report.deviceOnly')} />
-        <Button title={t('common.back')} variant="secondary" onPress={leaveScreen} />
+        <InlineNote tone="info" icon="information-outline">
+          {t('report.deviceOnly')}
+        </InlineNote>
+        <Button title={t('common.back')} variant="tinted" onPress={leaveScreen} />
       </Screen>
     );
   }
 
   if (done) {
     return (
-      <Screen testID="report-screen">
-        <Banner tone="success" message={t('report.done')} testID="report-done" />
-        <Button title={t('place.backToMap')} onPress={leave} testID="report-leave" />
+      <Screen testID="report-screen" contentStyle={styles.centred}>
+        <View style={styles.done} testID="report-done" accessibilityLiveRegion="polite">
+          <Animated.View entering={celebrateEntering(motion.reduceMotion)}>
+            <Icon name="check-circle" size={64} color="success" />
+          </Animated.View>
+          <Text variant="title2" align="center" accessibilityRole="header">
+            {t('report.doneTitle')}
+          </Text>
+          <Text variant="body" color="textSecondary" align="center">
+            {t('report.doneBody')}
+          </Text>
+          <Button
+            title={t('place.backToMap')}
+            size="lg"
+            onPress={leave}
+            testID="report-leave"
+            style={styles.leave}
+          />
+        </View>
       </Screen>
     );
   }
@@ -82,7 +117,11 @@ export default function ReportScreen() {
       testID="report-screen"
       footer={
         <>
-          {error ? <Banner tone="danger" message={t(error)} /> : null}
+          {error ? (
+            <InlineNote tone="danger" icon="alert-circle-outline" alert>
+              {t(error)}
+            </InlineNote>
+          ) : null}
           <Button
             title={t('report.submit')}
             size="lg"
@@ -94,43 +133,46 @@ export default function ReportScreen() {
           />
         </>
       }>
-      <Text variant="small" color="textSecondary">
+      <Text variant="subhead" color="textSecondary" style={styles.intro}>
         {asOwner ? t('report.ownerIntro') : t('report.intro')}
       </Text>
 
-      <View style={styles.block}>
-        <Text variant="smallStrong">{t('report.reasonLabel')}</Text>
-        <Card padded={false}>
-          <View accessibilityRole="radiogroup">
-            {REPORT_REASONS.map((option, index) => {
-              const selected = reason === option;
-              return (
-                <View key={option}>
-                  {index > 0 ? <RowDivider /> : null}
-                  <Pressable
-                    onPress={() => setReason(option)}
-                    accessibilityRole="radio"
-                    accessibilityLabel={t(`report.${option}`)}
-                    accessibilityState={{ selected, checked: selected }}
-                    testID={`reason-${option}`}
-                    style={({ pressed }) => [styles.option, pressed && styles.pressed]}>
-                    <Icon
-                      name={selected ? 'radiobox-marked' : 'radiobox-blank'}
-                      size={22}
-                      color={selected ? 'primary' : 'textMuted'}
-                    />
-                    <Text variant={selected ? 'bodyStrong' : 'body'} style={styles.flex}>
-                      {t(`report.${option}`)}
-                    </Text>
-                  </Pressable>
-                </View>
-              );
-            })}
-          </View>
-        </Card>
-      </View>
+      <InsetGroup header={t('report.reasonLabel')}>
+        <View accessibilityRole="radiogroup" accessibilityLabel={t('report.reasonLabel')}>
+          {REPORT_REASONS.map((option, index) => {
+            const selected = reason === option;
+            return (
+              <View key={option}>
+                {index > 0 ? <RowDivider inset="text" /> : null}
+                <PressableScale
+                  onPress={() => setReason(option)}
+                  haptic={selected ? undefined : 'selection'}
+                  // A list row: it highlights instead of shrinking.
+                  scale={false}
+                  dim={false}
+                  accessibilityRole="radio"
+                  accessibilityLabel={t(`report.${option}`)}
+                  accessibilityState={{ selected, checked: selected }}
+                  aria-checked={selected}
+                  testID={`reason-${option}`}
+                  style={styles.option}
+                  pressedStyle={{ backgroundColor: colors.fillStrong }}>
+                  <Text variant="body" style={styles.flex}>
+                    {t(`report.${option}`)}
+                  </Text>
+                  <View style={styles.check}>
+                    {selected ? (
+                      <Icon name="check" size={20} color="primary" weight="semibold" />
+                    ) : null}
+                  </View>
+                </PressableScale>
+              </View>
+            );
+          })}
+        </View>
+      </InsetGroup>
 
-      <TextField
+      <FormField
         label={t('report.comment')}
         optionalLabel={t('common.optional')}
         value={comment}
@@ -148,18 +190,33 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  block: {
-    gap: spacing.sm,
+  centred: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  intro: {
+    paddingHorizontal: spacing.lg,
   },
   option: {
-    minHeight: HIT_TARGET + 4,
+    minHeight: controlHeights.row,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingVertical: 11,
   },
-  pressed: {
-    opacity: 0.6,
+  check: {
+    width: 20,
+    alignItems: 'center',
+  },
+  done: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xxxl,
+  },
+  leave: {
+    alignSelf: 'center',
+    marginTop: spacing.lg,
   },
 });

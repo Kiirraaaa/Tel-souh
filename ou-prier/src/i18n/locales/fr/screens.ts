@@ -75,6 +75,7 @@ export const place = {
   hours: 'Horaires',
   address: 'Adresse',
   amenities: 'Sur place',
+  info: 'Informations',
   noDetails: "Aucune précision pour l'instant.",
   qibla: 'Qibla : {bearing}',
   distanceLine: '{distance} · {duration} à pied',
@@ -151,6 +152,8 @@ export const report = {
   ownerLimit:
     "Vous avez déjà demandé le retrait de plusieurs lieux avec cette application. Pour d'autres lieux, contactez-nous (voir Réglages › Confidentialité et sources).",
   done: 'Signalement envoyé. Merci.',
+  doneTitle: 'Signalement envoyé',
+  doneBody: "Merci. Ce lieu n'apparaît plus sur votre carte.",
   deviceOnly:
     'Ce lieu est enregistré sur votre téléphone uniquement : vous pouvez le modifier ou le supprimer.',
 };
@@ -160,6 +163,8 @@ export const search = {
   placeholder: 'Ville, quartier ou adresse',
   hint: 'Tapez au moins 3 lettres.',
   noResults: 'Aucun résultat.',
+  noResultsHint: "Vérifiez l'orthographe, ou essayez une ville voisine.",
+  clear: 'Effacer',
   error: 'Recherche indisponible. Vérifiez votre connexion.',
   useMyPosition: 'Utiliser la position du téléphone',
   attribution: 'Recherche : Photon (komoot) · données © OpenStreetMap',

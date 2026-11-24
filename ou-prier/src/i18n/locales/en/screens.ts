@@ -76,6 +76,7 @@ export const place: Messages['place'] = {
   hours: 'Opening hours',
   address: 'Address',
   amenities: 'On site',
+  info: 'Information',
   noDetails: 'No details yet.',
   qibla: 'Qibla: {bearing}',
   distanceLine: '{distance} · {duration} on foot',
@@ -151,6 +152,8 @@ export const report: Messages['report'] = {
   ownerLimit:
     'You have already asked for several places to be removed with this app. For other places, please contact us (see Settings › Privacy and sources).',
   done: 'Report sent. Thank you.',
+  doneTitle: 'Report sent',
+  doneBody: 'Thank you. This place no longer appears on your map.',
   deviceOnly: 'This place is saved on your phone only: you can edit or delete it.',
 };
 
@@ -159,6 +162,8 @@ export const search: Messages['search'] = {
   placeholder: 'City, neighbourhood or address',
   hint: 'Type at least 3 letters.',
   noResults: 'No results.',
+  noResultsHint: 'Check the spelling, or try a nearby town.',
+  clear: 'Clear',
   error: 'Search unavailable. Check your connection.',
   useMyPosition: 'Use the phone position',
   attribution: 'Search: Photon (komoot) · data © OpenStreetMap',

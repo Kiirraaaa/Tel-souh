@@ -570,6 +570,39 @@ async function commonScenarios(label, api, tileLog) {
     expect((await count(api, '.pm')) === 4, 'places must come back');
   });
 
+  await check(`${label}: the centre pin lifts while the map moves and settles after`, async () => {
+    await api.send({ type: 'setPickMode', enabled: true });
+    await api.frame().locator('#pick').waitFor({ state: 'visible' });
+    const pin = () =>
+      api.frame().evaluate(() => {
+        const element = document.getElementById('pick');
+        const shadow = element.querySelector('.pick-shadow');
+        return {
+          lifted: element.classList.contains('lifted'),
+          // The vertical offset of the pin drawing (0 when it rests).
+          y: new DOMMatrix(getComputedStyle(element.querySelector('svg')).transform).m42,
+          shadow: shadow ? Number(getComputedStyle(shadow).opacity) : null,
+        };
+      });
+    const view = api.page.viewportSize();
+    const from = { x: view.width / 2, y: view.height / 2 + 120 };
+    await api.page.mouse.move(from.x, from.y);
+    await api.page.mouse.down();
+    await api.page.mouse.move(from.x + 90, from.y + 40, { steps: 6 });
+    await sleep(260);
+    const moving = await pin();
+    expect(moving.lifted && moving.y <= -8, `while moving: ${JSON.stringify(moving)}`);
+    expect(moving.shadow > 0.9, `no shadow under the lifted pin: ${moving.shadow}`);
+    await api.page.mouse.up();
+    await sleep(700);
+    const resting = await pin();
+    expect(!resting.lifted && Math.abs(resting.y) < 0.5, `after: ${JSON.stringify(resting)}`);
+    expect(resting.shadow < 0.05, `shadow left behind: ${resting.shadow}`);
+    await api.send({ type: 'setPickMode', enabled: false });
+    await api.send({ type: 'setView', center: CENTER, zoom: 15 });
+    await waitFor(api, (list) => lastRegion(list)?.zoom === 15, 'back home');
+  });
+
   await check(`${label}: malformed commands are ignored without breaking the page`, async () => {
     await sleep(300);
     await api.clearEvents();
@@ -890,6 +923,26 @@ try {
       (await api.events()).filter((event) => event.type === 'error').length === 1,
       'reported more than once',
     );
+    await api.context.close();
+  });
+
+  await check('with reduced motion the centre pin stays still while the map moves', async () => {
+    const tiles = [];
+    const api = await openWeb(browser, html({ pickMode: true }), tiles, {
+      reducedMotion: 'reduce',
+    });
+    await api.frame().locator('#pick').waitFor({ state: 'visible' });
+    const view = api.page.viewportSize();
+    await api.page.mouse.move(view.width / 2, view.height / 2 + 120);
+    await api.page.mouse.down();
+    await api.page.mouse.move(view.width / 2 + 90, view.height / 2 + 160, { steps: 6 });
+    await sleep(260);
+    const moving = await api.frame().evaluate(() => ({
+      lifted: document.getElementById('pick').classList.contains('lifted'),
+      y: new DOMMatrix(getComputedStyle(document.querySelector('#pick svg')).transform).m42,
+    }));
+    await api.page.mouse.up();
+    expect(!moving.lifted && moving.y === 0, `the pin moved: ${JSON.stringify(moving)}`);
     await api.context.close();
   });
 

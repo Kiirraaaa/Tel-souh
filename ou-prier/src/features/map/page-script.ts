@@ -300,8 +300,33 @@ export const PAGE_SCRIPT = String.raw`
 
   /* ---------- modes ---------- */
 
+  // The centre pin lifts a little, with a soft shadow left under its tip, while the map moves
+  // under it, and settles back with a short spring-like overshoot when the map stops. Nothing
+  // moves when the page prefers reduced motion.
+  var pickPin = document.getElementById('pick');
+  if (pickPin) {
+    var pickCss = document.createElement('style');
+    pickCss.textContent =
+      '#pick svg { display: block; position: relative; transition: transform 420ms cubic-bezier(0.34, 1.4, 0.5, 1); }' +
+      '#pick .pick-shadow { position: absolute; left: 50%; bottom: 0; width: 14px; height: 5px; margin-left: -7px; border-radius: 50%; background: rgba(0, 0, 0, 0.3); opacity: 0; transform: scale(0.5); transition: opacity 200ms ease-out, transform 420ms cubic-bezier(0.34, 1.4, 0.5, 1); }' +
+      '#pick.lifted svg { transform: translateY(-10px); transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }' +
+      '#pick.lifted .pick-shadow { opacity: 1; transform: scale(1); transition: opacity 120ms ease-out, transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }';
+    document.head.appendChild(pickCss);
+    var pickShadow = document.createElement('div');
+    pickShadow.className = 'pick-shadow';
+    pickPin.insertBefore(pickShadow, pickPin.firstChild);
+  }
+  function liftPin(up) {
+    if (!pickPin) return;
+    if (up && pickMode && !reduceMotion) pickPin.classList.add('lifted');
+    else pickPin.classList.remove('lifted');
+  }
+  map.on('movestart', function () { liftPin(true); });
+  map.on('moveend', function () { liftPin(false); });
+
   function setPickMode(enabled) {
     pickMode = !!enabled;
+    if (!pickMode) liftPin(false);
     document.getElementById('pick').style.display = pickMode ? 'block' : 'none';
     if (pickMode) {
       map.removeLayer(clusters);

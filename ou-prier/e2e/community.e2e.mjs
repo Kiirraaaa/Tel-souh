@@ -425,6 +425,20 @@ try {
     await amina.page.getByText('1 personne a prié ici').waitFor();
   });
 
+  await check(
+    '"I prayed here" stays confirmed after a reload, once the server said yes',
+    async () => {
+      await bilal.page.reload();
+      await bilal.id('place-screen').waitFor();
+      await bilal.page.getByText('Vous avez prié ici').waitFor();
+      expect(
+        (await bilal.id('prayed-here').getAttribute('aria-selected')) === 'true',
+        'the button does not look confirmed',
+      );
+      expect((await place(atelier.id)).confirmations === 1, 'count in the database');
+    },
+  );
+
   await check('a second person confirming makes the place "confirmed"', async () => {
     await chadi.start();
     await chadi.row(shared(atelier.id)).click();

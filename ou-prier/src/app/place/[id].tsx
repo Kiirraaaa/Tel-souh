@@ -2,17 +2,21 @@ import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router
 import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { reachInfo } from '@/components/PlaceRow';
+import { HeaderShareButton } from '@/components/place/HeaderShareButton';
+import { InlineNote } from '@/components/place/InlineNote';
+import { PlaceSkeleton } from '@/components/place/PlaceSkeleton';
+import { PrayedHereButton } from '@/components/place/PrayedHereButton';
+import { celebratesConfirmation, placeMetaLine, reachTone } from '@/components/place/place-logic';
 import {
-  Banner,
   Button,
-  Card,
   Chip,
   EmptyState,
-  Icon,
+  InsetGroup,
   ListRow,
-  LoadingIndicator,
   RowDivider,
   Screen,
+  SectionFooter,
   Text,
 } from '@/components/ui';
 import { useLocation } from '@/features/location/LocationProvider';
@@ -22,22 +26,21 @@ import { openDirections, sharePlace } from '@/features/places/place-actions';
 import { usePlaces } from '@/features/places/PlacesProvider';
 import {
   AMENITY_ICONS,
-  CATEGORY_ICONS,
   TRUST_ICONS,
   TRUST_TONES,
   amenityKey,
   categoryKey,
   needsLegalCaution,
-  placeColor,
   placeTitle,
   trustKey,
 } from '@/features/places/presentation';
 import { isPlaceError, type Place } from '@/features/places/types';
-import { qiblaBearing, reachability } from '@/features/prayer/prayer-times';
+import { qiblaBearing } from '@/features/prayer/prayer-times';
 import { usePrayerStatus } from '@/features/prayer/usePrayerStatus';
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
 import { confirmAsync, openLink } from '@/lib/actions';
+import { haptics } from '@/lib/haptics';
 import { leaveScreen } from '@/lib/navigation';
 import { radius, rounded, spacing, useTheme } from '@/theme';
 
@@ -105,6 +108,7 @@ export default function PlaceScreen() {
     try {
       await action();
     } catch (cause) {
+      haptics.error();
       setError(`errors.${isPlaceError(cause) ? cause.code : 'unknown'}`);
     } finally {
       setBusy(false);
@@ -114,13 +118,13 @@ export default function PlaceScreen() {
   if (state === 'loading') {
     return (
       <Screen>
-        <LoadingIndicator label={t('common.loading')} />
+        <PlaceSkeleton label={t('common.loading')} />
       </Screen>
     );
   }
   if (!place || state === 'missing') {
     return (
-      <Screen>
+      <Screen contentStyle={styles.centred}>
         <EmptyState
           icon="map-marker"
           title={t('place.notFoundTitle')}
@@ -135,15 +139,28 @@ export default function PlaceScreen() {
 
   const title = placeTitle(place, t);
   const level = trustLevel(place);
-  const contributed = place.source !== 'osm';
   const fromDevice = location.source === 'device';
   const entry = withDistance([place], location.effective, settings.walkingSpeedKmh)[0];
   const running = fromDevice ? live.status?.current : null;
-  const reach =
-    running && live.minutesRemaining != null && entry.walkMinutes != null
-      ? reachability(entry.walkMinutes, live.minutesRemaining)
-      : null;
+  const { reach, label: reachLabel } = reachInfo(
+    entry.walkMinutes,
+    running && live.minutesRemaining != null
+      ? { prayer: running.name, minutesLeft: live.minutesRemaining }
+      : null,
+    t,
+  );
   const lastConfirmed = ago(place.lastConfirmedAt);
+  const meta = placeMetaLine({
+    named: place.name.trim().length > 0,
+    kind: t(categoryKey(place.category)),
+    distance: entry.meters != null ? distance(entry.meters) : null,
+    walk:
+      entry.walkMinutes != null
+        ? t('map.walk', { duration: duration(Math.max(1, entry.walkMinutes)) })
+        : null,
+  });
+  const confirmable = (place.source === 'community' && !place.mine) || place.source === 'device';
+  const othersCommunity = place.source === 'community' && !place.mine;
 
   const onDirections = () => openDirections(place, title, update);
 
@@ -154,7 +171,9 @@ export default function PlaceScreen() {
 
   const onToggleConfirmed = () =>
     run(async () => {
-      setPlace(await places.setConfirmed(place.id, !place.confirmedByMe));
+      const updated = await places.setConfirmed(place.id, !place.confirmedByMe);
+      if (celebratesConfirmation(place.confirmedByMe, updated.confirmedByMe)) haptics.success();
+      setPlace(updated);
     });
 
   const onHide = () => {
@@ -182,6 +201,78 @@ export default function PlaceScreen() {
     });
   };
 
+  const infoRows = [
+    place.address ? (
+      <ListRow
+        key="address"
+        icon="map-marker"
+        title={place.address}
+        subtitle={t('place.address')}
+      />
+    ) : null,
+    place.hours ? (
+      <ListRow key="hours" icon="clock-outline" title={place.hours} subtitle={t('place.hours')} />
+    ) : null,
+    <ListRow
+      key="qibla"
+      icon="compass-outline"
+      title={t('place.qibla', { bearing: bearing(qiblaBearing(place)) })}
+    />,
+    place.website ? (
+      <ListRow
+        key="website"
+        icon="web"
+        title={t('place.website')}
+        onPress={() => void openLink(place.website ?? '')}
+      />
+    ) : null,
+  ].filter((row) => row != null);
+
+  const actionRows = [
+    ...(place.mine
+      ? [
+          <ListRow
+            key="edit"
+            icon="pencil"
+            iconStyle="plain"
+            title={t('common.edit')}
+            onPress={() => router.push({ pathname: '/add', params: { id: place.id } })}
+            testID="edit-place"
+          />,
+          <ListRow
+            key="delete"
+            icon="delete-outline"
+            iconStyle="plain"
+            title={t('common.delete')}
+            destructive
+            chevron={false}
+            onPress={() => void onDelete()}
+            testID="delete-place"
+          />,
+        ]
+      : [
+          <ListRow
+            key="hide"
+            icon="eye-off-outline"
+            iconStyle="plain"
+            title={t('place.hide')}
+            chevron={false}
+            onPress={onHide}
+            testID="hide-place"
+          />,
+        ]),
+    othersCommunity ? (
+      <ListRow
+        key="report"
+        icon="flag-outline"
+        iconStyle="plain"
+        title={t('place.report')}
+        onPress={() => router.push({ pathname: '/report/[id]', params: { id: place.id } })}
+        testID="report-place"
+      />
+    ) : null,
+  ].filter((row) => row != null);
+
   return (
     <Screen
       testID="place-screen"
@@ -195,67 +286,79 @@ export default function PlaceScreen() {
           testID="directions"
         />
       }>
-      <Stack.Screen options={{ title, headerTitle: '' }} />
+      <Stack.Screen
+        options={{
+          title,
+          headerTitle: '',
+          headerRight: () => (
+            <HeaderShareButton label={t('place.share')} onPress={() => void onShare()} />
+          ),
+        }}
+      />
 
-      <View style={styles.header}>
-        <View style={[styles.badge, { backgroundColor: colors[placeColor(place)] }]}>
-          <Icon name={CATEGORY_ICONS[place.category]} size={26} rawColor="#FFFFFF" />
-        </View>
-        <View style={styles.headerTexts}>
-          <Text variant="title" accessibilityRole="header" testID="place-title">
+      {/* Name, what it is and how far, how much to trust it. */}
+      <View style={styles.titleBlock}>
+        <View style={styles.titles}>
+          <Text variant="title1" accessibilityRole="header" testID="place-title">
             {title}
           </Text>
-          <Text variant="small" color="textSecondary">
-            {t(categoryKey(place.category))}
-          </Text>
+          {meta ? (
+            <Text variant="subhead" color="textSecondary" style={styles.tabular}>
+              {meta}
+            </Text>
+          ) : null}
         </View>
-      </View>
-
-      <View style={styles.chips}>
-        <Chip label={t(trustKey(level))} icon={TRUST_ICONS[level]} tone={TRUST_TONES[level]} />
-        {place.ownerConsent ? (
-          <Chip label={t('trust.ownerConsent')} icon="handshake-outline" tone="primary" />
+        <View style={styles.chips}>
+          <Chip label={t(trustKey(level))} icon={TRUST_ICONS[level]} tone={TRUST_TONES[level]} />
+          {place.ownerConsent ? (
+            <Chip label={t('trust.ownerConsent')} icon="handshake-outline" tone="primary" />
+          ) : null}
+        </View>
+        {place.source === 'community' ? (
+          <Text variant="footnote" color="textSecondary" testID="confirmations">
+            {t('trust.confirmations', { count: place.confirmations })}
+            {lastConfirmed ? ` · ${t('trust.lastConfirmed', { ago: lastConfirmed })}` : ''}
+          </Text>
         ) : null}
       </View>
 
-      {contributed && place.source === 'community' ? (
-        <Text variant="small" color="textSecondary" testID="confirmations">
-          {t('trust.confirmations', { count: place.confirmations })}
-          {lastConfirmed ? ` · ${t('trust.lastConfirmed', { ago: lastConfirmed })}` : ''}
-        </Text>
+      {notice ? (
+        <InlineNote tone="success" icon="check-circle-outline">
+          {notice}
+        </InlineNote>
       ) : null}
-      {level === 'stale' ? <Banner tone="warning" message={t('trust.staleHint')} /> : null}
-      {level === 'hidden' ? (
-        <Banner tone="warning" message={t('trust.hiddenHint')} testID="hidden-notice" />
-      ) : null}
-      {level === 'new' && !place.mine ? <Banner tone="info" message={t('trust.newHint')} /> : null}
 
-      {entry.meters != null && entry.walkMinutes != null ? (
-        <Card tone={reach === 'too_far' ? 'warning' : 'primary'}>
-          <View style={styles.reachRow}>
-            <Icon name="walk" size={24} color={reach === 'too_far' ? 'warning' : 'onPrimarySoft'} />
-            <View style={styles.headerTexts}>
-              <Text variant="bodyStrong" color={reach === 'too_far' ? 'warning' : 'onPrimarySoft'}>
-                {t('place.distanceLine', {
-                  distance: distance(entry.meters),
-                  duration: duration(Math.max(1, entry.walkMinutes)),
-                })}
-              </Text>
-              {reach && running ? (
-                <Text variant="small" color={reach === 'too_far' ? 'warning' : 'onPrimarySoft'}>
-                  {reach === 'comfortable'
-                    ? t('map.reachComfortable')
-                    : reach === 'tight'
-                      ? t('map.reachTight')
-                      : t('map.reachTooFar', { prayer: t(`prayer.${running.name}`) })}
-                  {live.minutesRemaining != null
-                    ? ` · ${t('prayer.nowTitle', { prayer: t(`prayer.${running.name}`) })}, ${t('prayer.remaining', { duration: duration(live.minutesRemaining) })}`
-                    : ''}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-        </Card>
+      {level === 'stale' ? (
+        <InlineNote tone="warning" icon="alert-circle-outline">
+          {t('trust.staleHint')}
+        </InlineNote>
+      ) : null}
+      {level === 'hidden' ? (
+        <InlineNote tone="warning" icon="eye-off-outline" testID="hidden-notice">
+          {t('trust.hiddenHint')}
+        </InlineNote>
+      ) : null}
+      {level === 'new' && !place.mine ? (
+        <InlineNote tone="accent" icon="information-outline">
+          {t('trust.newHint')}
+        </InlineNote>
+      ) : null}
+      {place.mine && place.source === 'community' ? (
+        <InlineNote tone="neutral" icon="check-circle-outline">
+          {t('place.mineNote')}
+        </InlineNote>
+      ) : null}
+
+      {/* Whether there is time to walk there before the running prayer ends: information. */}
+      {reach && reachLabel && running ? (
+        <InlineNote tone={reachTone(reach)} icon="walk" strong>
+          {reachLabel}
+          {live.minutesRemaining != null ? (
+            <Text variant="subhead" color={reach === 'too_far' ? 'warning' : 'success'}>
+              {` · ${t('prayer.nowTitle', { prayer: t(`prayer.${running.name}`) })}, ${t('prayer.remaining', { duration: duration(live.minutesRemaining) })}`}
+            </Text>
+          ) : null}
+        </InlineNote>
       ) : null}
 
       <View style={[styles.map, { backgroundColor: colors.surfaceAlt }]}>
@@ -273,210 +376,133 @@ export default function PlaceScreen() {
         />
       </View>
 
-      {error ? <Banner tone="danger" message={t(error)} /> : null}
-      {notice ? <Banner tone="success" message={notice} /> : null}
+      {error ? (
+        <InlineNote tone="danger" icon="alert-circle-outline" alert>
+          {t(error)}
+        </InlineNote>
+      ) : null}
 
-      {(place.source === 'community' && !place.mine) || place.source === 'device' ? (
+      {confirmable ? (
         <View style={styles.confirm}>
-          <Button
-            title={place.confirmedByMe ? t('place.prayedHereDone') : t('place.prayedHere')}
-            icon={place.confirmedByMe ? 'check-circle' : 'hands-pray'}
-            variant={place.confirmedByMe ? 'secondary' : 'primary'}
-            loading={busy}
-            fullWidth
+          <PrayedHereButton
+            confirmed={place.confirmedByMe}
+            busy={busy}
+            label={place.confirmedByMe ? t('place.prayedHereDone') : t('place.prayedHere')}
             onPress={() => void onToggleConfirmed()}
             testID="prayed-here"
           />
           {place.source === 'community' ? (
-            <Text variant="caption" color="textMuted" align="center">
-              {t('place.prayedHereHint')}
-            </Text>
+            <SectionFooter>{t('place.prayedHereHint')}</SectionFooter>
           ) : null}
         </View>
       ) : null}
-      {place.mine && place.source === 'community' ? (
-        <Text variant="small" color="textSecondary">
-          {t('place.mineNote')}
-        </Text>
-      ) : null}
 
-      <Card>
-        <View style={styles.section}>
-          <Text variant="smallStrong" color="textSecondary">
-            {t('place.access')}
-          </Text>
-          <Text variant="body" testID="place-notes">
+      <InsetGroup
+        header={t('place.access')}
+        footer={
+          place.source !== 'osm' ? (
+            <>
+              <Text variant="footnoteStrong" color="textSecondary">
+                {t('place.etiquetteTitle')}
+              </Text>
+              {'\n'}
+              {t('place.etiquette')}
+            </>
+          ) : undefined
+        }>
+        <View style={styles.notes}>
+          <Text variant="body" color={place.notes ? 'text' : 'textSecondary'} testID="place-notes">
             {place.notes ?? t('place.noDetails')}
           </Text>
-          {place.amenities.length > 0 ? (
-            <View style={styles.chips}>
-              {place.amenities.map((amenity) => (
-                <Chip
-                  key={amenity}
-                  label={t(amenityKey(amenity))}
-                  icon={AMENITY_ICONS[amenity]}
-                  tone="neutral"
-                />
-              ))}
-            </View>
-          ) : null}
         </View>
-      </Card>
+      </InsetGroup>
+
+      {place.amenities.length > 0 ? (
+        <InsetGroup header={t('place.amenities')}>
+          {place.amenities.map((amenity, index) => (
+            <View key={amenity}>
+              {index > 0 ? <RowDivider /> : null}
+              <ListRow icon={AMENITY_ICONS[amenity]} title={t(amenityKey(amenity))} />
+            </View>
+          ))}
+        </InsetGroup>
+      ) : null}
 
       {needsLegalCaution(place.category) ? (
-        <Banner tone="warning" message={t('place.legalCaution')} />
+        <InlineNote tone="warning" icon="alert-outline">
+          {t('place.legalCaution')}
+        </InlineNote>
       ) : null}
 
-      <Card padded={false}>
-        {place.address ? (
-          <>
-            <ListRow icon="map-marker" title={place.address} subtitle={t('place.address')} />
-            <RowDivider />
-          </>
-        ) : null}
-        {place.hours ? (
-          <>
-            <ListRow icon="clock-outline" title={place.hours} subtitle={t('place.hours')} />
-            <RowDivider />
-          </>
-        ) : null}
-        <ListRow
-          icon="compass-outline"
-          title={t('place.qibla', { bearing: bearing(qiblaBearing(place)) })}
-        />
-        {place.website ? (
-          <>
-            <RowDivider />
-            <ListRow
-              icon="web"
-              title={t('place.website')}
-              onPress={() => void openLink(place.website ?? '')}
-            />
-          </>
-        ) : null}
-      </Card>
-
-      {contributed ? (
-        <Card tone="alt">
-          <View style={styles.section}>
-            <Text variant="smallStrong">{t('place.etiquetteTitle')}</Text>
-            <Text variant="small" color="textSecondary">
-              {t('place.etiquette')}
-            </Text>
+      <InsetGroup header={t('place.info')}>
+        {infoRows.map((row, index) => (
+          <View key={row.key}>
+            {index > 0 ? <RowDivider /> : null}
+            {row}
           </View>
-        </Card>
-      ) : null}
+        ))}
+      </InsetGroup>
 
-      <Card padded={false}>
-        <ListRow
-          icon="share-variant"
-          title={t('place.share')}
-          onPress={() => void onShare()}
-          testID="share"
-        />
-        {place.mine ? (
-          <>
-            <RowDivider />
-            <ListRow
-              icon="pencil"
-              title={t('common.edit')}
-              onPress={() => router.push({ pathname: '/add', params: { id: place.id } })}
-              testID="edit-place"
-            />
-            <RowDivider />
-            <ListRow
-              icon="delete-outline"
-              title={t('common.delete')}
-              destructive
-              onPress={() => void onDelete()}
-              testID="delete-place"
-            />
-          </>
-        ) : (
-          <>
-            <RowDivider />
-            <ListRow
-              icon="eye-off-outline"
-              title={t('place.hide')}
-              onPress={onHide}
-              testID="hide-place"
-            />
-          </>
-        )}
-        {place.source === 'community' && !place.mine ? (
-          <>
-            <RowDivider />
-            <ListRow
-              icon="flag-outline"
-              title={t('place.report')}
-              onPress={() => router.push({ pathname: '/report/[id]', params: { id: place.id } })}
-              testID="report-place"
-            />
-          </>
-        ) : null}
-      </Card>
+      <InsetGroup>
+        {actionRows.map((row, index) => (
+          <View key={row.key}>
+            {index > 0 ? <RowDivider /> : null}
+            {row}
+          </View>
+        ))}
+      </InsetGroup>
 
-      {place.source === 'community' && !place.mine ? (
-        <View style={styles.owner}>
-          <Text variant="small" color="textSecondary">
-            {t('place.ownerQuestion')}
-          </Text>
-          <Button
+      {othersCommunity ? (
+        <InsetGroup header={t('place.ownerQuestion')}>
+          <ListRow
+            icon="handshake-outline"
+            iconStyle="plain"
             title={t('place.ownerAction')}
-            variant="ghost"
             onPress={() =>
               router.push({ pathname: '/report/[id]', params: { id: place.id, owner: '1' } })
             }
             testID="owner-removal"
           />
-        </View>
+        </InsetGroup>
       ) : null}
 
       {place.source === 'osm' ? (
-        <View style={styles.section}>
-          <Text variant="caption" color="textMuted">
-            {t('place.osmSource')}
-          </Text>
-          {place.osmUrl ? (
-            <Button
-              title={t('place.viewOnOsm')}
-              variant="ghost"
+        place.osmUrl ? (
+          <InsetGroup footer={t('place.osmSource')}>
+            <ListRow
               icon="open-in-new"
+              iconStyle="plain"
+              title={t('place.viewOnOsm')}
+              chevron={false}
               onPress={() => void openLink(place.osmUrl ?? '')}
             />
-          ) : null}
-        </View>
+          </InsetGroup>
+        ) : (
+          <SectionFooter>{t('place.osmSource')}</SectionFooter>
+        )
       ) : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  centred: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  titleBlock: {
     gap: spacing.md,
   },
-  headerTexts: {
-    flex: 1,
-    gap: 2,
+  titles: {
+    gap: spacing.xs,
   },
-  badge: {
-    width: 52,
-    height: 52,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
+  tabular: {
+    fontVariant: ['tabular-nums'],
   },
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
-  },
-  reachRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
   },
   map: {
     height: 180,
@@ -484,13 +510,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   confirm: {
-    gap: spacing.xs,
+    gap: 0,
   },
-  section: {
-    gap: spacing.sm,
-  },
-  owner: {
-    alignItems: 'center',
-    gap: spacing.xs,
+  notes: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
   },
 });
