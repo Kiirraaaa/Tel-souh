@@ -92,6 +92,10 @@ export const settings = {
   walkFast: 'Rapide',
   haptics: 'Retours haptiques',
   hapticsHint: 'De légères vibrations confirment vos actions.',
+  mapEngine: 'Fond de carte',
+  mapEngineSystem: "Plans d'Apple",
+  mapEngineOsm: 'OpenStreetMap',
+  mapEngineHint: 'Sur iPhone, le fournisseur choisi reçoit les zones de carte que vous affichez.',
 
   locationSection: 'Position',
   locationDevice: 'Position du téléphone',

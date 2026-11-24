@@ -16,6 +16,11 @@ export interface Settings {
   walkingSpeedKmh: number;
   /** Light vibrations that confirm actions (iPhone and Android; never on the web). */
   haptics: boolean;
+  /**
+   * Which map to draw on iPhone: Apple's (`system`) or the OpenStreetMap one used on Android
+   * and the web (`osm`). Elsewhere the OpenStreetMap map is always used.
+   */
+  mapEngine: 'system' | 'osm';
   /** The first-launch introduction has been seen. */
   onboardingDone: boolean;
   /** ISO date at which the user accepted the contribution rules, or null. */
@@ -50,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   distanceUnit: 'system',
   walkingSpeedKmh: 4.8,
   haptics: true,
+  mapEngine: 'system',
   onboardingDone: false,
   guidelinesAcceptedAt: null,
   manualLocation: null,
@@ -133,6 +139,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     distanceUnit: oneOf(raw.distanceUnit, ['system', 'km', 'mi'], d.distanceUnit),
     walkingSpeedKmh: speed,
     haptics: typeof raw.haptics === 'boolean' ? raw.haptics : d.haptics,
+    mapEngine: oneOf(raw.mapEngine, ['system', 'osm'], d.mapEngine),
     onboardingDone: raw.onboardingDone === true,
     guidelinesAcceptedAt:
       typeof raw.guidelinesAcceptedAt === 'string' &&

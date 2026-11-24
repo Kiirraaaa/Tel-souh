@@ -94,6 +94,10 @@ export const settings: Messages['settings'] = {
   walkFast: 'Fast',
   haptics: 'Haptic feedback',
   hapticsHint: 'Light vibrations confirm your actions.',
+  mapEngine: 'Base map',
+  mapEngineSystem: 'Apple Maps',
+  mapEngineOsm: 'OpenStreetMap',
+  mapEngineHint: 'On iPhone, the chosen provider receives the map areas you display.',
 
   locationSection: 'Position',
   locationDevice: 'Phone position',

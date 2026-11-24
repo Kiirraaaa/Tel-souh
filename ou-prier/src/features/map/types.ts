@@ -3,8 +3,9 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import type { Bounds, LatLng } from '@/lib/geo';
 
 /**
- * Public contract of the map component. The same props work on iOS, Android and web;
- * the implementation renders Leaflet inside a WebView (native) or an iframe (web).
+ * Public contract of the map component. The same props work on iOS, Android and web.
+ * Two engines implement it: Leaflet inside a WebView (Android, and iPhone as the fallback) or
+ * an iframe (web), and Apple's MapKit on iPhone (`AppleMap.tsx`, chosen in `PlacesMap.ios.tsx`).
  */
 
 /** Drives the marker colour and glyph. */
@@ -65,8 +66,9 @@ export type PlacesMapProps = {
   interactive?: boolean;
   colorScheme: 'light' | 'dark';
   colors: MapColors;
+  /** Raster tiles of the Leaflet engine (Apple's map draws its own base map). */
   tiles: MapTileConfig;
-  /** Fired once Leaflet is ready; the first `onRegionChange` follows immediately. */
+  /** Fired once the map is ready; the first `onRegionChange` follows immediately. */
   onReady?: () => void;
   /** Fired after the map stops moving (and once at start). */
   onRegionChange?: (region: MapRegion) => void;
@@ -74,10 +76,19 @@ export type PlacesMapProps = {
   /** A tap on the map background (not on a marker). */
   onMapPress?: (position: LatLng) => void;
   onLongPress?: (position: LatLng) => void;
-  /** Fired once when the base map cannot be loaded (offline, or the tile server refuses). */
+  /**
+   * Fired once when the base map cannot be loaded (offline, or the tile server refuses).
+   * Leaflet engine only: Apple's map shows its own placeholder and never calls it.
+   */
   onTileError?: () => void;
   /** Language of the page, for screen readers ("fr", "en"). */
   lang?: string;
+  /**
+   * Points of the map covered at the bottom by a sheet; the map keeps its logo, legal notice
+   * and the targets of `flyTo`/`fitBounds` in the part that is not covered.
+   * (Apple engine only for now; the Leaflet engines ignore it.)
+   */
+  bottomInset?: number;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };

@@ -31,13 +31,13 @@ export const privacy: Messages['privacy'] = {
     'It is used to centre the map, sort places by distance and calculate prayer times. This is all computed on your phone: your coordinates are never sent to a server.',
   networkTitle: 'What is transmitted',
   networkBody:
-    "To display itself, the map asks the base map provider for the images of the area on screen. When the map is centred on you, that provider can therefore tell which neighbourhood you are in — to within a few hundred metres — without receiving your coordinates. Lists of places are requested for much wider areas (several kilometres). As with any website, the services contacted also see your IP address and the name of the app: the base map provider, the OpenStreetMap servers (Overpass) for mosques, Photon (komoot) when you search for a city, and the app's shared database when it is enabled.",
+    "To display itself, the map asks the base map provider for the images of the area on screen. On iPhone, this base map is provided by Apple Maps: Apple therefore receives the areas displayed, as with any app that uses its map, unless you choose OpenStreetMap in the settings or Apple's map cannot be displayed: the base map then comes from OpenStreetMap, as it does on Android and on the web. When the map is centred on you, that provider can therefore tell which neighbourhood you are in — to within a few hundred metres — without receiving your coordinates. Lists of places are requested for much wider areas (several kilometres). As with any website, the services contacted also see your IP address and the name of the app: the base map provider, the OpenStreetMap servers (Overpass) for mosques, Photon (komoot) when you search for a city, and the app's shared database when it is enabled.",
   contributionsTitle: 'Your contributions',
   contributionsBody:
     'When you add, confirm or report a place, an anonymous identifier is created — no email, no phone number — to limit abuse. It is never shown to other users, who only see the day (never the time) of a contribution. Once created, this identifier accompanies your requests to the shared database, so that your places and confirmations can be recognised. You can erase your data in Settings › My data.',
   sourcesTitle: 'Sources and licences',
   sourcesBody:
-    'Base map and places marked "OpenStreetMap": © OpenStreetMap contributors, data under the ODbL licence. Places added by the community are published under the same licence. Prayer times are calculated with the Adhan library. City search: Photon, by komoot.',
+    'Places marked "OpenStreetMap", and the base map on Android, on the web or on iPhone if you choose it: © OpenStreetMap contributors, data under the ODbL licence. Otherwise, on iPhone, the base map is provided by Apple Maps. Places added by the community are published under the same licence. Prayer times are calculated with the Adhan library. City search: Photon, by komoot.',
   osmCopyright: 'OpenStreetMap licence',
   contactTitle: 'Contact',
   contactBody: 'A question, a removal request or a data deletion request: {email}',

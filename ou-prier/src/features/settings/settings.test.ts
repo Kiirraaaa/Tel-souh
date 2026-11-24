@@ -62,4 +62,15 @@ describe('sanitizeSettings', () => {
       expect(sanitizeSettings({ haptics }).haptics).toBe(true);
     }
   });
+
+  it('keeps the map choice, the system map by default', () => {
+    expect(DEFAULT_SETTINGS.mapEngine).toBe('system');
+    expect(sanitizeSettings({}).mapEngine).toBe('system');
+    expect(sanitizeSettings({ mapEngine: 'osm' }).mapEngine).toBe('osm');
+    expect(sanitizeSettings({ mapEngine: 'system' }).mapEngine).toBe('system');
+    // An unknown stored value (a later version, a hand edit) becomes the default.
+    for (const mapEngine of ['google', 'OSM', 1, null, {}]) {
+      expect(sanitizeSettings({ mapEngine }).mapEngine).toBe('system');
+    }
+  });
 });

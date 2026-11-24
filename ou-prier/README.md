@@ -24,8 +24,9 @@ puis-je prier, à pied, d'ici là ? »*
   règles des hautes latitudes) et **direction de la qibla** avec boussole.
 - **Vie privée** : pas de compte, pas de publicité, pas de mesure d'audience. Les coordonnées
   de l'utilisateur ne quittent jamais le téléphone ; les serveurs ne reçoivent que des zones
-  de carte (le fournisseur du fond de carte voit donc le quartier affiché — c'est dit dans
-  l'application).
+  de carte (le fournisseur du fond de carte — Plans d'Apple sur iPhone, sauf si la personne
+  choisit OpenStreetMap dans les réglages ; OpenStreetMap sur Android et sur le web — voit donc
+  le quartier affiché ; c'est dit dans l'application).
 - Français et anglais, thème clair et sombre, utilisable hors ligne pour les zones déjà vues.
 
 ## L'essayer
