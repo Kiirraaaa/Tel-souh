@@ -49,6 +49,7 @@ export const SF_SYMBOL_FOR = {
   'shield-check-outline': 'checkmark.shield',
   'flag-outline': 'flag',
   'handshake-outline': 'hand.raised',
+  vibrate: 'iphone.radiowaves.left.and.right',
   earth: 'globe.europe.africa',
   'email-outline': 'envelope',
   web: 'globe',

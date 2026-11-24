@@ -1,10 +1,12 @@
 import { StyleSheet, View } from 'react-native';
 
-import { Banner, Button, Card, Screen, Text } from '@/components/ui';
+import { InlineNote } from '@/components/place/InlineNote';
+import { ReadingColumn, ReadingItem, UpdatedLine } from '@/components/settings/Reading';
+import { Button, Screen, Text } from '@/components/ui';
 import { useSettings } from '@/features/settings/SettingsProvider';
 import { useI18n, type TKey } from '@/i18n';
 import { leaveScreen } from '@/lib/navigation';
-import { radius, spacing, useTheme } from '@/theme';
+import { spacing } from '@/theme';
 
 const RULES: TKey[] = [
   'guidelines.rule1',
@@ -17,10 +19,12 @@ const RULES: TKey[] = [
   'guidelines.rule8',
 ];
 
+/** When the charter's text last changed (`src/i18n/locales/*\/legal.ts`): update it with the text. */
+const UPDATED = '2026-11-11';
+
 /** The contribution rules every contributor agrees to before publishing a place. */
 export default function GuidelinesScreen() {
   const { settings, update } = useSettings();
-  const { colors } = useTheme();
   const { t } = useI18n();
   const accepted = settings.guidelinesAcceptedAt != null;
 
@@ -29,7 +33,9 @@ export default function GuidelinesScreen() {
       testID="guidelines-screen"
       footer={
         accepted ? (
-          <Banner tone="success" message={t('guidelines.accepted')} />
+          <InlineNote tone="success" icon="check-circle-outline">
+            {t('guidelines.accepted')}
+          </InlineNote>
         ) : (
           <Button
             title={t('guidelines.accept')}
@@ -43,45 +49,23 @@ export default function GuidelinesScreen() {
           />
         )
       }>
-      <Text variant="body" color="textSecondary">
-        {t('guidelines.intro')}
-      </Text>
-      <Card>
+      <ReadingColumn>
+        <Text variant="body" color="textSecondary">
+          {t('guidelines.intro')}
+        </Text>
         <View style={styles.rules}>
-          {RULES.map((rule, index) => (
-            <View key={rule} style={styles.rule}>
-              <View style={[styles.number, { backgroundColor: colors.primarySoft }]}>
-                <Text variant="smallStrong" color="onPrimarySoft">
-                  {index + 1}
-                </Text>
-              </View>
-              <Text variant="body" style={styles.flex}>
-                {t(rule)}
-              </Text>
-            </View>
+          {RULES.map((rule) => (
+            <ReadingItem key={rule}>{t(rule)}</ReadingItem>
           ))}
         </View>
-      </Card>
+        <UpdatedLine date={UPDATED} />
+      </ReadingColumn>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
   rules: {
     gap: spacing.lg,
-  },
-  rule: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
-  number: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

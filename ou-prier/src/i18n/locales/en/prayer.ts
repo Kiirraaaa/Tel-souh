@@ -15,11 +15,12 @@ export const prayer: Messages['prayer'] = {
   noCurrent: 'No prayer right now',
   nextLine: 'Next: {prayer} at {time}',
   inDuration: 'in {duration}',
+  startsAt: 'at {time}',
+  nowBadge: 'now',
+  ringAccessibility: '{prayer}: {percent}% of the time elapsed',
   todayTitle: "Today's times",
   calculatedFor: 'Calculated for {place}',
   yourPosition: 'your position',
-  methodLine: 'Method: {method}',
-  changeMethod: 'Change the calculation method',
   disclaimer:
     'Times are calculated on your phone. They may differ by a few minutes from your mosque: when in doubt, follow the mosque.',
   ishaNote: 'Several schools recommend praying Isha before the middle of the night ({time}).',
@@ -31,7 +32,7 @@ export const prayer: Messages['prayer'] = {
   qiblaBearing: '{bearing} from your position',
   qiblaBearingFrom: '{bearing} from {place}',
   qiblaAligned: 'You are facing the qibla',
-  qiblaTurn: 'Turn until the arrow points up.',
+  qiblaTurn: 'Turn until the qibla marker reaches the line at the top.',
   qiblaStatic: 'The top of the dial is north.',
   compassEnable: 'Enable the compass',
   compassNeedsLocation:
@@ -39,6 +40,7 @@ export const prayer: Messages['prayer'] = {
   compassCalibrate:
     'Compass accuracy is low: move the phone in a figure of 8, away from metal objects.',
   compassAccessibility: 'Compass: the qibla is at {bearing}',
+  compassFacingAccessibility: 'Compass: you are facing the qibla, at {bearing}',
 };
 
 export const method: Messages['method'] = {
@@ -64,6 +66,7 @@ export const method: Messages['method'] = {
 export const settings: Messages['settings'] = {
   prayerSection: 'Prayer times',
   method: 'Calculation method',
+  auto: 'Auto',
   methodAuto: 'Automatic ({method})',
   methodHint: 'Choose the method your mosque follows to get the same times.',
   madhab: 'Asr calculation',
@@ -77,10 +80,10 @@ export const settings: Messages['settings'] = {
   highLatSeventh: 'Seventh of the night',
   highLatTwilight: 'Twilight angle',
 
-  displaySection: 'Display',
+  displaySection: 'Appearance',
   language: 'Language',
   languageSystem: 'Phone language',
-  theme: 'Appearance',
+  theme: 'Theme',
   themeSystem: 'Auto',
   themeLight: 'Light',
   themeDark: 'Dark',
@@ -99,6 +102,7 @@ export const settings: Messages['settings'] = {
   mapEngineOsm: 'OpenStreetMap',
   mapEngineHint: 'On iPhone, the chosen provider receives the map areas you display.',
 
+  placesSection: 'Places',
   locationSection: 'Position',
   locationDevice: 'Phone position',
   locationNone: 'Not set',

@@ -669,6 +669,68 @@ try {
     await shot('06-prayers');
   });
 
+  await check('the prayer ring tells assistive technology how much of Dhuhr has gone', async () => {
+    const ring = page.getByRole('progressbar', { name: /Dhuhr/ });
+    expect((await ring.count()) === 1, `progress bars named Dhuhr: ${await ring.count()}`);
+    const value = Number(await ring.getAttribute('aria-valuenow'));
+    expect(
+      (await ring.getAttribute('aria-valuemin')) === '0' &&
+        (await ring.getAttribute('aria-valuemax')) === '100',
+      'range is not 0-100',
+    );
+    // 12:30 in a window from 11:39 to 14:05: about 35 % has gone.
+    expect(value > 0 && value < 100 && Math.abs(value - 35) <= 2, `aria-valuenow ${value}`);
+  });
+
+  await check('the qibla dial follows the compass and says when the phone faces it', async () => {
+    // A phone browser: absolute orientation events, no permission prompt (desktop Chromium
+    // exposes one and refuses it).
+    const phone = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      locale: 'fr-CA',
+      timezoneId: 'America/Toronto',
+      geolocation: HERE,
+      permissions: ['geolocation'],
+    });
+    await wire(phone);
+    await phone.addInitScript(() => {
+      Object.defineProperty(DeviceOrientationEvent, 'requestPermission', { value: undefined });
+      localStorage.setItem('ouprier:settings.v1', JSON.stringify({ onboardingDone: true }));
+    });
+    const other = await phone.newPage();
+    other.on('pageerror', (error) => errors.push(String(error)));
+    const turnTo = (heading) =>
+      other.evaluate((h) => {
+        window.dispatchEvent(
+          new DeviceOrientationEvent('deviceorientationabsolute', {
+            alpha: (360 - h) % 360,
+            absolute: true,
+          }),
+        );
+      }, heading);
+    const status = async () => (await other.getByTestId('qibla-status').innerText()).trim();
+    try {
+      await other.goto(`${origin}/prayers`);
+      await other.getByTestId('qibla-dial').waitFor();
+      expect((await status()).includes('nord'), `before any reading: ${await status()}`);
+      await turnTo(10);
+      expect((await status()).startsWith('Tournez-vous'), `heading 10°: ${await status()}`);
+      // The qibla is at 59° from Montréal: within 3° the phone faces it…
+      await turnTo(57);
+      expect((await status()) === 'Vous êtes face à la qibla', `heading 57°: ${await status()}`);
+      // …and keeps facing it up to 8° off, so the state does not flicker…
+      await turnTo(65);
+      expect((await status()) === 'Vous êtes face à la qibla', `heading 65°: ${await status()}`);
+      // …until it turns further away.
+      await turnTo(70);
+      expect((await status()).startsWith('Tournez-vous'), `heading 70°: ${await status()}`);
+      const label = await other.getByTestId('qibla-dial').getAttribute('aria-label');
+      expect(/59° NE/.test(label ?? ''), `dial label: ${label}`);
+    } finally {
+      await phone.close();
+    }
+  });
+
   console.log('settings');
   await check('changes the calculation method and the Asr rule', async () => {
     await page.getByRole('tab', { name: 'Réglages' }).click();
@@ -702,6 +764,52 @@ try {
     await id('setting-language-fr').click();
     await id('setting-theme-light').click();
     await page.getByRole('tab', { name: 'Réglages' }).waitFor();
+  });
+
+  await check('a choice opens in place with a check mark on the current option', async () => {
+    await id('setting-highlat').click();
+    await id('setting-highlat-auto-check').waitFor();
+    const checks = page.locator('[data-testid^="setting-highlat-"][data-testid$="-check"]');
+    expect((await checks.count()) === 1, `check marks: ${await checks.count()}`);
+    expect(
+      (await id('setting-highlat-auto').getAttribute('aria-checked')) === 'true',
+      'current option not announced as checked',
+    );
+    // Choosing another moves the check mark, then the list folds away.
+    await id('setting-highlat-middle').click();
+    await id('setting-highlat-middle-check').waitFor({ state: 'attached' });
+    await id('setting-highlat-middle').waitFor({ state: 'detached' });
+    expect(
+      (await text(id('setting-highlat'))).includes('Milieu de la nuit'),
+      await text(id('setting-highlat')),
+    );
+    await id('setting-highlat').click();
+    await id('setting-highlat-middle-check').waitFor();
+    expect((await checks.count()) === 1, `check marks after the change: ${await checks.count()}`);
+    expect((await id('setting-highlat-auto-check').count()) === 0, 'the old check mark stayed');
+    await id('setting-highlat-auto').click();
+    await id('setting-highlat-auto').waitFor({ state: 'detached' });
+  });
+
+  await check('the haptics switch is remembered; no map choice in a browser', async () => {
+    const haptics = page.getByRole('switch', { name: 'Retours haptiques' });
+    expect(await haptics.isChecked(), 'haptics should be on by default');
+    await haptics.click();
+    expect(!(await haptics.isChecked()), 'the switch did not turn off');
+    await page.reload();
+    await id('settings-screen').waitFor();
+    expect(
+      !(await page.getByRole('switch', { name: 'Retours haptiques' }).isChecked()),
+      'haptics came back on after a reload',
+    );
+    // Apple's map exists on iPhone only: the browser never offers the choice.
+    expect((await id('setting-map-engine').count()) === 0, 'map engine row in a browser');
+    expect((await text(id('settings-screen'))).includes('Fond de carte') === false, 'map row text');
+    await page.getByRole('switch', { name: 'Retours haptiques' }).click();
+    expect(
+      await page.getByRole('switch', { name: 'Retours haptiques' }).isChecked(),
+      'haptics not back on',
+    );
   });
 
   console.log('choosing a city');

@@ -420,7 +420,16 @@ export default function AddPlaceScreen() {
           />
         </>
       }>
-      <Stack.Screen options={{ title: editingId ? t('add.titleEdit') : t('add.titleNew') }} />
+      <Stack.Screen
+        options={{
+          title: editingId ? t('add.titleEdit') : t('add.titleNew'),
+          // The position picker made this same screen's bar see-through, and options are
+          // merged, never reset: put the plain bar back (iOS 26 draws its glass either way).
+          ...(IOS && !GLASS_CHROME
+            ? { headerTransparent: false, headerBlurEffect: undefined }
+            : null),
+        }}
+      />
 
       <View style={styles.form}>
         {/* The chosen position: a still picture, with the way back to the full map. */}

@@ -3,7 +3,7 @@ import type { Messages } from '../../translate';
 import { amenity, category, common, compass, errors, tabs, time, trust } from './common';
 import { guidelines, privacy } from './legal';
 import { method, prayer, settings } from './prayer';
-import { add, map, myPlaces, onboarding, place, report, search } from './screens';
+import { add, map, myPlaces, onboarding, place, reading, report, search } from './screens';
 
 export const en: Messages = {
   common,
@@ -24,6 +24,7 @@ export const en: Messages = {
   search,
   myPlaces,
   onboarding,
+  reading,
   guidelines,
   privacy,
 };

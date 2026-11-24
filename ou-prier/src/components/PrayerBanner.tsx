@@ -1,5 +1,6 @@
 import { Platform, StyleSheet, View } from 'react-native';
 
+import { isEndingSoon } from '@/components/prayer/hero-logic';
 import { Icon, Material, PressableScale, Text, useMaterialKind } from '@/components/ui';
 import type { LivePrayerStatus } from '@/features/prayer/usePrayerStatus';
 import { useI18n } from '@/i18n';
@@ -17,7 +18,7 @@ export function PrayerBanner({ live, onPress }: { live: LivePrayerStatus; onPres
   if (!status) return null;
 
   const { current, next } = status;
-  const urgent = current != null && minutesRemaining != null && minutesRemaining <= 20;
+  const urgent = current != null && isEndingSoon(minutesRemaining);
   const title = current
     ? t('prayer.nowTitle', { prayer: t(`prayer.${current.name}`) })
     : t('prayer.noCurrent');

@@ -178,6 +178,7 @@ export const myPlaces = {
 
 export const onboarding = {
   title: 'Trouvez où prier, près de vous',
+  subtitle: 'Lieux de prière, horaires et qibla.',
   point1Title: 'Des lieux hors mosquée',
   point1Body:
     "Commerces, restaurants, salles de recueillement : des endroits où l'on vous accueille pour prier, indiqués par la communauté.",
@@ -190,4 +191,9 @@ export const onboarding = {
   start: 'Utiliser ma position',
   later: 'Choisir une ville',
   skip: 'Plus tard',
+};
+
+export const reading = {
+  /** Under the charter and the privacy page. */
+  updated: 'Dernière mise à jour : {date}',
 };

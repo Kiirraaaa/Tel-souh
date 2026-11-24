@@ -154,6 +154,7 @@ export function Screen({
           bottomInset={insets.bottom}
           materialKind={materialKind}
           separatorColor={colors.separator}
+          solidColor={colors.background}
           overlay
           onHeight={setFooterHeight}>
           {footer}
@@ -224,6 +225,7 @@ export function Screen({
           bottomInset={bottomInset}
           materialKind={materialKind}
           separatorColor={colors.separator}
+          solidColor={colors.background}
           overlay={overlayFooter}
           onHeight={setFooterHeight}>
           {footer}
@@ -240,6 +242,8 @@ type FooterBarProps = {
   bottomInset: number;
   materialKind: ReturnType<typeof useMaterialKind>;
   separatorColor: string;
+  /** The bar's colour where neither glass nor blur exists. */
+  solidColor: string;
   /** Pinned over the content (scrolling screens) rather than laid out under it. */
   overlay: boolean;
   onHeight: (height: number) => void;
@@ -251,6 +255,7 @@ function FooterBar({
   bottomInset,
   materialKind,
   separatorColor,
+  solidColor,
   overlay,
   onHeight,
 }: FooterBarProps) {
@@ -260,6 +265,9 @@ function FooterBar({
 
   const bar = (
     <Material
+      // Without glass or blur (Android, web) a translucent bar would only show smudges of the
+      // text scrolling under it: there it is the page's own colour, fully opaque.
+      fallbackColor={solidColor}
       style={[
         styles.footer,
         { paddingBottom: bottomInset },

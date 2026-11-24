@@ -13,11 +13,12 @@ export const prayer = {
   noCurrent: 'Pas de prière en cours',
   nextLine: 'Prochaine : {prayer} à {time}',
   inDuration: 'dans {duration}',
+  startsAt: 'à {time}',
+  nowBadge: 'en cours',
+  ringAccessibility: '{prayer} : {percent} % du temps écoulé',
   todayTitle: 'Horaires du jour',
   calculatedFor: 'Calculés pour {place}',
   yourPosition: 'votre position',
-  methodLine: 'Méthode : {method}',
-  changeMethod: 'Modifier la méthode de calcul',
   disclaimer:
     'Horaires calculés sur votre téléphone. Ils peuvent différer de quelques minutes de ceux de votre mosquée : en cas de doute, suivez-la.',
   ishaNote: 'Plusieurs écoles recommandent de prier Isha avant le milieu de la nuit ({time}).',
@@ -29,7 +30,7 @@ export const prayer = {
   qiblaBearing: '{bearing} depuis votre position',
   qiblaBearingFrom: '{bearing} depuis {place}',
   qiblaAligned: 'Vous êtes face à la qibla',
-  qiblaTurn: "Tournez-vous jusqu'à ce que la flèche pointe vers le haut.",
+  qiblaTurn: "Tournez-vous jusqu'à ce que le repère de la qibla arrive sous le trait du haut.",
   qiblaStatic: 'Le haut du cadran représente le nord.',
   compassEnable: 'Activer la boussole',
   compassNeedsLocation:
@@ -37,6 +38,7 @@ export const prayer = {
   compassCalibrate:
     'Boussole peu précise : décrivez un 8 avec le téléphone, loin des objets métalliques.',
   compassAccessibility: 'Boussole : la qibla est à {bearing}',
+  compassFacingAccessibility: 'Boussole : vous êtes face à la qibla, à {bearing}',
 };
 
 export const method = {
@@ -62,6 +64,7 @@ export const method = {
 export const settings = {
   prayerSection: 'Horaires de prière',
   method: 'Méthode de calcul',
+  auto: 'Auto',
   methodAuto: 'Automatique ({method})',
   methodHint: 'Choisissez la méthode suivie par votre mosquée pour obtenir les mêmes horaires.',
   madhab: "Calcul de l'Asr",
@@ -75,10 +78,10 @@ export const settings = {
   highLatSeventh: 'Septième de la nuit',
   highLatTwilight: 'Angle du crépuscule',
 
-  displaySection: 'Affichage',
+  displaySection: 'Apparence',
   language: 'Langue',
   languageSystem: 'Langue du téléphone',
-  theme: 'Apparence',
+  theme: 'Thème',
   themeSystem: 'Auto',
   themeLight: 'Clair',
   themeDark: 'Sombre',
@@ -97,6 +100,7 @@ export const settings = {
   mapEngineOsm: 'OpenStreetMap',
   mapEngineHint: 'Sur iPhone, le fournisseur choisi reçoit les zones de carte que vous affichez.',
 
+  placesSection: 'Lieux',
   locationSection: 'Position',
   locationDevice: 'Position du téléphone',
   locationNone: 'Non définie',

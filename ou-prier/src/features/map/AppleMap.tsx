@@ -413,10 +413,13 @@ export function AppleMap({ ref, maps, style, testID, ...props }: Props) {
           userInterfaceStyle={colorScheme}
           showsUserLocation={userLocation != null}
           followsUserLocation={false}
-          showsCompass={interactive}
+          // North stays up, as on the Leaflet map: the screens' own maths (what the sheet
+          // hides, where the visible centre is) assumes it, and MapKit would draw its compass
+          // under the floating controls, where it could not be tapped to turn the map back.
+          showsCompass={false}
           showsScale={false}
           pitchEnabled={false}
-          rotateEnabled={interactive}
+          rotateEnabled={false}
           scrollEnabled={interactive}
           zoomEnabled={interactive}
           mapPadding={mapPadding}

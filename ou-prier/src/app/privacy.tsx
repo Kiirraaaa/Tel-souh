@@ -1,18 +1,21 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
-import { Button, Card, Screen, Text } from '@/components/ui';
+import { ReadingColumn, ReadingSection, UpdatedLine } from '@/components/settings/Reading';
+import { Button, Screen, Text, type IconName } from '@/components/ui';
 import { useI18n, type TKey } from '@/i18n';
 import { openLink } from '@/lib/actions';
 import { CONTACT_EMAIL } from '@/lib/config';
-import { spacing } from '@/theme';
 
-const SECTIONS: { title: TKey; body: TKey }[] = [
-  { title: 'privacy.notTitle', body: 'privacy.notBody' },
-  { title: 'privacy.locationTitle', body: 'privacy.locationBody' },
-  { title: 'privacy.networkTitle', body: 'privacy.networkBody' },
-  { title: 'privacy.contributionsTitle', body: 'privacy.contributionsBody' },
-  { title: 'privacy.sourcesTitle', body: 'privacy.sourcesBody' },
+const SECTIONS: { title: TKey; body: TKey; icon: IconName }[] = [
+  { title: 'privacy.notTitle', body: 'privacy.notBody', icon: 'shield-check-outline' },
+  { title: 'privacy.locationTitle', body: 'privacy.locationBody', icon: 'crosshairs-gps' },
+  { title: 'privacy.networkTitle', body: 'privacy.networkBody', icon: 'web' },
+  { title: 'privacy.contributionsTitle', body: 'privacy.contributionsBody', icon: 'account-group' },
+  { title: 'privacy.sourcesTitle', body: 'privacy.sourcesBody', icon: 'library' },
 ];
+
+/** When the privacy text last changed (`src/i18n/locales/*\/legal.ts`): update it with the text. */
+const UPDATED = '2026-11-24';
 
 /** What the app does with data, in plain words, and where its data comes from. */
 export default function PrivacyScreen() {
@@ -20,44 +23,38 @@ export default function PrivacyScreen() {
 
   return (
     <Screen testID="privacy-screen">
-      {SECTIONS.map((section) => (
-        <Card key={section.title}>
-          <View style={styles.section}>
-            <Text variant="subheading" accessibilityRole="header">
-              {t(section.title)}
-            </Text>
-            <Text variant="body" color="textSecondary">
-              {t(section.body)}
-            </Text>
+      <ReadingColumn>
+        {SECTIONS.map((section) => (
+          <ReadingSection key={section.title} title={t(section.title)} icon={section.icon}>
+            <Text variant="body">{t(section.body)}</Text>
             {section.title === 'privacy.sourcesTitle' ? (
               <Button
                 title={t('privacy.osmCopyright')}
-                variant="ghost"
+                variant="plain"
+                size="sm"
                 icon="open-in-new"
                 onPress={() => void openLink('https://www.openstreetmap.org/copyright')}
+                style={styles.link}
               />
             ) : null}
-          </View>
-        </Card>
-      ))}
-      {CONTACT_EMAIL ? (
-        <Card>
-          <View style={styles.section}>
-            <Text variant="subheading" accessibilityRole="header">
-              {t('privacy.contactTitle')}
-            </Text>
-            <Text variant="body" color="textSecondary" selectable>
+          </ReadingSection>
+        ))}
+        {CONTACT_EMAIL ? (
+          <ReadingSection title={t('privacy.contactTitle')} icon="email-outline">
+            <Text variant="body" selectable>
               {t('privacy.contactBody', { email: CONTACT_EMAIL })}
             </Text>
-          </View>
-        </Card>
-      ) : null}
+          </ReadingSection>
+        ) : null}
+        <UpdatedLine date={UPDATED} />
+      </ReadingColumn>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  section: {
-    gap: spacing.sm,
+  // A plain button: its text lines up with the paragraph above.
+  link: {
+    marginLeft: -12,
   },
 });

@@ -1,7 +1,7 @@
 import { amenity, category, common, compass, errors, tabs, time, trust } from './common';
 import { guidelines, privacy } from './legal';
 import { method, prayer, settings } from './prayer';
-import { add, map, myPlaces, onboarding, place, report, search } from './screens';
+import { add, map, myPlaces, onboarding, place, reading, report, search } from './screens';
 
 /** French is the reference language: this object defines the shape of every dictionary. */
 export const fr = {
@@ -23,6 +23,7 @@ export const fr = {
   search,
   myPlaces,
   onboarding,
+  reading,
   guidelines,
   privacy,
 };

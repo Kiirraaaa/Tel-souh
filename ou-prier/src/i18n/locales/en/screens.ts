@@ -177,6 +177,7 @@ export const myPlaces: Messages['myPlaces'] = {
 
 export const onboarding: Messages['onboarding'] = {
   title: 'Find where to pray, near you',
+  subtitle: 'Places to pray, prayer times and qibla.',
   point1Title: 'Places beyond mosques',
   point1Body:
     'Shops, restaurants, quiet rooms: places that welcome you to pray, listed by the community.',
@@ -188,4 +189,8 @@ export const onboarding: Messages['onboarding'] = {
   start: 'Use my position',
   later: 'Choose a city',
   skip: 'Later',
+};
+
+export const reading: Messages['reading'] = {
+  updated: 'Last updated: {date}',
 };

@@ -54,20 +54,23 @@ export function PrayedHereButton({
           },
         ]}>
         <View style={styles.glyph}>
-          {busy ? (
-            <ActivityIndicator color={fg} />
-          ) : (
-            // The mark of a place already confirmed is simply there when the page opens.
-            <LayoutAnimationConfig skipEntering>
-              {confirmed ? (
-                <Animated.View key="done" entering={celebrateEntering(motion.reduceMotion)}>
-                  <Icon name="check-circle" size={20} rawColor={fg} weight="semibold" />
-                </Animated.View>
-              ) : (
-                <Icon name="hands-pray" size={20} rawColor={fg} />
-              )}
-            </LayoutAnimationConfig>
-          )}
+          {/*
+            The mark of a place already confirmed is simply there when the page opens: entering
+            animations are skipped for what mounts with this wrapper, and only then. So the
+            wrapper must stay mounted while the spinner replaces the mark — otherwise every
+            answer from the server would count as a first render and the mark would never pop.
+          */}
+          <LayoutAnimationConfig skipEntering>
+            {busy ? (
+              <ActivityIndicator color={fg} />
+            ) : confirmed ? (
+              <Animated.View key="done" entering={celebrateEntering(motion.reduceMotion)}>
+                <Icon name="check-circle" size={20} rawColor={fg} weight="semibold" />
+              </Animated.View>
+            ) : (
+              <Icon name="hands-pray" size={20} rawColor={fg} />
+            )}
+          </LayoutAnimationConfig>
         </View>
         <Text
           variant="headline"
