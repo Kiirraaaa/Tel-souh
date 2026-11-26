@@ -6,7 +6,7 @@ export type { CompassControl, CompassSample } from './useCompass';
 
 /**
  * The compass in a browser, for a dial that turns without re-rendering (see `useCompass.ts`).
- * Same readings and permission flow as `useHeading.web.ts` (`src/features/location`):
+ * Each browser gives the heading its own way:
  *
  * - iOS Safari exposes `webkitCompassHeading` (already clockwise from north) but only after
  *   `DeviceOrientationEvent.requestPermission()` is called from a tap.

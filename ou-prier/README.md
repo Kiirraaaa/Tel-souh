@@ -18,6 +18,11 @@ puis-je prier, à pied, d'ici là ? »*
 *Captures prises dans un navigateur, à la taille d'un iPhone. Sur un iPhone, le fond de carte
 est celui de Plans d'Apple et la barre d'onglets est celle du système.*
 
+**L'application en mouvement** (40 secondes, lieux d'exemple et fond de carte dessiné ; la même
+visite existe en vidéo plus nette : [`docs/captures/visite.mp4`](docs/captures/visite.mp4)) :
+
+![Visite de l'application](docs/captures/visite.gif)
+
 ## Ce que fait l'application
 
 - **Carte et liste des lieux proches**, triés par distance, avec le temps de marche et une
@@ -65,11 +70,13 @@ Deux obstacles fréquents, d'après la documentation d'Expo au moment d'écrire 
 
 - *« Sign in required »* : depuis la version 57 d'Expo Go, il faut être connecté au même
   compte dans le terminal **et** dans Expo Go.
-- *Projet « incompatible » avec Expo Go* : ce projet utilise la version 58 d'Expo, et
-  l'Expo Go de l'App Store peut être plus ancien. Sur iPhone, Expo indique alors d'ouvrir
-  [sign.expo.dev](https://sign.expo.dev), d'y choisir la version 58 et de suivre les étapes
-  (identifiant Apple, iPhone relié à l'ordinateur) pour installer l'Expo Go correspondant.
-  L'installation est à refaire quand son certificat expire.
+- *Projet « incompatible » avec Expo Go* : ce projet utilise la version 58 d'Expo.
+  Commencez par mettre Expo Go à jour dans l'App Store : sa fiche annonce la prise en charge
+  de la version 58 depuis fin octobre 2026 (lu le 26 novembre 2026, sans pouvoir l'essayer).
+  Si le message persiste, Expo indique d'ouvrir [sign.expo.dev](https://sign.expo.dev), d'y
+  choisir la version 58 et de suivre les étapes (identifiant Apple, iPhone relié à
+  l'ordinateur) pour installer l'Expo Go correspondant ; cette installation est à refaire
+  quand son certificat expire.
 
 Sans autre réglage, l'application est en **mode personnel** : les lieux que vous ajoutez
 restent sur votre téléphone. Pour que les lieux soient **partagés entre tous les
@@ -82,10 +89,10 @@ Vérifié automatiquement :
 
 | Quoi | Commande | Résultat |
 | --- | --- | --- |
-| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 438 tests |
+| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 455 tests |
 | Types et analyse statique | `npm run typecheck`, `npm run lint` | aucun défaut |
 | Page de carte dans un vrai navigateur, côté web et côté mobile, souris et doigts | `npm run e2e:map` | 59 contrôles |
-| Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 44 contrôles |
+| Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 48 contrôles |
 | Mode partagé : plusieurs personnes, chacune dans son navigateur, sur une même base | `npm run e2e:community` | 33 contrôles |
 | Sécurité de la base partagée sur un vrai PostgreSQL, y compris sous des rafales de demandes simultanées | `npm run test:db` | 143 contrôles |
 | Compilation des versions iOS et Android | `npx expo export --platform ios --platform android` | réussie |
@@ -243,6 +250,7 @@ npm run e2e:map      # contrôles de la page de carte
 npm run e2e:community  # mode partagé à plusieurs, sur un vrai PostgreSQL (construit dist-community/)
 npm run test:db      # contrôles de sécurité de la base (PostgreSQL requis)
 npm run build:map    # régénérer les fichiers Leaflet intégrés (après une mise à jour de Leaflet)
+npm run demo         # refilmer la visite du README (après build:web ; demande Playwright et ffmpeg)
 npm run format       # remettre le code en forme
 ```
 

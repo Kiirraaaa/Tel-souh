@@ -14,7 +14,7 @@ import { FilterChips } from '@/components/map/FilterChips';
 import { MapControls } from '@/components/map/MapControls';
 import { MapSheet } from '@/components/map/MapSheet';
 import { MapStatusPill } from '@/components/map/MapStatusPill';
-import { PlaceCard } from '@/components/map/PlaceCard';
+import { PlaceCard, PlaceCardDetails } from '@/components/map/PlaceCard';
 import { SearchField } from '@/components/map/SearchField';
 import {
   COLLAPSED,
@@ -635,6 +635,21 @@ export default function MapScreen() {
     />
   ) : null;
 
+  // The place's details scroll under the card (which stays the sheet's drag handle), over the
+  // list, which keeps its place for when the card closes.
+  const body = (
+    <View style={styles.flex}>
+      {list}
+      {selectedEntry ? (
+        <PlaceCardDetails
+          place={selectedEntry.place}
+          bottomPadding={hiddenBelow + (wide ? 0 : bottomInset) + spacing.xl}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+    </View>
+  );
+
   const header = card ?? (
     <View style={styles.sheetHeader}>
       <View style={styles.searchRow}>
@@ -740,7 +755,7 @@ export default function MapScreen() {
       {wide ? (
         <View style={[styles.panel, { backgroundColor: colors.background }]} testID="places-panel">
           <View style={styles.panelTop}>{header}</View>
-          {list}
+          {body}
         </View>
       ) : (
         <MapSheet
@@ -750,7 +765,7 @@ export default function MapScreen() {
           position={sheetPosition}
           header={header}
           testID="places-sheet">
-          {list}
+          {body}
         </MapSheet>
       )}
     </View>

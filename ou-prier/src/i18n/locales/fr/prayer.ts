@@ -15,6 +15,7 @@ export const prayer = {
   inDuration: 'dans {duration}',
   startsAt: 'à {time}',
   nowBadge: 'en cours',
+  nextBadge: 'prochaine',
   ringAccessibility: '{prayer} : {percent} % du temps écoulé',
   todayTitle: 'Horaires du jour',
   calculatedFor: 'Calculés pour {place}',

@@ -17,6 +17,7 @@ export const prayer: Messages['prayer'] = {
   inDuration: 'in {duration}',
   startsAt: 'at {time}',
   nowBadge: 'now',
+  nextBadge: 'next',
   ringAccessibility: '{prayer}: {percent}% of the time elapsed',
   todayTitle: "Today's times",
   calculatedFor: 'Calculated for {place}',

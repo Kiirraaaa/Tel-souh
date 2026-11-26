@@ -22,8 +22,8 @@ const noop = async () => {};
  * The compass on iOS and Android, for a dial that turns on the UI thread: every reading is
  * handed to `onSample` — which drives a shared value — instead of going through React state,
  * so a reading never re-renders the screen. `enabled` stops the sensor when the screen is not
- * visible. Readings follow `useHeading` (`src/features/location`): true north when the system
- * knows it, magnetic north otherwise. The web version lives in `useCompass.web.ts`.
+ * visible. Readings give true north when the system knows it, magnetic north otherwise. The
+ * web version lives in `useCompass.web.ts`.
  */
 export function useCompass(
   enabled: boolean,

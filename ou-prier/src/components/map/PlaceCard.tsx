@@ -1,8 +1,18 @@
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { reachInfo, type Running } from '@/components/PlaceRow';
-import { Button, Chip, Icon, IconButton, Text } from '@/components/ui';
+import {
+  Button,
+  Chip,
+  Icon,
+  IconButton,
+  IconTile,
+  InsetGroup,
+  ListRow,
+  RowDivider,
+  Text,
+} from '@/components/ui';
 import { trustLevel, type PlaceWithDistance } from '@/features/places/logic';
 import {
   TRUST_ICONS,
@@ -11,8 +21,11 @@ import {
   placeTitle,
   trustKey,
 } from '@/features/places/presentation';
+import type { Place } from '@/features/places/types';
 import { useI18n } from '@/i18n';
-import { radius, rounded, spacing, useMotion, useTheme } from '@/theme';
+import { controlHeights, radius, rounded, spacing, useMotion, useTheme } from '@/theme';
+
+import { placeCardRows, type PlaceCardRow } from './place-card-logic';
 
 export type PlaceCardProps = {
   entry: PlaceWithDistance;
@@ -147,7 +160,97 @@ export function PlaceCard({
   );
 }
 
+export type PlaceCardDetailsProps = {
+  place: Place;
+  /** Room under the content, for what of the sheet is below the screen's edge (and the bars). */
+  bottomPadding: number;
+  style?: StyleProp<ViewStyle>;
+};
+
+/**
+ * What Apple Maps shows next on its card, under the actions: the address, the opening hours and
+ * the access notes (cut to three lines; the place page has them in full), from what the place
+ * already holds. It scrolls on its own under the card, which stays the sheet's drag handle;
+ * nothing at all when the place has none of them.
+ */
+export function PlaceCardDetails({ place, bottomPadding, style }: PlaceCardDetailsProps) {
+  const motion = useMotion();
+  const { t } = useI18n();
+  const rows = placeCardRows(place);
+  if (rows.length === 0) return null;
+
+  return (
+    <ScrollView
+      key={place.id}
+      style={style}
+      contentContainerStyle={[styles.details, { paddingBottom: bottomPadding }]}
+      testID="selected-info-scroll">
+      <Animated.View entering={motion.entering()}>
+        <InsetGroup testID="selected-info">
+          {rows.map((row, index) => (
+            <View key={row.kind}>
+              {index > 0 ? <RowDivider /> : null}
+              <DetailRow row={row} label={t(DETAIL_LABELS[row.kind])} />
+            </View>
+          ))}
+        </InsetGroup>
+      </Animated.View>
+    </ScrollView>
+  );
+}
+
+const DETAIL_LABELS = {
+  address: 'place.address',
+  hours: 'place.hours',
+  notes: 'place.access',
+} as const;
+
+const DETAIL_ICONS = {
+  address: 'map-marker',
+  hours: 'clock-outline',
+  notes: 'door-open',
+} as const;
+
+/** A row as on the place page (icon tile, value, small label); notes stop at three lines. */
+function DetailRow({ row, label }: { row: PlaceCardRow; label: string }) {
+  const testID = `selected-info-${row.kind}`;
+  if (row.kind !== 'notes') {
+    return (
+      <ListRow icon={DETAIL_ICONS[row.kind]} title={row.value} subtitle={label} testID={testID} />
+    );
+  }
+  // `ListRow` does not cut its title: the same layout, with a line limit.
+  return (
+    <View style={styles.detailRow} testID={testID}>
+      <IconTile icon={DETAIL_ICONS.notes} />
+      <View style={styles.detailTexts}>
+        <Text variant="body" numberOfLines={3}>
+          {row.value}
+        </Text>
+        <Text variant="subhead" color="textSecondary">
+          {label}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  details: {
+    paddingHorizontal: spacing.screen,
+  },
+  detailRow: {
+    minHeight: controlHeights.rowWithSubtitle,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 11,
+  },
+  detailTexts: {
+    flex: 1,
+    gap: 1,
+  },
   card: {
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.xs,

@@ -75,7 +75,9 @@ const emulator = await startSupabaseEmulator({ url: SUPABASE_URL, key: SUPABASE_
 
 const HERE = { latitude: 45.5019, longitude: -73.5674, accuracy: 20 };
 const OVERPASS = {
-  osm3s: { timestamp_osm_base: '2026-11-11T16:00:00Z' },
+  // Fresh data (an hour old): this script runs on the real clock, and the app asks another
+  // mirror when a mirror's data is more than 14 days old.
+  osm3s: { timestamp_osm_base: new Date(Date.now() - 3_600_000).toISOString() },
   elements: [
     {
       type: 'node',

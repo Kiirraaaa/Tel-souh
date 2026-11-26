@@ -195,6 +195,45 @@ const sheetDetent = async () =>
   Number(await id('places-sheet-handle').getAttribute('aria-valuenow'));
 /** Lets the sheet's spring finish. */
 const sheetSettles = () => page.waitForTimeout(900);
+/**
+ * How the choice tiles (`category-…`) of a page are laid out: labels whose words are split
+ * over two lines, labels cut or taking more than two lines, rows whose tiles differ in height.
+ */
+const tileLayout = (target) =>
+  target.evaluate(() => {
+    const tiles = [...document.querySelectorAll('[data-testid^="category-"]')];
+    const broken = [];
+    const cut = [];
+    const rows = new Map();
+    for (const tile of tiles) {
+      const label = [...tile.querySelectorAll('div')].find(
+        (node) => node.childElementCount === 0 && node.textContent.trim(),
+      );
+      const node = label.firstChild;
+      const words = node.textContent.split(/(\s+)/);
+      let offset = 0;
+      for (const word of words) {
+        if (word.trim()) {
+          const range = document.createRange();
+          range.setStart(node, offset);
+          range.setEnd(node, offset + word.length);
+          const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+          if (tops.size > 1) broken.push(word);
+        }
+        offset += word.length;
+      }
+      const style = getComputedStyle(label);
+      const lines = Math.round(label.getBoundingClientRect().height / parseFloat(style.lineHeight));
+      if (label.scrollHeight > label.clientHeight + 1 || lines > 2) cut.push(label.textContent);
+      const box = tile.firstElementChild.getBoundingClientRect();
+      const top = Math.round(tile.getBoundingClientRect().top);
+      rows.set(top, [...(rows.get(top) ?? []), Math.round(box.height)]);
+    }
+    const uneven = [...rows.values()]
+      .filter((heights) => Math.max(...heights) - Math.min(...heights) > 1)
+      .map((heights) => heights.join('/'));
+    return { tiles: tiles.length, broken, cut, uneven };
+  });
 
 try {
   console.log('first launch');
@@ -374,6 +413,12 @@ try {
     await id('selected-place').waitFor();
   });
 
+  await check('a place with neither address, hours nor notes gets no detail rows', async () => {
+    expect((await text(id('selected-place'))).includes('Musalla Concordia'), 'wrong selection');
+    expect((await id('selected-info').count()) === 0, 'detail rows for a place without details');
+    expect((await id('selected-info-scroll').count()) === 0, 'an empty details area');
+  });
+
   await check('closing the card deselects the pin and brings the list back', async () => {
     await id('selected-close').click();
     await id('selected-place').waitFor({ state: 'detached' });
@@ -402,6 +447,70 @@ try {
     await id('selected-place').waitFor({ state: 'detached' });
     expect((await mapFrame().locator('.pm-selected').count()) === 0, 'pin still highlighted');
   });
+
+  await check(
+    'the card shows the address and hours under its actions, and they scroll in the sheet',
+    async () => {
+      await mapFrame().locator('.pm[title="Mosquée du Centre-Ville"]').click();
+      await id('selected-info').waitFor();
+      await sheetSettles();
+      const address = await text(id('selected-info-address'));
+      expect(address.includes('Saint-Dominique') && address.includes('Adresse'), address);
+      const hours = await text(id('selected-info-hours'));
+      expect(hours.includes('05:00') && hours.includes('Horaires'), hours);
+      expect((await id('selected-info-notes').count()) === 0, 'notes row without notes');
+      // Under the actions, in the order of the card.
+      const actions = await id('selected-directions').boundingBox();
+      const first = await id('selected-info-address').boundingBox();
+      expect(first.y >= actions.y + actions.height, 'details above the actions');
+      expect(first.y < (await id('selected-info-hours').boundingBox()).y, 'hours before address');
+      // At half height the top of the details shows, inside the screen.
+      const screen = await id('map-screen').boundingBox();
+      expect(first.y < screen.y + screen.height, 'details hidden at half height');
+      await shot('02-map-selected-details');
+
+      // Scrolling the details moves them, not the sheet.
+      const handleBefore = (await id('places-sheet-handle').boundingBox()).y;
+      const scroller = id('selected-info-scroll');
+      const scrollable = await scroller.evaluate((element) => {
+        element.scrollTop = 0;
+        return element.scrollHeight > element.clientHeight;
+      });
+      expect(scrollable, 'the details cannot scroll to their end at half height');
+      // The wheel over the first row, the part of the details on screen (a hover on the whole
+      // area would first scroll it into view).
+      await page.mouse.move(first.x + first.width / 2, first.y + Math.min(first.height / 2, 20));
+      await page.mouse.wheel(0, 120);
+      await page.waitForTimeout(300);
+      expect(
+        (await scroller.evaluate((element) => element.scrollTop)) > 0,
+        'the details did not scroll',
+      );
+      const handleAfter = (await id('places-sheet-handle').boundingBox()).y;
+      expect(
+        Math.abs(handleAfter - handleBefore) < 0.5,
+        `scrolling the details moved the sheet: ${handleBefore} → ${handleAfter}`,
+      );
+      expect((await sheetDetent()) === 1, 'the detent changed');
+      await scroller.evaluate((element) => (element.scrollTop = 0));
+
+      // At full height, all of it is in view.
+      await id('places-sheet-handle').click();
+      await sheetSettles();
+      const hoursBox = await id('selected-info-hours').boundingBox();
+      expect(hoursBox.y + hoursBox.height <= screen.y + screen.height, 'hours cut at full height');
+      await shot('02-map-selected-details-full');
+      // Full → collapsed → half, then close.
+      await id('places-sheet-handle').click();
+      await id('places-sheet-handle').click();
+      await sheetSettles();
+      await id('selected-close').click();
+      await id('selected-place').waitFor({ state: 'detached' });
+      expect((await id('selected-info').count()) === 0, 'details left after closing');
+      // The map moved with the selection: let the loads it asks for happen now.
+      await settle();
+    },
+  );
 
   await check('filters by kind of place', async () => {
     // The chips live under the search field, which a place card replaces.
@@ -520,6 +629,17 @@ try {
     await settle(300);
     await shot('04-add-form');
   });
+
+  await check(
+    'the kind-of-place tiles keep every word whole, on two lines at most, rows level',
+    async () => {
+      const report = await tileLayout(page);
+      expect(report.tiles >= 14, `tiles: ${report.tiles}`);
+      expect(report.broken.length === 0, `words broken: ${report.broken}`);
+      expect(report.cut.length === 0, `labels cut or over two lines: ${report.cut}`);
+      expect(report.uneven.length === 0, `rows of uneven tiles: ${report.uneven}`);
+    },
+  );
 
   await check('refuses an incomplete place and says what is missing', async () => {
     await id('submit-place').click();
@@ -711,6 +831,24 @@ try {
     expect((await text(id('qibla-bearing'))).startsWith('59° NE'), await text(id('qibla-bearing')));
     expect(screen.includes('ISNA'), 'method');
     await shot('06-prayers');
+  });
+
+  await check('the list marks Dhuhr "en cours" and Asr, the next one, "prochaine"', async () => {
+    const rows = {};
+    for (const key of ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'])
+      rows[key] = await text(id(`time-${key}`));
+    expect(rows.asr.includes('prochaine'), `asr: ${rows.asr}`);
+    expect(!rows.asr.includes('en cours'), `asr: ${rows.asr}`);
+    expect(rows.dhuhr.includes('en cours'), `dhuhr: ${rows.dhuhr}`);
+    expect(!rows.dhuhr.includes('prochaine'), `both labels on dhuhr: ${rows.dhuhr}`);
+    const others = Object.entries(rows).filter(([key]) => key !== 'asr' && key !== 'dhuhr');
+    expect(
+      others.every(([, row]) => !row.includes('prochaine') && !row.includes('en cours')),
+      `marked rows: ${JSON.stringify(rows)}`,
+    );
+    expect((await id('time-next-label').count()) === 1, 'more than one "prochaine"');
+    const label = await id('time-asr').getAttribute('aria-label');
+    expect(label?.endsWith('prochaine'), `asr read out as: ${label}`);
   });
 
   await check('the prayer ring tells assistive technology how much of Dhuhr has gone', async () => {
@@ -967,6 +1105,8 @@ try {
       await wire(desktop);
       const before = requests.overpass.length;
       const wide = await desktop.newPage();
+      // The sample Overpass data is dated relative to NOON: on the real clock it would look stale.
+      await wide.clock.install({ time: NOON });
       wide.on('pageerror', (error) => errors.push(String(error)));
       try {
         await wide.goto(origin);
@@ -1007,6 +1147,8 @@ try {
     });
     await wire(desktop);
     const wide = await desktop.newPage();
+    // The sample Overpass data is dated relative to NOON: on the real clock it would look stale.
+    await wide.clock.install({ time: NOON });
     wide.on('pageerror', (error) => errors.push(String(error)));
     try {
       await wide.goto(origin);

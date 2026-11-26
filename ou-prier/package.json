@@ -61,6 +61,7 @@
     "e2e:map": "node e2e/map-page.e2e.mjs",
     "e2e": "node e2e/app.e2e.mjs",
     "e2e:community": "node e2e/community.e2e.mjs",
+    "demo": "node scripts/record-walkthrough.mjs",
     "format": "prettier --write \"src/**/*.{ts,tsx}\" \"e2e/*.mjs\" \"scripts/*.mjs\"",
     "test:db": "./supabase/tests/run.sh",
     "check": "tsc --noEmit && expo lint && jest"

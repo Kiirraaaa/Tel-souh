@@ -5,6 +5,7 @@ import { QiblaCompass } from '@/components/QiblaCompass';
 import { InlineNote } from '@/components/place/InlineNote';
 import { heroOf, percentOf } from '@/components/prayer/hero-logic';
 import { PrayerRing } from '@/components/prayer/PrayerRing';
+import { timeRowMark } from '@/components/prayer/times-logic';
 import {
   Button,
   EmptyState,
@@ -139,7 +140,8 @@ export default function PrayersScreen() {
           </>
         }>
         {ROWS.map((row, index) => {
-          const running = row.prayer != null && current?.name === row.prayer;
+          const mark = timeRowMark(row.prayer, today[row.key], status);
+          const running = mark === 'now';
           const past = !running && today[row.key].getTime() <= now.getTime();
           const label = row.prayer ? nameOf(row.prayer) : t('prayer.sunrise');
           const color = running ? 'primary' : past ? 'textSecondary' : 'text';
@@ -149,13 +151,22 @@ export default function PrayersScreen() {
               <View
                 style={styles.timeRow}
                 accessible
-                accessibilityLabel={`${label}, ${clock(today[row.key])}${running ? `, ${t('prayer.nowBadge')}` : ''}`}
+                accessibilityLabel={`${label}, ${clock(today[row.key])}${running ? `, ${t('prayer.nowBadge')}` : mark === 'next' ? `, ${t('prayer.nextBadge')}` : ''}`}
                 testID={`time-${row.key}`}>
                 <View style={styles.timeName}>
                   <Text variant={running ? 'headline' : 'body'} color={color} numberOfLines={1}>
                     {label}
                   </Text>
                   {running ? <NowBadge label={t('prayer.nowBadge')} /> : null}
+                  {mark === 'next' ? (
+                    <Text
+                      variant="footnote"
+                      color="textSecondary"
+                      maxFontSizeMultiplier={1.4}
+                      testID="time-next-label">
+                      {t('prayer.nextBadge')}
+                    </Text>
+                  ) : null}
                 </View>
                 <Text
                   variant="numeric"
