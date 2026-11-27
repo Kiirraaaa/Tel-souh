@@ -150,36 +150,49 @@ export function mapRegionForZoom(center: LatLng, zoom: number, size: Size): MapR
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* A covered bottom: MapKit's layout margins                                                   */
+/* Apple's map: MapKit's layout margins, the system's bars, a covered bottom                   */
 /* ------------------------------------------------------------------------------------------ */
 
 /**
- * What MapKit means by "region" once the map has a bottom margin (`mapPadding`, i.e. UIKit's
- * `layoutMargins`) is not written anywhere we can read. Two possibilities, and the engine
- * measures which one holds (`MarginBehaviour` in `apple-core.ts`):
+ * How MapKit places a region in its view (react-native-maps 1.29.11, `AIRMap setMapPadding:`
+ * only sets UIKit's `layoutMargins`; read in the library's native code):
  *
- * - `inner`: the region's centre is drawn in the middle of the part inside the margins (the
- *   uncovered part), and a region asked for is fitted into that part;
- * - `whole`: margins change nothing about regions; the centre is the middle of the whole view.
+ * - UIKit ADDS the view's safe-area insets to the layout margins (`insetsLayoutMarginsFromSafeArea`,
+ *   true by default, untouched by the library). A full-screen map's safe area is what the
+ *   system's bars cover (status bar or a transparent header at the top; tab bar and home
+ *   indicator at the bottom). The first screenshot from an iPhone showed it: with
+ *   `mapPadding.bottom` = all that the sheet covered (bar included), Apple's logo sat the
+ *   bar's height above the sheet.
+ * - MapKit draws the centre of its region in the middle of what lies inside the margins, fits
+ *   a region asked for into that part, and keeps its logo and Legal link inside it.
  *
- * The functions below convert in both directions under either one. The app's side of the
- * contract (`types.ts`) does not change: centre and bounds describe the WHOLE map, and
- * `coveredBottom` says how much of it the sheet covers, as the Leaflet engine reports it.
+ * So the screens say what the bars cover (`SystemBars`), the bottom given to MapKit is only
+ * what the sheet covers BEYOND the bar (`mapKitPadding`), and every conversion takes the
+ * height at which MapKit draws its centre (`centreY`): modelled here (`modelFrame`), corrected
+ * per map by a measurement (`CentreTracker` in `apple-core.ts`).
+ *
+ * The app's side of the contract (`types.ts`) does not change: centre and bounds describe the
+ * WHOLE map, and `coveredBottom` says how much of it the sheet covers, as the Leaflet engine
+ * reports it. A target (`flyTo`, the initial centre) is drawn in the middle of the uncovered
+ * part — which, in pick mode (nothing covered), is the middle of the view, where the pin's tip
+ * is drawn: the reported centre is then the point under the tip.
  */
-export type MarginMode = 'inner' | 'whole';
 
-/** Until measured: the documented purpose of layout margins is to keep content out of them. */
-export const DEFAULT_MARGIN_MODE: MarginMode = 'inner';
+/** Points of a map view that lie under the system's bars, at its top and at its bottom. */
+export type SystemBars = { top: number; bottom: number };
+
+export const NO_BARS: SystemBars = { top: 0, bottom: 0 };
 
 /** As on the Leaflet page (`usableInset`): at least this much of the map stays uncovered. */
 export const MIN_UNCOVERED = 80;
 
 /**
- * Of the latitude span sent with a region, only this share of the uncovered height is asked
- * for: whichever part of the view MapKit fits a region into, the longitude span is then what
- * decides the zoom, so the zoom that comes back is the one asked for (no drift).
+ * Of the height MapKit fits a region into, only this share is asked for as latitude span:
+ * whatever error the model or the measurement makes about that height (up to half of it),
+ * the longitude span is then what decides the zoom, so the zoom that comes back is exactly
+ * the one asked for (no drift at every `flyTo`).
  */
-export const LATITUDE_SLACK = 0.98;
+export const LATITUDE_SLACK = 0.5;
 
 /** The points covered at the bottom that count, for a view `height` points tall. */
 export function usableInset(inset: number | null | undefined, height: number): number {
@@ -187,41 +200,104 @@ export function usableInset(inset: number | null | undefined, height: number): n
   return Math.max(0, Math.min(inset, height - MIN_UNCOVERED));
 }
 
+/** Bars that can describe a view `height` points tall: finite, ≥ 0, each at most half of it. */
+export function sanitizeBars(bars: Partial<SystemBars> | null | undefined, height: number) {
+  const clean = (value: unknown) =>
+    typeof value === 'number' && finite(value, height) && value > 0
+      ? Math.min(value, Math.max(0, height / 2))
+      : 0;
+  return { top: clean(bars?.top), bottom: clean(bars?.bottom) };
+}
+
+/**
+ * What of the covered part MapKit is told about, in a view `height` points tall. Its margins
+ * (the top bar included) always leave it `MIN_UNCOVERED` points to draw into: a sheet at full
+ * height hides the map anyway, and margins that nearly meet are not something to try on MapKit
+ * (`usableInset` alone would leave it 80 points minus the top bar: about 20 on an iPhone).
+ */
+function marginCovered(covered: number, bars: SystemBars, height: number): number {
+  return Math.max(0, Math.min(covered, height - Math.max(0, bars.top) - MIN_UNCOVERED));
+}
+
+/**
+ * The bottom margin given to MapKit (`mapPadding.bottom`): what the sheet covers beyond the
+ * bottom bar, which UIKit already counts. 419 covered, 83 under the bars → 336; a collapsed
+ * sheet lower than the bar → 0; a sheet at full height → no more than `marginCovered` allows.
+ */
+export function mapKitPadding(covered: number, bars: SystemBars, height: number): number {
+  if (!finite(covered, bars.top, bars.bottom, height)) return 0;
+  return Math.max(0, marginCovered(covered, bars, height) - Math.max(0, bars.bottom));
+}
+
+/** Where MapKit draws the centre of its region, and the height it fits a region into. */
+export type MapKitFrame = {
+  /** Points from the top of the view. */
+  centreY: number;
+  /** Height of the part inside MapKit's margins. */
+  fitHeight: number;
+};
+
+/**
+ * What the margins above predict for a view of `size` with `covered` usable points under the
+ * sheet: margins `bars.top` at the top and `padding + bars.bottom` = max(covered, bars.bottom)
+ * at the bottom (covered as MapKit is told, see `marginCovered`).
+ */
+export function modelFrame(size: Size, covered: number, bars: SystemBars): MapKitFrame {
+  const bottom = Math.max(marginCovered(covered, bars, size.height), bars.bottom);
+  return {
+    centreY: (bars.top + size.height - bottom) / 2,
+    fitHeight: Math.max(1, size.height - bars.top - bottom),
+  };
+}
+
+/**
+ * What a measurement says beyond the padding in force: k = 2·Y − H + padding, i.e. what the
+ * bars add at the top minus what they add at the bottom (`bars.top − bars.bottom` in the
+ * model). If margins simply add up it is the same for any padding, so a Y measured with one
+ * padding predicts the Y for another (`centreYFromK`).
+ */
+export function kFromCentreY(centreY: number, size: Size, padding: number): number {
+  return 2 * centreY - size.height + padding;
+}
+
+export function centreYFromK(k: number, size: Size, padding: number): number {
+  return (k + size.height - padding) / 2;
+}
+
+/** Where a target is drawn: the middle of the part the sheet leaves uncovered. */
+export function targetY(size: Size, covered: number): number {
+  return (size.height - covered) / 2;
+}
+
 /** Points per Mercator "degree" (the unit of `mercatorY`, and of longitude) at `zoom`. */
 const pointsPerDegree = (zoom: number) => (TILE * 2 ** zoom) / 360;
 
 /**
- * Where MapKit draws the centre of the region it reports, in points from the top of the view.
- * `inset` is the usable one.
- */
-export function nativeCentreY(size: Size, inset: number, mode: MarginMode): number {
-  return mode === 'inner' ? (size.height - inset) / 2 : size.height / 2;
-}
-
-/**
- * The region Apple's map reports, in the app's terms, while `inset` points are covered at the
- * bottom and MapKit behaves as `mode` says: centre and bounds of the WHOLE map (Web Mercator,
- * from the zoom and the view's height), the zoom unchanged (the longitude span across the
- * width is not affected by a bottom margin), and `coveredBottom` = the usable inset.
+ * The region Apple's map reports, in the app's terms, while MapKit draws its centre at
+ * `centreY` and `covered` points are covered at the bottom: centre and bounds of the WHOLE map
+ * (the centre is the point drawn at mid-height — under the pin's tip in pick mode), the zoom
+ * unchanged (a longitude span across the whole width is not affected by top or bottom
+ * margins), and `coveredBottom` = the usable inset when there is one.
  *
- * With nothing covered this is exactly `mapRegionFromNative` (pick-mode and preview maps).
+ * With the centre drawn at mid-height and nothing covered this is exactly
+ * `mapRegionFromNative` (a preview map).
  */
 export function mapRegionFromApple(
   region: Partial<NativeRegion> | null | undefined,
   size: Size | null | undefined,
   inset: number | null | undefined,
-  mode: MarginMode,
+  centreY: number,
 ): MapRegion | null {
   const base = mapRegionFromNative(region, size);
   if (!base || !validSize(size) || typeof region?.latitude !== 'number') return base;
   const covered = usableInset(inset, size.height);
-  if (!(covered > 0)) return base;
+  const y0 = Number.isFinite(centreY) ? centreY : size.height / 2;
+  if (!(covered > 0) && Math.abs(y0 - size.height / 2) < 1e-9) return base;
   const perDegree = pointsPerDegree(base.zoom);
-  // The whole map's centre is drawn at height / 2: that many points below the native centre.
-  const below = size.height / 2 - nativeCentreY(size, covered, mode);
-  const y = mercatorY(region.latitude) - below / perDegree;
+  // Screen y grows downwards, Mercator y northwards: the point drawn at mid-height.
+  const y = mercatorY(region.latitude) + (y0 - size.height / 2) / perDegree;
   const half = size.height / 2 / perDegree;
-  return {
+  const out: MapRegion = {
     center: { lat: latitudeFromY(y), lng: base.center.lng },
     zoom: base.zoom,
     bounds: {
@@ -229,45 +305,41 @@ export function mapRegionFromApple(
       south: Math.max(-90, latitudeFromY(y - half)),
       north: Math.min(90, latitudeFromY(y + half)),
     },
-    coveredBottom: covered,
   };
+  if (covered > 0) out.coveredBottom = covered;
+  return out;
 }
 
 /**
  * The region to ask MapKit for so that `center` is drawn in the middle of the uncovered part
- * of the view, at `zoom`, when MapKit behaves as `mode` says (`flyTo`, the initial region).
+ * of the view (`targetY`), at `zoom`, when MapKit draws its centre at `frame.centreY`
+ * (`flyTo`, the initial region; in pick mode: under the pin's tip).
  *
- * - centre: `center` itself (`inner`), or the point `inset / 2` points south of it, which
- *   MapKit then draws in the middle of the whole view (`whole`);
+ * - centre: the point that lies `targetY − centreY` points north of `center` at that zoom;
  * - longitude span: the zoom's, across the width;
- * - latitude span: a little less than the uncovered height (`LATITUDE_SLACK`), so that the
- *   longitude decides the zoom under either behaviour.
- *
- * With nothing covered this is exactly `regionForZoom` (pick-mode and preview maps).
+ * - latitude span: `LATITUDE_SLACK` of the height MapKit fits into, so that the longitude
+ *   decides the zoom even if that height is not quite what the model says.
  */
 export function nativeRegionToShow(
   center: LatLng,
   zoom: number,
   size: Size | null | undefined,
   inset: number | null | undefined,
-  mode: MarginMode,
+  frame: MapKitFrame,
 ): NativeRegion | null {
   if (!validSize(size)) return null;
+  if (!finite(center.lat, center.lng, zoom, frame.centreY, frame.fitHeight)) return null;
   const covered = usableInset(inset, size.height);
-  if (!(covered > 0)) return regionForZoom(center, zoom, size);
-  if (!finite(center.lat, center.lng, zoom)) return null;
   const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
   const longitudeDelta = longitudeDeltaForZoom(clampedZoom, size.width);
   if (longitudeDelta == null || !(longitudeDelta > 0)) return null;
   const perDegree = pointsPerDegree(clampedZoom);
-  const below = size.height / 2 - nativeCentreY(size, covered, mode);
-  // The native centre is drawn `below` points above the middle of the whole view, and the
-  // target must be drawn at the middle of the uncovered part, `covered / 2` points above it.
-  const y = mercatorY(center.lat) - (covered / 2 - below) / perDegree;
-  const half = ((size.height - covered) * LATITUDE_SLACK) / 2 / perDegree;
+  // MapKit draws its centre at centreY; the target must be drawn at targetY.
+  const y = mercatorY(center.lat) - (frame.centreY - targetY(size, covered)) / perDegree;
+  const half = (Math.max(1, frame.fitHeight) * LATITUDE_SLACK) / 2 / perDegree;
   const latitude = clampLat(latitudeFromY(y));
   // A region is "centre ± span / 2" in degrees, and Mercator stretches the northern half: twice
-  // the shorter side keeps the span inside the uncovered height however it is read.
+  // the shorter side keeps the span inside the asked height however it is read.
   const latitudeDelta =
     2 * Math.min(latitude - latitudeFromY(y - half), latitudeFromY(y + half) - latitude);
   if (!finite(latitudeDelta) || !(latitudeDelta > 0)) return null;
@@ -289,19 +361,24 @@ export type FitPlan =
 
 /**
  * How to show `bounds` with `paddingPx` points of margin on every side, above the `inset`
- * points covered at the bottom (MapKit behaving as `mode` says).
+ * points covered at the bottom.
  *
- * Normally MapKit's own fit (`fitToCoordinates` with the two corners and edge padding). Two
- * cases are computed here instead, as a plain region: a box so small that the fit would zoom
- * in past `FIT_MAX_ZOOM` (a single place), and a box crossing the antimeridian (its two
- * corners would be joined the long way round).
+ * Without margins of any kind (`frame` null and nothing covered), MapKit's own fit
+ * (`fitToCoordinates` with the two corners and edge padding), except for a box so small that
+ * the fit would zoom in past `FIT_MAX_ZOOM` (a single place) or one crossing the antimeridian
+ * (its corners would be joined the long way round): then a plain region.
+ *
+ * With margins (a covered bottom, or bars: `frame` given), never MapKit's own fit: whether
+ * `setVisibleMapRect:edgePadding:` adds the layout margins (and the safe area) to the edge
+ * padding is not in the library's code. The region is computed here and goes through the same
+ * conversion as `flyTo`, at the zoom that fits the box in the uncovered part.
  */
 export function planFitBounds(
   bounds: Bounds,
   paddingPx: number | undefined,
   size: Size | null | undefined,
   inset: number | null | undefined = 0,
-  mode: MarginMode = DEFAULT_MARGIN_MODE,
+  frame: MapKitFrame | null = null,
 ): FitPlan | null {
   const { south, north, west, east } = bounds;
   if (!validSize(size) || !finite(south, north, west, east) || south > north) return null;
@@ -322,17 +399,14 @@ export function planFitBounds(
   const zoomY =
     yNorth - ySouth > 0 ? Math.log2((360 * (innerHeight / TILE)) / (yNorth - ySouth)) : Infinity;
   const zoom = Math.min(zoomX, zoomY);
+  const center = {
+    lat: latitudeFromY((yNorth + ySouth) / 2),
+    lng: wrapLng(west + width / 2),
+  };
 
-  // With a covered bottom, never MapKit's own fit: whether `setVisibleMapRect:edgePadding:`
-  // adds the layout margins to the edge padding is not written anywhere we can read (the
-  // box could be padded twice, or not kept out of the covered part). The region is computed
-  // here instead and goes through the same measured conversion as `flyTo`.
-  if (covered > 0) {
-    const center = {
-      lat: latitudeFromY((yNorth + ySouth) / 2),
-      lng: wrapLng(west + width / 2),
-    };
-    const region = nativeRegionToShow(center, Math.min(zoom, FIT_MAX_ZOOM), size, covered, mode);
+  const margins = frame ?? (covered > 0 ? modelFrame(size, covered, NO_BARS) : null);
+  if (margins) {
+    const region = nativeRegionToShow(center, Math.min(zoom, FIT_MAX_ZOOM), size, covered, margins);
     return region ? { kind: 'region', region } : null;
   }
   if (!crosses && zoom <= FIT_MAX_ZOOM) {
@@ -345,10 +419,6 @@ export function planFitBounds(
       edgePadding: { top: pad, right: pad, bottom: pad, left: pad },
     };
   }
-  const center = {
-    lat: latitudeFromY((yNorth + ySouth) / 2),
-    lng: wrapLng(west + width / 2),
-  };
   const region = regionForZoom(center, Math.min(zoom, FIT_MAX_ZOOM), size);
   return region ? { kind: 'region', region } : null;
 }

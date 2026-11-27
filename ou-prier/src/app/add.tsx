@@ -317,6 +317,7 @@ export default function AddPlaceScreen() {
             colors={mapColors}
             tiles={TILES}
             lang={lang}
+            systemBars={{ top: IOS ? headerHeight : 0, bottom: 0 }}
             onRegionChange={(region) => {
               pickerMoves.current += 1;
               setDraft(region.center);

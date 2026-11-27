@@ -1,4 +1,4 @@
-import { DEFAULT_MARGIN_MODE, nativeCentreY, type MarginMode, type Size } from './region';
+import { centreYFromK, kFromCentreY, modelFrame, type Size, type SystemBars } from './region';
 
 /**
  * The decisions of the Apple map engine that do not need a phone, without React (tested in
@@ -87,7 +87,8 @@ export class PressFilter {
 export type ShownSelection = { id: string | null; instance: unknown };
 
 /**
- * Keeps MapKit's own selection (the balloon that grows) in step with the app's `selectedId`.
+ * Keeps MapKit's own selection (which draws the selected pin above the others; a balloon also
+ * grows) in step with the app's `selectedId`.
  *
  * The app owns the selection. MapKit selects a marker by itself when it is tapped (before the
  * app has answered) and deselects it when the background is tapped. So, after each render:
@@ -233,72 +234,109 @@ export function prepareMarkers<M extends MarkerLike>(
   return kept;
 }
 
-/** Below this many covered points the two behaviours are too close to tell apart. */
-export const MARGIN_PROBE_MIN_INSET = 60;
-/** Agreeing measurements needed before the answer is kept. */
-export const MARGIN_PROBE_AGREEMENTS = 2;
+/** Two readings of where MapKit draws its centre agree when this close (points). */
+export const CENTRE_PROBE_TOLERANCE = 2;
+/** Agreeing readings needed before one is used. */
+export const CENTRE_PROBE_AGREEMENTS = 2;
+/** A correction smaller than this (points) is not worth saying the region again. */
+export const CENTRE_JUMP = 0.5;
+
+const paddingKey = (padding: number) => Math.round(padding * 100) / 100;
 
 /**
- * Which of the two behaviours (`MarginMode`, see `region.ts`) a measurement shows: `point` is
- * where MapKit says it draws the centre of the region it just reported
- * (`pointForCoordinate`), in a view of `size` with `inset` usable points covered at the
- * bottom. The two candidates are `inset / 2` points apart; null when the measurement cannot
- * tell (inset too small, the point is not on the vertical middle line — the map moved in the
- * meantime —, or it is near neither candidate).
+ * Where MapKit draws the centre of its region, for ONE map (the tab's map, the picker and a
+ * preview have different bars, so nothing is shared between them).
+ *
+ * After a region change, `pointForCoordinate(reported centre)` says where it is drawn. A
+ * valid reading (on the vertical middle line, taken with the padding still in force) gives the
+ * real Y for that padding, and the constant k = 2·Y − H + padding (see `kFromCentreY`). The Y
+ * used is, in this order: the one measured for the current padding; else the one predicted
+ * from the latest k; else the model (`modelFrame`). A reading is only used once another one
+ * agrees with it (one stray reading never decides), and a change of size or of bars forgets
+ * everything measured.
  */
-export function classifyMargins(
-  point: { x?: unknown; y?: unknown } | null | undefined,
-  size: Size | null | undefined,
-  inset: number,
-): MarginMode | null {
-  if (!point || !size || !(inset >= MARGIN_PROBE_MIN_INSET)) return null;
-  const { x, y } = point;
-  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x + y)) return null;
-  if (Math.abs(x - size.width / 2) > 2) return null;
-  const tolerance = inset / 8;
-  const inner = Math.abs(y - nativeCentreY(size, inset, 'inner'));
-  const whole = Math.abs(y - nativeCentreY(size, inset, 'whole'));
-  if (inner <= tolerance && whole > tolerance) return 'inner';
-  if (whole <= tolerance && inner > tolerance) return 'whole';
-  return null;
-}
+export class CentreTracker {
+  private key = '';
+  private measured = new Map<number, number>();
+  private pending: { padding: number; y: number; count: number } | null = null;
+  private k: number | null = null;
 
-/**
- * What MapKit does with a bottom margin, measured on the device and then kept: until then,
- * `DEFAULT_MARGIN_MODE`. The answer is decided after `MARGIN_PROBE_AGREEMENTS` measurements
- * in a row agree (one stray reading never decides), and never changes afterwards.
- */
-export class MarginBehaviour {
-  private decided: MarginMode | null = null;
-  private candidate: MarginMode | null = null;
-  private agreements = 0;
-
-  /** The behaviour to convert with now. */
-  get mode(): MarginMode {
-    return this.decided ?? DEFAULT_MARGIN_MODE;
+  private sync(size: Size, bars: SystemBars): void {
+    const key = `${size.width}x${size.height}|${bars.top}|${bars.bottom}`;
+    if (key === this.key) return;
+    this.key = key;
+    this.measured.clear();
+    this.pending = null;
+    this.k = null;
   }
 
-  /** True once measured: no need to measure again. */
-  get known(): boolean {
-    return this.decided !== null;
+  /** The Y to convert with now. `covered` is the usable inset, `padding` MapKit's margin. */
+  centreY(size: Size, bars: SystemBars, padding: number, covered: number): number {
+    this.sync(size, bars);
+    const measured = this.measured.get(paddingKey(padding));
+    if (measured != null) return measured;
+    if (this.k != null) return centreYFromK(this.k, size, padding);
+    return modelFrame(size, covered, bars).centreY;
   }
 
-  /** A measurement (see `classifyMargins`). Returns true when it changed `mode`. */
-  observe(point: { x?: unknown; y?: unknown } | null | undefined, size: Size, inset: number) {
-    if (this.decided) return false;
-    const seen = classifyMargins(point, size, inset);
-    if (!seen) return false;
-    if (seen === this.candidate) this.agreements += 1;
-    else {
-      this.candidate = seen;
-      this.agreements = 1;
+  /** True once the Y for this padding was measured: no need to measure it again. */
+  known(size: Size, bars: SystemBars, padding: number): boolean {
+    this.sync(size, bars);
+    return this.measured.has(paddingKey(padding));
+  }
+
+  /**
+   * A reading: `point` is where MapKit says it draws the centre it just reported, taken with
+   * `padding` in force. Returns true when the Y to convert with moved by more than
+   * `CENTRE_JUMP` (the region should be said again); false otherwise, including when the
+   * measurement only confirms the model.
+   */
+  observe(
+    point: { x?: unknown; y?: unknown } | null | undefined,
+    size: Size,
+    bars: SystemBars,
+    padding: number,
+    covered: number,
+  ): boolean {
+    this.sync(size, bars);
+    if (!point) return false;
+    const { x, y } = point;
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x + y)) return false;
+    // Off the vertical middle line: the map moved in the meantime, the reading says nothing.
+    if (Math.abs(x - size.width / 2) > 2) return false;
+    if (!(y > 0 && y < size.height)) return false;
+    const key = paddingKey(padding);
+    const pending = this.pending;
+    if (pending && pending.padding === key && Math.abs(pending.y - y) <= CENTRE_PROBE_TOLERANCE) {
+      pending.y = (pending.y * pending.count + y) / (pending.count + 1);
+      pending.count += 1;
+    } else {
+      this.pending = { padding: key, y, count: 1 };
     }
-    if (this.agreements < MARGIN_PROBE_AGREEMENTS) return false;
-    const before = this.mode;
-    this.decided = seen;
-    return seen !== before;
+    const current = this.pending!;
+    if (current.count < CENTRE_PROBE_AGREEMENTS) return false;
+    const before = this.centreY(size, bars, padding, covered);
+    this.measured.set(key, current.y);
+    this.k = kFromCentreY(current.y, size, padding);
+    this.pending = null;
+    return Math.abs(current.y - before) > CENTRE_JUMP;
   }
 }
 
-/** MapKit's behaviour is the same for every map in the app: measured once per session. */
-export const appleMargins = new MarginBehaviour();
+/**
+ * Apple's own points of interest kept on the map (`pointsOfInterestFilter`): only what helps
+ * people find their way or is where prayer rooms usually are. Everything else (shops,
+ * restaurants, cinemas, landmarks…) is hidden, so that the app's places stand out.
+ *
+ * The strings are the keys of `AIRMap getCategoriesFromStrings:` (react-native-maps 1.29.11,
+ * case-sensitive; a test reads them from the native file). An unknown string is only logged
+ * and skipped there; a list with no known string at all would leave every category shown.
+ */
+export const APPLE_POI_CATEGORIES = [
+  'publicTransport',
+  'park',
+  'nationalPark',
+  'airport',
+  'hospital',
+  'university',
+] as const;

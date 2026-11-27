@@ -709,6 +709,7 @@ export default function MapScreen() {
         tiles={TILES}
         lang={lang}
         bottomInset={mapInset}
+        systemBars={{ top: insets.top, bottom: bottomInset }}
         onRegionChange={onRegionChange}
         onMarkerPress={onMarkerPress}
         onMapPress={deselect}

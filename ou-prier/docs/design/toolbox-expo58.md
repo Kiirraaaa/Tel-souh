@@ -754,6 +754,17 @@ bounds   = { south: lat - latΔ/2, north: lat + latΔ/2, west: lon - lonΔ/2, ea
 - The ExpoMaps pod is in Expo Go, but the doc page's `platforms` list omits `expo-go` (react-native-maps lists it).
 - **Recommendation: react-native-maps 1.29.11 with the default Apple provider on iOS.**
 
+### 2026-11-27 — first look on a real iPhone, and what the native code says
+What the device showed (Expo Go, iOS 26, 430 × 932 pt, dark mode, one screenshot of the map tab):
+- Apple's logo and "Legal" floated ≈ 91 pt above the sheet's top edge (sheet at half height, ≈ 419 pt covered; floating tab bar ≈ 82 pt high), over the map's own labels.
+- Apple's points of interest (shops, cinemas, a warehouse store, landmark badges) crowded the map.
+- The app's place was MapKit's purple default balloon, not the app's pin.
+
+What react-native-maps 1.29.11's native code says (`ios/AirMaps`) **[source]**:
+- `AIRMap setMapPadding:` only sets `layoutMargins`. UIKit adds the view's safe area to the layout margins (`insetsLayoutMarginsFromSafeArea`, untouched by the library), so a full-screen map's bars were counted twice when `mapPadding.bottom` already included the tab bar: the screenshot matches (419 + 83). The app now passes `systemBars` and gives MapKit only `max(0, covered − bars.bottom)`; where MapKit draws its centre is modelled and measured per map with `pointForCoordinate` (`region.ts`, `apple-core.ts`). **[UNVERIFIED on device until the owner looks again]**
+- `setPointsOfInterestFilter:` maps camelCase strings to `MKPointOfInterestCategory*` (`getCategoriesFromStrings:`); an unknown string is logged and skipped, a list with no known string changes nothing. On iOS 16+ it copies `preferredConfiguration` (set from `mapType` just before, in the same props pass) and replaces its filter. `handleMemoryWarning` toggles `mapType`, which may drop the filter after a memory warning.
+- Marker `image` (Fabric `RNMapsMarkerView`): only `image.uri` is used; `AIRMapMarker setImageSrc:` loads it through RCTImageLoader with `size: self.bounds.size` (zero the first time), `scale: RCTScreenScale()`, `clipped`, `center` — the PNG is decoded at the screen's scale, and a new image is fitted into the box of the one it replaces (so normal and selected images must share one canvas). expo-asset picks the file of the screen's scale (`selectAssetSource`). With an image and no child the marker is its own `MKAnnotationView`: the image is centred on the coordinate, `centerOffset` moves it (`anchor` is Google-only), `zIndex` and `displayPriority` are applied to it live. A `title` or `description` opens the library's callout bubble on selection (`shouldShowCalloutView`), and the Fabric marker has no other way to give VoiceOver a label. Taps go through the marker's own recogniser (`_handleTap` → `onMarkerPress`, then `selectAnnotation`).
+
 ---
 
 ## 10. Keyboard: react-native-keyboard-controller 1.22.7 (in Expo Go; not installed) **[source]**

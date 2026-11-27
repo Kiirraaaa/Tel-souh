@@ -95,6 +95,13 @@ export type PlacesMapProps = {
    * never one that changes on every frame. 0 or absent: nothing is covered.
    */
   bottomInset?: number;
+  /**
+   * Points at the top and at the bottom of the map view that lie under the system's bars:
+   * status bar or a transparent header at the top; tab bar and home indicator at the bottom.
+   * Apple's map only (UIKit adds them to MapKit's margins, see `region.ts`); the Leaflet engine
+   * ignores them. Absent: 0 / 0 (a preview inside a page).
+   */
+  systemBars?: { top: number; bottom: number };
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };

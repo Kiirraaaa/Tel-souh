@@ -7,15 +7,21 @@ import {
   mapRegionForZoom,
   mapRegionFromApple,
   mapRegionFromNative,
-  nativeCentreY,
+  NO_BARS,
+  centreYFromK,
+  kFromCentreY,
+  mapKitPadding,
+  modelFrame,
   nativeRegionToShow,
   planFitBounds,
   regionForZoom,
+  sanitizeBars,
+  targetY,
   usableInset,
   zoomForLongitudeDelta,
-  type MarginMode,
   type NativeRegion,
   type Size,
+  type SystemBars,
 } from './region';
 
 const PHONE = { width: 390, height: 844 };
@@ -184,29 +190,35 @@ describe('planFitBounds', () => {
 });
 
 /* ---------------------------------------------------------------------------------------- */
-/* A covered bottom on Apple's map, under both possible MapKit behaviours                    */
+/* Apple's map: MapKit's margins, the system's bars, a covered bottom                         */
 /* ---------------------------------------------------------------------------------------- */
 
-const MODES: MarginMode[] = ['inner', 'whole'];
 const merc = (lat: number) =>
   (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
 const perDegree = (zoom: number) => (256 * 2 ** zoom) / 360;
 
+/** The iPhone of the first screenshot (430 × 932 pt) and its bars on the map tab. */
+const IPHONE = { width: 430, height: 932 };
+const TAB_BARS: SystemBars = { top: 59, bottom: 83 };
+/** The position picker: under a transparent header, above a bar of its own. */
+const PICKER = { width: 430, height: 820 };
+
 /**
- * A stand-in for MapKit given a region while `inset` points are covered at the bottom: it
- * fits the region (at least all of it shown, Mercator) into the uncovered part (`inner`) or
- * the whole view (`whole`), draws its centre in the middle of that part, and reports the
- * centre back with the spans of that part. Also says where any latitude ends up on screen.
+ * A stand-in for MapKit with layout margins `top` and `bottom` (what UIKit makes of
+ * `mapPadding` plus the safe area): like `regionThatFits:`, it keeps the centre of the region
+ * asked for and grows the span that is too small for the part inside the margins (Mercator),
+ * draws that centre in the middle of that part, and reports the centre with the spans of that
+ * part. Also says where any latitude is drawn.
  */
-function mapKit(requested: NativeRegion, size: Size, inset: number, mode: MarginMode) {
-  const areaHeight = mode === 'inner' ? size.height - inset : size.height;
+function mapKit(requested: NativeRegion, size: Size, top: number, bottom: number) {
+  const areaHeight = size.height - top - bottom;
   const zoomX = Math.log2((360 * (size.width / 256)) / requested.longitudeDelta);
   const ySpan =
     merc(requested.latitude + requested.latitudeDelta / 2) -
     merc(requested.latitude - requested.latitudeDelta / 2);
   const zoomY = Math.log2((360 * (areaHeight / 256)) / ySpan);
   const zoom = Math.min(zoomX, zoomY);
-  const centreY = nativeCentreY(size, inset, mode);
+  const centreY = top + areaHeight / 2;
   const reported: NativeRegion = {
     latitude: requested.latitude,
     longitude: requested.longitude,
@@ -215,11 +227,71 @@ function mapKit(requested: NativeRegion, size: Size, inset: number, mode: Margin
       .latitudeDelta,
   };
   const yOf = (lat: number) => centreY + (merc(requested.latitude) - merc(lat)) * perDegree(zoom);
-  return { reported, zoom, yOf };
+  return { reported, zoom, yOf, centreY };
 }
 
-describe('a covered bottom: usableInset', () => {
-  it('keeps at least 80 points uncovered, as the Leaflet page does, and refuses nonsense', () => {
+/** MapKit as the margins are expected to behave: bars added to the padding given. */
+const realMapKit = (requested: NativeRegion, size: Size, covered: number, bars: SystemBars) =>
+  mapKit(requested, size, bars.top, mapKitPadding(covered, bars, size.height) + bars.bottom);
+
+describe('Apple: the bars and the padding', () => {
+  it('gives MapKit only what the sheet covers beyond the bottom bar (the screenshot: 419 − 83)', () => {
+    expect(mapKitPadding(419, TAB_BARS, 932)).toBe(336);
+    // A collapsed sheet lower than the bar: nothing.
+    expect(mapKitPadding(60, TAB_BARS, 932)).toBe(0);
+    expect(mapKitPadding(0, NO_BARS, 932)).toBe(0);
+    expect(mapKitPadding(Number.NaN, TAB_BARS, 932)).toBe(0);
+  });
+
+  it('always leaves MapKit 80 points to draw into, however much the sheet covers', () => {
+    // A sheet at full height: `usableInset` says 852 of 932 are covered. Told as it is, MapKit
+    // would keep 932 − 59 − 852 = 21 points between its margins.
+    const covered = usableInset(900, IPHONE.height);
+    expect(covered).toBe(852);
+    const padding = mapKitPadding(covered, TAB_BARS, IPHONE.height);
+    expect(padding).toBe(932 - 59 - 80 - 83);
+    const frame = modelFrame(IPHONE, covered, TAB_BARS);
+    expect(frame.fitHeight).toBe(80);
+    // The model describes the margins MapKit really gets: top bar … padding + bottom bar.
+    expect(frame.centreY).toBe((59 + (932 - padding - 83)) / 2);
+    // A header taller than what must stay uncovered (the picker never has a sheet, but still).
+    expect(mapKitPadding(700, { top: 150, bottom: 0 }, 820)).toBe(820 - 150 - 80);
+    expect(modelFrame(PICKER, 700, { top: 150, bottom: 0 }).fitHeight).toBe(80);
+    // Below the limit nothing changes.
+    expect(mapKitPadding(419, TAB_BARS, IPHONE.height)).toBe(336);
+  });
+
+  it('models where MapKit draws its centre, and the height it fits into', () => {
+    // The tab, sheet at half height: between 59 and 932 − 419.
+    expect(modelFrame(IPHONE, 419, TAB_BARS)).toEqual({ centreY: (59 + 513) / 2, fitHeight: 454 });
+    // Sheet collapsed under the bar: the bar decides.
+    expect(modelFrame(IPHONE, 60, TAB_BARS).centreY).toBe((59 + 932 - 83) / 2);
+    // The picker: 100 points of header, nothing covered: 50 points below the middle.
+    expect(modelFrame(PICKER, 0, { top: 100, bottom: 0 }).centreY).toBe(PICKER.height / 2 + 50);
+    // A preview: the middle.
+    expect(modelFrame(PREVIEW, 0, NO_BARS).centreY).toBe(90);
+  });
+
+  it('turns a measured centre into a constant that predicts any other padding', () => {
+    const model = (covered: number) => modelFrame(IPHONE, covered, TAB_BARS).centreY;
+    const k = kFromCentreY(model(419), IPHONE, mapKitPadding(419, TAB_BARS, IPHONE.height));
+    expect(k).toBeCloseTo(59 - 83, 9);
+    for (const covered of [120, 300, 600]) {
+      expect(centreYFromK(k, IPHONE, mapKitPadding(covered, TAB_BARS, IPHONE.height))).toBeCloseTo(
+        model(covered),
+        9,
+      );
+    }
+  });
+
+  it('cleans bars that cannot describe the view', () => {
+    expect(sanitizeBars({ top: 59, bottom: 83 }, 932)).toEqual({ top: 59, bottom: 83 });
+    expect(sanitizeBars(undefined, 932)).toEqual(NO_BARS);
+    expect(sanitizeBars({ top: Number.NaN, bottom: -3 }, 932)).toEqual(NO_BARS);
+    expect(sanitizeBars({ top: 5000, bottom: 10 }, 400)).toEqual({ top: 200, bottom: 10 });
+  });
+
+  it('keeps the usable inset rule of the Leaflet page', () => {
     expect(usableInset(358, 844)).toBe(358);
     expect(usableInset(900, 844)).toBe(764);
     expect(usableInset(0, 844)).toBe(0);
@@ -229,139 +301,207 @@ describe('a covered bottom: usableInset', () => {
   });
 });
 
-describe('a covered bottom: nothing changes without one (pick-mode and preview maps)', () => {
-  it('asks for and reports exactly what it did before', () => {
-    const center = { lat: 45.5017, lng: -73.5673 };
-    for (const mode of MODES) {
-      for (const inset of [0, undefined, -4]) {
-        expect(nativeRegionToShow(center, 15, PHONE, inset, mode)).toEqual(
-          regionForZoom(center, 15, PHONE),
-        );
-        const native = regionForZoom(center, 15, PREVIEW)!;
-        expect(mapRegionFromApple(native, PREVIEW, inset, mode)).toEqual(
-          mapRegionFromNative(native, PREVIEW),
-        );
-      }
-      expect(
-        planFitBounds({ south: 45.4, north: 45.6, west: -73.8, east: -73.4 }, 40, PHONE, 0, mode),
-      ).toEqual(planFitBounds({ south: 45.4, north: 45.6, west: -73.8, east: -73.4 }, 40, PHONE));
-    }
-  });
-});
-
-describe('a covered bottom: flyTo and the regions reported, under both behaviours', () => {
+describe('Apple: the map tab, flyTo and the regions reported', () => {
   const latitudes = [0, 21.4225, 45.5017, -33.87, 64.1466, 78.2232];
-  const insets = [120, 358, 520];
+  const covers = [0, 60, 120, 419, 600];
   const zooms = [5, 12, 15.5, 18];
 
   it('draws the target in the middle of the uncovered part, at exactly the zoom asked for', () => {
-    for (const mode of MODES) {
-      for (const lat of latitudes) {
-        for (const inset of insets) {
-          for (const zoom of zooms) {
-            const target = { lat, lng: 10.25 };
-            const asked = nativeRegionToShow(target, zoom, PHONE, inset, mode)!;
-            const shown = mapKit(asked, PHONE, inset, mode);
-            expect(shown.zoom).toBeCloseTo(zoom, 9);
-            expect(shown.yOf(lat)).toBeCloseTo((PHONE.height - inset) / 2, 6);
-            expect(asked.longitude).toBe(10.25);
-          }
+    for (const lat of latitudes) {
+      for (const covered of covers) {
+        for (const zoom of zooms) {
+          const frame = modelFrame(IPHONE, covered, TAB_BARS);
+          const asked = nativeRegionToShow({ lat, lng: 10.25 }, zoom, IPHONE, covered, frame)!;
+          const shown = realMapKit(asked, IPHONE, covered, TAB_BARS);
+          expect(shown.zoom).toBeCloseTo(zoom, 9);
+          expect(shown.yOf(lat)).toBeCloseTo((IPHONE.height - covered) / 2, 6);
+          expect(asked.longitude).toBe(10.25);
         }
       }
     }
   });
 
   it('reports the WHOLE map: centre at mid-height, bounds at the edges, same zoom, the inset', () => {
-    for (const mode of MODES) {
-      for (const lat of latitudes) {
-        for (const inset of insets) {
-          for (const zoom of zooms) {
-            const asked = nativeRegionToShow({ lat, lng: -3 }, zoom, PHONE, inset, mode)!;
-            const shown = mapKit(asked, PHONE, inset, mode);
-            const region = mapRegionFromApple(shown.reported, PHONE, inset, mode)!;
-            expect(region.zoom).toBeCloseTo(zoom, 9);
-            expect(region.coveredBottom).toBe(inset);
-            expect(shown.yOf(region.center.lat)).toBeCloseTo(PHONE.height / 2, 6);
-            expect(shown.yOf(region.bounds.north)).toBeCloseTo(0, 6);
-            expect(shown.yOf(region.bounds.south)).toBeCloseTo(PHONE.height, 6);
-            expect(region.center.lng).toBe(-3);
-            expect(boundsContain(region.bounds, region.center)).toBe(true);
-          }
+    for (const lat of latitudes) {
+      for (const covered of covers) {
+        for (const zoom of zooms) {
+          const frame = modelFrame(IPHONE, covered, TAB_BARS);
+          const asked = nativeRegionToShow({ lat, lng: -3 }, zoom, IPHONE, covered, frame)!;
+          const shown = realMapKit(asked, IPHONE, covered, TAB_BARS);
+          const region = mapRegionFromApple(shown.reported, IPHONE, covered, frame.centreY)!;
+          expect(region.zoom).toBeCloseTo(zoom, 9);
+          expect(region.coveredBottom).toBe(covered > 0 ? covered : undefined);
+          expect(shown.yOf(region.center.lat)).toBeCloseTo(IPHONE.height / 2, 6);
+          expect(shown.yOf(region.bounds.north)).toBeCloseTo(0, 6);
+          expect(shown.yOf(region.bounds.south)).toBeCloseTo(IPHONE.height, 6);
+          expect(region.center.lng).toBe(-3);
+          expect(boundsContain(region.bounds, region.center)).toBe(true);
         }
       }
     }
   });
 
   it('does not drift: recentring again and again without a zoom keeps the zoom', () => {
-    for (const mode of MODES) {
-      let zoom = 15;
-      for (let i = 0; i < 25; i++) {
-        const target = { lat: 45.5 + i * 0.001, lng: -73.57 };
-        const shown = mapKit(nativeRegionToShow(target, zoom, PHONE, 358, mode)!, PHONE, 358, mode);
-        zoom = mapRegionFromApple(shown.reported, PHONE, 358, mode)!.zoom;
-      }
-      expect(zoom).toBeCloseTo(15, 9);
-    }
-  });
-
-  it('(why) a region for the whole view fitted inside the margins zooms out, a little more each time', () => {
     let zoom = 15;
-    for (let i = 0; i < 5; i++) {
-      const shown = mapKit(
-        regionForZoom({ lat: 45.5, lng: -73.57 }, zoom, PHONE)!,
-        PHONE,
-        358,
-        'inner',
+    for (let i = 0; i < 25; i++) {
+      const target = { lat: 45.5 + i * 0.001, lng: -73.57 };
+      const frame = modelFrame(IPHONE, 419, TAB_BARS);
+      const shown = realMapKit(
+        nativeRegionToShow(target, zoom, IPHONE, 419, frame)!,
+        IPHONE,
+        419,
+        TAB_BARS,
       );
-      zoom = mapRegionFromApple(shown.reported, PHONE, 358, 'inner')!.zoom;
+      zoom = mapRegionFromApple(shown.reported, IPHONE, 419, frame.centreY)!.zoom;
     }
-    expect(zoom).toBeLessThan(15 - 2);
+    expect(zoom).toBeCloseTo(15, 9);
   });
 
-  it('with the wrong assumption the target lands half the inset away: what the measurement fixes', () => {
-    const asked = nativeRegionToShow({ lat: 45.5, lng: -73.57 }, 15, PHONE, 358, 'inner')!;
-    const shown = mapKit(asked, PHONE, 358, 'whole');
-    expect(shown.yOf(45.5) - (PHONE.height - 358) / 2).toBeCloseTo(358 / 2, 6);
+  it('keeps the zoom even when the model is wrong about the bars (the measurement fixes the place)', () => {
+    // MapKit's real bars are 20 points taller at the bottom and 10 at the top than said.
+    const real = { top: 69, bottom: 103 };
+    const frame = modelFrame(IPHONE, 419, TAB_BARS);
+    const asked = nativeRegionToShow({ lat: 45.5, lng: -73.57 }, 15, IPHONE, 419, frame)!;
+    const shown = mapKit(
+      asked,
+      IPHONE,
+      real.top,
+      mapKitPadding(419, TAB_BARS, IPHONE.height) + real.bottom,
+    );
+    expect(shown.zoom).toBeCloseTo(15, 9);
+    // Drawn where MapKit's centre really is, i.e. off by the model's error, which a measured
+    // centre then removes:
+    const measured = shown.centreY;
+    const fixed = nativeRegionToShow({ lat: 45.5, lng: -73.57 }, 15, IPHONE, 419, {
+      ...frame,
+      centreY: measured,
+    })!;
+    const again = mapKit(
+      fixed,
+      IPHONE,
+      real.top,
+      mapKitPadding(419, TAB_BARS, IPHONE.height) + real.bottom,
+    );
+    expect(again.yOf(45.5)).toBeCloseTo((IPHONE.height - 419) / 2, 6);
+    expect(again.zoom).toBeCloseTo(15, 9);
+  });
+
+  it('(why) the old padding counted the bar twice: the logo and the centre went 83/2 points up', () => {
+    const doubled = mapKit(
+      regionForZoom({ lat: 45.5, lng: -73.57 }, 15, IPHONE)!,
+      IPHONE,
+      59,
+      419 + 83,
+    );
+    const right = modelFrame(IPHONE, 419, TAB_BARS).centreY;
+    expect(right - doubled.centreY).toBeCloseTo(83 / 2, 9);
   });
 
   it('refuses what cannot describe a view', () => {
-    expect(nativeRegionToShow({ lat: Number.NaN, lng: 0 }, 12, PHONE, 300, 'inner')).toBeNull();
-    expect(nativeRegionToShow({ lat: 45, lng: 0 }, Number.NaN, PHONE, 300, 'whole')).toBeNull();
-    expect(nativeRegionToShow({ lat: 45, lng: 0 }, 12, null, 300, 'inner')).toBeNull();
-    expect(mapRegionFromApple(null, PHONE, 300, 'inner')).toBeNull();
+    const frame = modelFrame(IPHONE, 300, TAB_BARS);
+    expect(nativeRegionToShow({ lat: Number.NaN, lng: 0 }, 12, IPHONE, 300, frame)).toBeNull();
+    expect(nativeRegionToShow({ lat: 45, lng: 0 }, Number.NaN, IPHONE, 300, frame)).toBeNull();
+    expect(nativeRegionToShow({ lat: 45, lng: 0 }, 12, null, 300, frame)).toBeNull();
+    expect(
+      nativeRegionToShow({ lat: 45, lng: 0 }, 12, IPHONE, 300, {
+        centreY: Number.NaN,
+        fitHeight: 1,
+      }),
+    ).toBeNull();
+    expect(mapRegionFromApple(null, IPHONE, 300, frame.centreY)).toBeNull();
     expect(
       mapRegionFromApple(
         { latitude: 1, longitude: 2, latitudeDelta: 0, longitudeDelta: 1 },
-        PHONE,
+        IPHONE,
         300,
-        'whole',
+        frame.centreY,
       ),
     ).toBeNull();
   });
 });
 
-describe('a covered bottom: planFitBounds', () => {
+describe('Apple: the position picker, the point under the pin', () => {
+  // The pin's tip is drawn at the middle of the view (`AppleMap` styles.pin).
+  const tipY = (size: Size) => size.height / 2;
+  const metres = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+    const dLat = (a.lat - b.lat) * 111_320;
+    const dLng = (a.lng - b.lng) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
+    return Math.hypot(dLat, dLng);
+  };
+
+  it('brings the target under the tip and reports the target back, whatever the header', () => {
+    for (const header of [0, 100, 150]) {
+      const bars = { top: header, bottom: 0 };
+      for (const target of [
+        { lat: 45.5017, lng: -73.5673 },
+        { lat: 21.4225, lng: 39.8262 },
+        { lat: -33.87, lng: 151.21 },
+        { lat: 64.1466, lng: -21.9426 },
+      ]) {
+        for (const zoom of [14, 17, 19]) {
+          const frame = modelFrame(PICKER, 0, bars);
+          expect(targetY(PICKER, 0)).toBe(tipY(PICKER));
+          const asked = nativeRegionToShow(target, zoom, PICKER, 0, frame)!;
+          const shown = realMapKit(asked, PICKER, 0, bars);
+          expect(shown.zoom).toBeCloseTo(zoom, 9);
+          expect(shown.yOf(target.lat)).toBeCloseTo(tipY(PICKER), 6);
+          const region = mapRegionFromApple(shown.reported, PICKER, 0, frame.centreY)!;
+          expect(metres(region.center, target)).toBeLessThan(0.01);
+          expect(region.coveredBottom).toBeUndefined();
+        }
+      }
+    }
+  });
+
+  it('(why) reporting MapKit’s own centre would save a place about 40 m south of the pin', () => {
+    const target = { lat: 45.5017, lng: -73.5673 };
+    const frame = modelFrame(PICKER, 0, { top: 100, bottom: 0 });
+    const shown = realMapKit(nativeRegionToShow(target, 17, PICKER, 0, frame)!, PICKER, 0, {
+      top: 100,
+      bottom: 0,
+    });
+    const mapKitCentre = { lat: shown.reported.latitude, lng: shown.reported.longitude };
+    expect(metres(mapKitCentre, target)).toBeGreaterThan(30);
+    expect(mapKitCentre.lat).toBeLessThan(target.lat);
+  });
+
+  it('with no bars and nothing covered, reports exactly what MapKit reports (a preview)', () => {
+    const native = regionForZoom({ lat: 45.5017, lng: -73.5673 }, 15, PREVIEW)!;
+    expect(mapRegionFromApple(native, PREVIEW, 0, PREVIEW.height / 2)).toEqual(
+      mapRegionFromNative(native, PREVIEW),
+    );
+    const frame = modelFrame(PREVIEW, 0, NO_BARS);
+    const asked = nativeRegionToShow({ lat: 45.5017, lng: -73.5673 }, 15, PREVIEW, 0, frame)!;
+    expect(asked.latitude).toBeCloseTo(45.5017, 12);
+    expect(mapKit(asked, PREVIEW, 0, 0).zoom).toBeCloseTo(15, 9);
+  });
+});
+
+describe('Apple: planFitBounds with margins', () => {
   const montreal = { south: 45.4, north: 45.6, west: -73.8, east: -73.4 };
 
-  it('keeps the box inside the uncovered part with its padding, padded once, under both behaviours', () => {
-    for (const mode of MODES) {
-      for (const inset of [120, 358]) {
-        const plan = planFitBounds(montreal, 40, PHONE, inset, mode)!;
+  it('keeps the box inside the uncovered part with its padding, at the zoom that fits it', () => {
+    for (const covered of [0, 120, 419]) {
+      for (const bars of [TAB_BARS, NO_BARS]) {
+        const frame = modelFrame(IPHONE, covered, bars);
+        const plan = planFitBounds(montreal, 40, IPHONE, covered, frame)!;
         // Never MapKit's own fit, whose edge padding may or may not add the margins.
         expect(plan.kind).toBe('region');
         if (plan.kind !== 'region') continue;
-        const shown = mapKit(plan.region, PHONE, inset, mode);
+        const shown = realMapKit(plan.region, IPHONE, covered, bars);
         const top = shown.yOf(montreal.north);
         const bottom = shown.yOf(montreal.south);
         expect(top).toBeGreaterThanOrEqual(40 - 1e-6);
-        expect(bottom).toBeLessThanOrEqual(PHONE.height - inset - 40 + 1e-6);
-        // Centred in the uncovered part.
-        expect((top + bottom) / 2).toBeCloseTo((PHONE.height - inset) / 2, 6);
+        expect(bottom).toBeLessThanOrEqual(IPHONE.height - covered - 40 + 1e-6);
+        expect((top + bottom) / 2).toBeCloseTo((IPHONE.height - covered) / 2, 6);
         const pointsWide = (montreal.east - montreal.west) * perDegree(shown.zoom);
-        expect(pointsWide).toBeLessThanOrEqual(PHONE.width - 80 + 1e-6);
-        // Tight in one direction: as large as the padding allows.
+        expect(pointsWide).toBeLessThanOrEqual(IPHONE.width - 80 + 1e-6);
+        // Tight in one direction: as large as the padding allows (MapKit did not zoom out).
         expect(
-          Math.max(pointsWide / (PHONE.width - 80), (bottom - top) / (PHONE.height - inset - 80)),
+          Math.max(
+            pointsWide / (IPHONE.width - 80),
+            (bottom - top) / (IPHONE.height - covered - 80),
+          ),
         ).toBeCloseTo(1, 6);
       }
     }
@@ -369,18 +509,23 @@ describe('a covered bottom: planFitBounds', () => {
 
   it('still stops at the zoom limit for a single place, and crosses the antimeridian', () => {
     const point = { south: 45.5, north: 45.5, west: -73.56, east: -73.56 };
-    const plan = planFitBounds(point, 40, PHONE, 358, 'inner')!;
-    expect(plan.kind === 'region' && mapKit(plan.region, PHONE, 358, 'inner').zoom).toBeCloseTo(
-      FIT_MAX_ZOOM,
-      9,
-    );
+    const frame = modelFrame(IPHONE, 419, TAB_BARS);
+    const plan = planFitBounds(point, 40, IPHONE, 419, frame)!;
+    expect(
+      plan.kind === 'region' && realMapKit(plan.region, IPHONE, 419, TAB_BARS).zoom,
+    ).toBeCloseTo(FIT_MAX_ZOOM, 9);
     const fiji = planFitBounds(
       { south: -19, north: -16, west: 177, east: -179 },
       20,
-      PHONE,
-      358,
-      'whole',
+      IPHONE,
+      419,
+      frame,
     )!;
     expect(fiji.kind === 'region' && Math.abs(fiji.region.longitude)).toBeCloseTo(179, 6);
+  });
+
+  it('without any margin it is the plain fit it always was', () => {
+    expect(planFitBounds(montreal, 40, PHONE, 0, null)).toEqual(planFitBounds(montreal, 40, PHONE));
+    expect(planFitBounds(montreal, 40, PHONE)?.kind).toBe('coordinates');
   });
 });

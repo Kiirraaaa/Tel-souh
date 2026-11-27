@@ -1,15 +1,15 @@
 import {
+  APPLE_POI_CATEGORIES,
+  CentreTracker,
   MAP_TAP_AFTER_MARKER_MS,
-  MARGIN_PROBE_MIN_INSET,
-  MarginBehaviour,
   MoveTracker,
   PressFilter,
   ReadyQueue,
   RegionGate,
-  classifyMargins,
   planSelection,
   prepareMarkers,
 } from './apple-core';
+import { mapKitPadding, modelFrame } from './region';
 
 describe('ReadyQueue', () => {
   it('holds commands until ready, runs them in order, then runs new ones at once', () => {
@@ -239,58 +239,105 @@ describe('prepareMarkers', () => {
   });
 });
 
-describe('classifyMargins', () => {
-  const size = { width: 390, height: 844 };
-  const inset = 358;
+describe('CentreTracker', () => {
+  const size = { width: 430, height: 932 };
+  const bars = { top: 59, bottom: 83 };
+  const covered = 419;
+  const padding = mapKitPadding(covered, bars, size.height);
+  const model = modelFrame(size, covered, bars).centreY;
+  const at = (y: number) => ({ x: 215, y });
 
-  it("tells where MapKit draws the region's centre: middle of the uncovered part, or of the view", () => {
-    expect(classifyMargins({ x: 195, y: (844 - 358) / 2 + 3 }, size, inset)).toBe('inner');
-    expect(classifyMargins({ x: 195.5, y: 844 / 2 - 2 }, size, inset)).toBe('whole');
+  it('uses the model until two readings agree', () => {
+    const tracker = new CentreTracker();
+    expect(tracker.centreY(size, bars, padding, covered)).toBe(model);
+    expect(tracker.known(size, bars, padding)).toBe(false);
+    expect(tracker.observe(at(model + 30), size, bars, padding, covered)).toBe(false);
+    expect(tracker.centreY(size, bars, padding, covered)).toBe(model);
+    expect(tracker.observe(at(model + 31), size, bars, padding, covered)).toBe(true);
+    expect(tracker.centreY(size, bars, padding, covered)).toBeCloseTo(model + 30.5, 9);
+    expect(tracker.known(size, bars, padding)).toBe(true);
   });
 
-  it('cannot tell from a small inset, a moved map, a point near neither, or nonsense', () => {
-    const small = MARGIN_PROBE_MIN_INSET - 1;
-    expect(classifyMargins({ x: 195, y: (844 - small) / 2 }, size, small)).toBeNull();
-    expect(classifyMargins({ x: 230, y: 243 }, size, inset)).toBeNull();
-    expect(classifyMargins({ x: 195, y: 332 }, size, inset)).toBeNull();
-    expect(classifyMargins({ x: '195', y: 243 }, size, inset)).toBeNull();
-    expect(classifyMargins({ x: Number.NaN, y: 243 }, size, inset)).toBeNull();
-    expect(classifyMargins(null, size, inset)).toBeNull();
-    expect(classifyMargins({ x: 195, y: 243 }, null, inset)).toBeNull();
+  it('says nothing changed when the measurement confirms the model (no visible jump)', () => {
+    const tracker = new CentreTracker();
+    tracker.observe(at(model + 0.2), size, bars, padding, covered);
+    expect(tracker.observe(at(model - 0.1), size, bars, padding, covered)).toBe(false);
+    expect(tracker.known(size, bars, padding)).toBe(true);
+    expect(Math.abs(tracker.centreY(size, bars, padding, covered) - model)).toBeLessThan(0.5);
+  });
+
+  it('a stray reading starts the count again; readings off the middle line or outside are ignored', () => {
+    const tracker = new CentreTracker();
+    tracker.observe(at(model + 30), size, bars, padding, covered);
+    tracker.observe(at(model - 40), size, bars, padding, covered);
+    expect(tracker.known(size, bars, padding)).toBe(false);
+    expect(tracker.observe({ x: 300, y: model - 40 }, size, bars, padding, covered)).toBe(false);
+    expect(tracker.observe({ x: '215', y: model }, size, bars, padding, covered)).toBe(false);
+    expect(tracker.observe(at(Number.NaN), size, bars, padding, covered)).toBe(false);
+    expect(tracker.observe(at(-5), size, bars, padding, covered)).toBe(false);
+    expect(tracker.observe(null, size, bars, padding, covered)).toBe(false);
+    expect(tracker.known(size, bars, padding)).toBe(false);
+    expect(tracker.observe(at(model - 41), size, bars, padding, covered)).toBe(true);
+  });
+
+  it('predicts another padding from what was measured (k), then prefers a measurement of it', () => {
+    const tracker = new CentreTracker();
+    // MapKit's real bars: 10 points more at the top than the model says.
+    tracker.observe(at(model + 5), size, bars, padding, covered);
+    tracker.observe(at(model + 5), size, bars, padding, covered);
+    const otherCovered = 120;
+    const otherPadding = mapKitPadding(otherCovered, bars, size.height);
+    const otherModel = modelFrame(size, otherCovered, bars).centreY;
+    expect(tracker.centreY(size, bars, otherPadding, otherCovered)).toBeCloseTo(otherModel + 5, 9);
+    expect(tracker.known(size, bars, otherPadding)).toBe(false);
+    tracker.observe(at(otherModel + 7), size, bars, otherPadding, otherCovered);
+    tracker.observe(at(otherModel + 7), size, bars, otherPadding, otherCovered);
+    expect(tracker.centreY(size, bars, otherPadding, otherCovered)).toBeCloseTo(otherModel + 7, 9);
+    // The first padding keeps its own measurement.
+    expect(tracker.centreY(size, bars, padding, covered)).toBeCloseTo(model + 5, 9);
+  });
+
+  it('a reading must agree with one taken under the same padding', () => {
+    const tracker = new CentreTracker();
+    tracker.observe(at(400), size, bars, padding, covered);
+    expect(tracker.observe(at(400), size, bars, padding + 50, covered)).toBe(false);
+    expect(tracker.known(size, bars, padding)).toBe(false);
+  });
+
+  it('forgets everything when the size or the bars change', () => {
+    const tracker = new CentreTracker();
+    tracker.observe(at(model + 20), size, bars, padding, covered);
+    tracker.observe(at(model + 20), size, bars, padding, covered);
+    expect(tracker.known(size, bars, padding)).toBe(true);
+    const otherBars = { top: 59, bottom: 90 };
+    expect(tracker.known(size, otherBars, padding)).toBe(false);
+    expect(tracker.centreY(size, otherBars, padding, covered)).toBe(
+      modelFrame(size, covered, otherBars).centreY,
+    );
+    const rotated = { width: 932, height: 430 };
+    expect(tracker.known(rotated, otherBars, 0)).toBe(false);
   });
 });
 
-describe('MarginBehaviour', () => {
-  const size = { width: 390, height: 844 };
-  const inner = { x: 195, y: 243 };
-  const whole = { x: 195, y: 422 };
-
-  it('assumes the uncovered part until measured', () => {
-    const margins = new MarginBehaviour();
-    expect(margins.mode).toBe('inner');
-    expect(margins.known).toBe(false);
-  });
-
-  it('decides after two agreeing measurements, says when the mode changed, then keeps it', () => {
-    const margins = new MarginBehaviour();
-    expect(margins.observe(whole, size, 358)).toBe(false);
-    expect(margins.mode).toBe('inner');
-    expect(margins.observe(whole, size, 358)).toBe(true);
-    expect(margins.mode).toBe('whole');
-    expect(margins.known).toBe(true);
-    expect(margins.observe(inner, size, 358)).toBe(false);
-    expect(margins.observe(inner, size, 358)).toBe(false);
-    expect(margins.mode).toBe('whole');
-  });
-
-  it('confirming the assumption changes nothing; a stray reading starts the count again', () => {
-    const margins = new MarginBehaviour();
-    expect(margins.observe(whole, size, 358)).toBe(false);
-    expect(margins.observe(inner, size, 358)).toBe(false);
-    expect(margins.known).toBe(false);
-    expect(margins.observe({ x: 300, y: 422 }, size, 358)).toBe(false);
-    expect(margins.observe(inner, size, 358)).toBe(false);
-    expect(margins.known).toBe(true);
-    expect(margins.mode).toBe('inner');
+describe('APPLE_POI_CATEGORIES', () => {
+  it('uses only category strings that the native code of react-native-maps knows', () => {
+    // Node's file system, typed by hand (no Node typings in the project). Jest runs from the root.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readFileSync } = require('fs') as {
+      readFileSync(path: string, encoding: 'utf8'): string;
+    };
+    const native = readFileSync(
+      `${process.cwd()}/node_modules/react-native-maps/ios/AirMaps/AIRMap.mm`,
+      'utf8',
+    );
+    const known = new Set(
+      Array.from(native.matchAll(/map\[@"(\w+)"\] = MKPointOfInterestCategory/g), (m) => m[1]),
+    );
+    expect(known.size).toBeGreaterThan(40);
+    for (const category of APPLE_POI_CATEGORIES) expect(known.has(category)).toBe(true);
+    // None of them is an iOS 18-only category (those are skipped on older systems).
+    const ios18 = native.slice(native.indexOf('Categories available since iOS 18.0'));
+    for (const category of APPLE_POI_CATEGORIES)
+      expect(ios18.includes(`@"${category}"`)).toBe(false);
   });
 });

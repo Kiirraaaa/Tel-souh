@@ -1,7 +1,7 @@
 import type { LatLng } from '@/lib/geo';
 
 import { CLUSTER_CSS, CLUSTER_JS, LEAFLET_CSS, LEAFLET_JS } from './leaflet-assets.generated';
-import { PAGE_SCRIPT } from './page-script';
+import { PAGE_SCRIPT, PIN_ART } from './page-script';
 import type { MapColors, MapTileConfig } from './types';
 
 export type MapHtmlOptions = {
@@ -51,9 +51,9 @@ body.dark .leaflet-control-attribution a { color: #9FE5D4; }
 body.dark .leaflet-bar a { background: #16201D; color: #EAF2EF; border-bottom-color: #2C3A35; }
 .leaflet-control-attribution { font-size: 11px; padding: 2px 6px; border-top-left-radius: 6px; }
 .pm { background: none; border: 0; }
-.pm svg { display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); transform-origin: 50% 96%; transition: transform 120ms ease-out; }
-.pm-selected svg { transform: scale(1.22); animation: pm-grow 360ms cubic-bezier(0.3, 1.45, 0.55, 1) both; }
-@keyframes pm-grow { from { transform: scale(1); } to { transform: scale(1.22); } }
+.pm svg { display: block; filter: ${PIN_ART.shadow}; transform-origin: ${PIN_ART.transformOrigin}; transition: transform 120ms ease-out; }
+.pm-selected svg { transform: scale(${PIN_ART.selectedScale}); animation: pm-grow 360ms cubic-bezier(0.3, 1.45, 0.55, 1) both; }
+@keyframes pm-grow { from { transform: scale(1); } to { transform: scale(${PIN_ART.selectedScale}); } }
 .leaflet-bottom { transition: bottom 300ms cubic-bezier(0.23, 1, 0.32, 1); }
 .pm:focus-visible { outline: 3px solid var(--c-selection, #14231F); outline-offset: 2px; border-radius: 8px; }
 .pc { background: none; border: 0; }

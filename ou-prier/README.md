@@ -89,7 +89,7 @@ Vérifié automatiquement :
 
 | Quoi | Commande | Résultat |
 | --- | --- | --- |
-| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 455 tests |
+| Logique (horaires, distances, cache, formulaires, traductions…) | `npm test` | 468 tests |
 | Types et analyse statique | `npm run typecheck`, `npm run lint` | aucun défaut |
 | Page de carte dans un vrai navigateur, côté web et côté mobile, souris et doigts | `npm run e2e:map` | 59 contrôles |
 | Parcours complet de l'application web (mode personnel) | `npm run build:web && npm run e2e` | 48 contrôles |
@@ -107,18 +107,34 @@ La refonte de l'interface (novembre 2026) a été relue à son tour, deux fois :
 « comme sur un vrai iPhone », qui cherchait ce qui marche dans un navigateur mais casserait
 sur un téléphone, et une relecture de code générale. Leurs constats ont été corrigés.
 
-**Non vérifié : le fonctionnement sur un vrai iPhone ou un vrai téléphone Android.**
+**Vu une seule fois sur un vrai iPhone** (27 novembre 2026, Expo Go, iOS 26, mode sombre) :
+une capture de l'écran Carte. Elle a montré que la nouvelle interface démarre (carte
+d'Apple, barre d'onglets du système, feuille, verre) et trois défauts, corrigés depuis : le
+logo « Plans » flottait au milieu de la carte au lieu d'être posé au-dessus de la feuille,
+les commerces d'Apple encombraient la carte, et les lieux étaient les ballons d'Apple au
+lieu des épingles de l'application. La même cause faisait enregistrer un nouveau lieu une
+quarantaine de mètres au sud de l'épingle. **Ces corrections n'ont pas encore été revues
+sur l'appareil.**
+
+**Non vérifié : tout le reste sur un vrai iPhone, et tout sur un vrai téléphone Android.**
 L'application a été développée et testée dans un navigateur ; les versions iOS et Android
-compilent, mais personne ne les a encore utilisées sur un appareil. Les relectures « comme
-sur un téléphone » ont trouvé et fait corriger onze défauts invisibles dans un navigateur —
-il en reste sûrement. C'est encore plus vrai depuis la refonte : la barre d'onglets, les
-en-têtes, la carte de l'iPhone, les gestes, le verre et les vibrations sont des éléments du
-système qu'un navigateur ne montre pas. Avant de diffuser, testez en priorité sur iPhone :
+compilent. Les relectures « comme sur un téléphone » ont trouvé et fait corriger onze
+défauts invisibles dans un navigateur, la première capture trois de plus — il en reste
+sûrement : la barre d'onglets, les en-têtes, la carte de l'iPhone, les gestes, le verre et
+les vibrations sont des éléments du système qu'un navigateur ne montre pas. Avant de
+diffuser, testez en priorité sur iPhone :
 
 1. **la carte**, qui est sur iPhone celle de Plans d'Apple : déplacement, zoom à deux
-   doigts, marqueurs, choix d'un lieu, appui long pour ajouter un lieu. Si elle pose
-   problème, *Réglages › Fond de carte › OpenStreetMap* remet l'ancienne carte ;
-   l'application y revient d'elle-même si la carte d'Apple ne démarre pas ;
+   doigts, choix d'un lieu, appui long pour ajouter un lieu. À regarder de près depuis les
+   dernières corrections : le logo « Plans » et « Legal » posés juste au-dessus de la
+   feuille (à mi-hauteur comme repliée) ; les lieux dessinés avec les épingles de
+   l'application (croissant, arche, point, étoile), la pointe sur le lieu, l'épingle touchée
+   qui grossit avec un anneau, sans bulle ; plus de commerces ni de restaurants, mais encore
+   les stations, les parcs, les hôpitaux, les universités et les aéroports ; un recentrage
+   qui garde le zoom (pas de recul progressif) ; la carte qui ne glisse pas toute seule
+   quand on monte ou descend la feuille. Si elle pose problème,
+   *Réglages › Fond de carte › OpenStreetMap* remet l'ancienne carte ; l'application y
+   revient d'elle-même si la carte d'Apple ne démarre pas ;
 2. **la feuille de l'écran Carte** : la tirer par son en-tête entre ses trois hauteurs,
    vérifier qu'elle se pose juste au-dessus de la barre d'onglets et que le champ de
    recherche reste visible quand elle est repliée ;
@@ -127,8 +143,10 @@ système qu'un navigateur ne montre pas. Avant de diffuser, testez en priorité 
    l'application ;
 4. le retour dans l'application après un passage par l'application d'itinéraire (la carte
    doit réapparaître là où elle était) ;
-5. l'ajout d'un lieu : choix de la position (l'épingle se soulève pendant le déplacement),
-   puis formulaire avec le clavier ouvert (le champ en cours et le bouton restent visibles) ;
+5. l'ajout d'un lieu : choix de la position (l'épingle se soulève pendant le déplacement ;
+   le lieu enregistré doit être exactement sous sa pointe, et la carte doit s'ouvrir avec
+   votre position sous l'épingle), puis formulaire avec le clavier ouvert (le champ en cours
+   et le bouton restent visibles) ;
 6. la demande de position, puis la boussole de la qibla : le cadran doit tourner sans
    à-coups, avec une vibration légère quand le téléphone fait face à la qibla ;
 7. le bas des écrans sur un iPhone sans bouton d'accueil (rien ne doit passer sous la barre).
@@ -221,6 +239,12 @@ L'application est fonctionnelle, mais une publication sur les stores demande enc
   qui reçoit les zones affichées (c'est dit dans la page « Confidentialité »), et chacun peut
   revenir à OpenStreetMap dans les réglages. Sur Android, la carte reste OpenStreetMap : la
   carte native y serait celle de Google, qui demande une clé d'API à créer chez Google.
+  Sur la carte d'Apple, les lieux gardent les épingles de l'application (les mêmes dessins
+  que sur les autres cartes, en images), et les commerces d'Apple sont masqués pour qu'on
+  voie les lieux de prière ; restent les repères utiles (transports, parcs, hôpitaux,
+  universités, aéroports — là où se trouvent souvent les salles de prière). Limite connue :
+  VoiceOver ne lit pas le nom d'une épingle sur cette carte (la bibliothèque n'offre pas de
+  moyen de le donner sans faire apparaître une bulle) ; la liste de la feuille, elle, se lit.
 - **Ville par défaut** quand la position est inconnue : la grande ville francophone du pays
   du téléphone, Montréal sinon (`src/features/location/default-center.ts`).
 
@@ -250,6 +274,7 @@ npm run e2e:map      # contrôles de la page de carte
 npm run e2e:community  # mode partagé à plusieurs, sur un vrai PostgreSQL (construit dist-community/)
 npm run test:db      # contrôles de sécurité de la base (PostgreSQL requis)
 npm run build:map    # régénérer les fichiers Leaflet intégrés (après une mise à jour de Leaflet)
+npm run build:pins   # redessiner les épingles de la carte d'Apple (après un changement de dessin ou de couleur)
 npm run demo         # refilmer la visite du README (après build:web ; demande Playwright et ffmpeg)
 npm run format       # remettre le code en forme
 ```

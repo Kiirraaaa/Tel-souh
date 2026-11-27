@@ -4,12 +4,52 @@
  * It is plain ES5 kept in a string: it is not bundled or transpiled, so it must not use
  * newer syntax, backticks or dollar-brace sequences. It reads its start-up configuration from
  * `window.__OU_PRIER_CONFIG__` and talks to the app only through the message bridge described
- * in `types.ts` (MapCommand in, MapEvent out).
+ * in `types.ts` (MapCommand in, MapEvent out). The pins' artwork is spliced in from
+ * `PIN_ART` (below) when this module is loaded (as JSON string literals).
  *
  * Security: place names are user-generated. They only ever reach the DOM through Leaflet's
  * `title`/`alt` marker options (set as attributes), never through innerHTML.
  */
 export const MAP_CHANNEL = 'ou-prier-map';
+
+/**
+ * The pins' artwork, shared by both engines: spliced into the page below (as JSON string
+ * literals) and drawn as PNG files for Apple's map by `scripts/build-map-pins.mjs`, which
+ * reads this constant. Coordinates are those of the Leaflet icon's 44 × 48 box; the tip of the
+ * pin is at (22, 46). The selected pin is scaled around `transformOrigin` (see `map-html.ts`).
+ */
+export const PIN_ART = {
+  width: 44,
+  height: 48,
+  tip: [22, 46],
+  teardrop: 'M22 46C22 46 8.5 30 8.5 18a13.5 13.5 0 1 1 27 0C35.5 30 22 46 22 46z',
+  outline: '#fff',
+  outlineWidth: 2,
+  glyphs: {
+    // crescent
+    mosque: '<path fill="#fff" d="M25.2 22.6a7.2 7.2 0 1 1-4.7-12.7 5.7 5.7 0 1 0 4.7 12.7z"/>',
+    // arch (mihrab)
+    prayer_room:
+      '<path fill="#fff" d="M16.5 25.5v-7.2c0-3.5 2.4-6.2 5.5-7.6 3.1 1.4 5.5 4.1 5.5 7.6v7.2h-3.2v-6.9c0-1.6-.9-2.9-2.3-3.8-1.4.9-2.3 2.2-2.3 3.8v6.9z"/>',
+    // dot
+    community: '<circle fill="#fff" cx="22" cy="18" r="4.6"/>',
+    // star
+    mine: '<path fill="#fff" d="M22 10.2l2.3 4.9 5.3.7-3.9 3.7 1 5.3-4.7-2.6-4.7 2.6 1-5.3-3.9-3.7 5.3-.7z"/>',
+  },
+  ring: { cx: 22, cy: 18, r: 16.5, width: 2.5 },
+  selectedScale: 1.22,
+  transformOrigin: '50% 96%',
+  shadow: 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35))',
+} as const;
+
+const js = (value: unknown) => JSON.stringify(value);
+const RING = PIN_ART.ring;
+const RING_OPEN = `<circle cx="${RING.cx}" cy="${RING.cy}" r="${RING.r}" fill="none" stroke="`;
+const RING_CLOSE = `" stroke-width="${RING.width}"/>`;
+const PIN_OPEN =
+  `<svg viewBox="0 0 ${PIN_ART.width} ${PIN_ART.height}" width="${PIN_ART.width}" height="${PIN_ART.height}" aria-hidden="true" focusable="false">` +
+  `<path d="${PIN_ART.teardrop}" fill="`;
+const PIN_CLOSE = `" stroke="${PIN_ART.outline}" stroke-width="${PIN_ART.outlineWidth}"/>`;
 
 export const PAGE_SCRIPT = String.raw`
 (function () {
@@ -133,31 +173,18 @@ export const PAGE_SCRIPT = String.raw`
 
   /* ---------- markers ---------- */
 
-  var GLYPHS = {
-    // crescent
-    mosque: '<path fill="#fff" d="M25.2 22.6a7.2 7.2 0 1 1-4.7-12.7 5.7 5.7 0 1 0 4.7 12.7z"/>',
-    // arch (mihrab)
-    prayer_room: '<path fill="#fff" d="M16.5 25.5v-7.2c0-3.5 2.4-6.2 5.5-7.6 3.1 1.4 5.5 4.1 5.5 7.6v7.2h-3.2v-6.9c0-1.6-.9-2.9-2.3-3.8-1.4.9-2.3 2.2-2.3 3.8v6.9z"/>',
-    // dot
-    community: '<circle fill="#fff" cx="22" cy="18" r="4.6"/>',
-    // star
-    mine: '<path fill="#fff" d="M22 10.2l2.3 4.9 5.3.7-3.9 3.7 1 5.3-4.7-2.6-4.7 2.6 1-5.3-3.9-3.7 5.3-.7z"/>'
-  };
+  // crescent (mosque), arch / mihrab (prayer_room), dot (community), star (mine): PIN_ART
+  var GLYPHS = ${js(PIN_ART.glyphs)};
   var iconCache = {};
   function iconFor(kind, selected) {
     var key = kind + (selected ? ':s' : '');
     if (!iconCache[key]) {
-      var ring = selected
-        ? '<circle cx="22" cy="18" r="16.5" fill="none" stroke="' + colors.selection + '" stroke-width="2.5"/>'
-        : '';
+      var ring = selected ? ${js(RING_OPEN)} + colors.selection + ${js(RING_CLOSE)} : '';
       iconCache[key] = L.divIcon({
         className: 'pm' + (selected ? ' pm-selected' : ''),
-        html:
-          '<svg viewBox="0 0 44 48" width="44" height="48" aria-hidden="true" focusable="false">' +
-          '<path d="M22 46C22 46 8.5 30 8.5 18a13.5 13.5 0 1 1 27 0C35.5 30 22 46 22 46z" fill="' +
-          colors[kind] + '" stroke="#fff" stroke-width="2"/>' + GLYPHS[kind] + ring + '</svg>',
-        iconSize: [44, 48],
-        iconAnchor: [22, 46]
+        html: ${js(PIN_OPEN)} + colors[kind] + ${js(PIN_CLOSE)} + GLYPHS[kind] + ring + '</svg>',
+        iconSize: ${js([PIN_ART.width, PIN_ART.height])},
+        iconAnchor: ${js(PIN_ART.tip)}
       });
     }
     return iconCache[key];

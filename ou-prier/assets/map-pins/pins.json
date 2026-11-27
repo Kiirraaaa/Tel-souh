@@ -1,0 +1,145 @@
+{
+  "canvas": {
+    "width": 54,
+    "height": 66
+  },
+  "tip": {
+    "x": 27,
+    "y": 60
+  },
+  "scales": [
+    1,
+    2,
+    3
+  ],
+  "pins": [
+    {
+      "name": "pin-mosque-light",
+      "kind": "mosque",
+      "theme": "light",
+      "state": "normal",
+      "fill": "#0E6B5C",
+      "ring": null
+    },
+    {
+      "name": "pin-mosque-light-selected",
+      "kind": "mosque",
+      "theme": "light",
+      "state": "selected",
+      "fill": "#0E6B5C",
+      "ring": "#000000"
+    },
+    {
+      "name": "pin-prayer-room-light",
+      "kind": "prayer_room",
+      "theme": "light",
+      "state": "normal",
+      "fill": "#1D6FA5",
+      "ring": null
+    },
+    {
+      "name": "pin-prayer-room-light-selected",
+      "kind": "prayer_room",
+      "theme": "light",
+      "state": "selected",
+      "fill": "#1D6FA5",
+      "ring": "#000000"
+    },
+    {
+      "name": "pin-community-light",
+      "kind": "community",
+      "theme": "light",
+      "state": "normal",
+      "fill": "#B45309",
+      "ring": null
+    },
+    {
+      "name": "pin-community-light-selected",
+      "kind": "community",
+      "theme": "light",
+      "state": "selected",
+      "fill": "#B45309",
+      "ring": "#000000"
+    },
+    {
+      "name": "pin-mine-light",
+      "kind": "mine",
+      "theme": "light",
+      "state": "normal",
+      "fill": "#7C3AED",
+      "ring": null
+    },
+    {
+      "name": "pin-mine-light-selected",
+      "kind": "mine",
+      "theme": "light",
+      "state": "selected",
+      "fill": "#7C3AED",
+      "ring": "#000000"
+    },
+    {
+      "name": "pin-mosque-dark",
+      "kind": "mosque",
+      "theme": "dark",
+      "state": "normal",
+      "fill": "#2FA88E",
+      "ring": null
+    },
+    {
+      "name": "pin-mosque-dark-selected",
+      "kind": "mosque",
+      "theme": "dark",
+      "state": "selected",
+      "fill": "#2FA88E",
+      "ring": "#FFFFFF"
+    },
+    {
+      "name": "pin-prayer-room-dark",
+      "kind": "prayer_room",
+      "theme": "dark",
+      "state": "normal",
+      "fill": "#4A9FD8",
+      "ring": null
+    },
+    {
+      "name": "pin-prayer-room-dark-selected",
+      "kind": "prayer_room",
+      "theme": "dark",
+      "state": "selected",
+      "fill": "#4A9FD8",
+      "ring": "#FFFFFF"
+    },
+    {
+      "name": "pin-community-dark",
+      "kind": "community",
+      "theme": "dark",
+      "state": "normal",
+      "fill": "#E08A2E",
+      "ring": null
+    },
+    {
+      "name": "pin-community-dark-selected",
+      "kind": "community",
+      "theme": "dark",
+      "state": "selected",
+      "fill": "#E08A2E",
+      "ring": "#FFFFFF"
+    },
+    {
+      "name": "pin-mine-dark",
+      "kind": "mine",
+      "theme": "dark",
+      "state": "normal",
+      "fill": "#A78BFA",
+      "ring": null
+    },
+    {
+      "name": "pin-mine-dark-selected",
+      "kind": "mine",
+      "theme": "dark",
+      "state": "selected",
+      "fill": "#A78BFA",
+      "ring": "#FFFFFF"
+    }
+  ]
+}
