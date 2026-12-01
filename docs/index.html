@@ -85,7 +85,10 @@ h1{font-size:19px;font-weight:700;margin:0;letter-spacing:.2px}
 .langBtn .k{display:block;font-size:12.5px;color:var(--gold);opacity:.95}
 .langBtn .v{display:block;font-size:18px;font-weight:700;margin-top:1px}
 #swap{width:38px;height:38px;flex:none;border-radius:50%;border:1px solid var(--line2);
-  background:var(--card);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:16px}
+  background:var(--card);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:16px;
+  cursor:pointer;padding:0}
+.langBtn{cursor:pointer;font-family:var(--font);font-size:inherit}
+.langBtn .v::after{content:" ▾";font-size:.7em;opacity:.75}
 
 #banner{display:none;flex:none;margin-bottom:10px;padding:11px 15px;border-radius:14px;font-size:13.5px;
   background:var(--card2);border:1px solid var(--line2);color:var(--fg)}
@@ -116,6 +119,8 @@ body.showAr .entry:not(.summary){border-color:var(--gold-dim)}
   font-size:calc(1.3em * var(--scale,1));line-height:1.95;margin-bottom:10px;
   padding-bottom:10px;border-bottom:1px solid var(--line)}
 body.showAr .entry .ar{display:block}
+.entry .ar.ltr{direction:ltr;text-align:left;font-family:var(--font);line-height:1.6;
+  font-size:calc(1.05em * var(--scale,1))}
 body.showAr .entry .labar{display:flex}
 .entry .labar{display:none;align-items:center;margin-bottom:5px}
 .entry .fr{font-size:calc(1.2em * var(--scale,1));line-height:1.55;font-weight:500;white-space:pre-wrap;min-width:0;color:#d9efdf}
@@ -232,6 +237,20 @@ body.showAr .entry .labar{display:flex}
 .note{font-size:12px;color:var(--faint);margin-top:12px;line-height:1.55}
 #keyInput2{width:100%;background:var(--card);border:1px solid var(--line2);color:var(--fg);
   border-radius:12px;padding:12px;font-size:13px;margin-top:8px;font-family:monospace}
+
+#langSheet{display:none;position:fixed;inset:0;z-index:31;background:rgba(0,0,0,.5)}
+#langSheet.open{display:flex;align-items:flex-end;justify-content:center}
+#langCard{background:var(--bg0);border:1px solid var(--line2);border-bottom:none;
+  border-radius:24px 24px 0 0;width:100%;max-width:560px;
+  padding:10px max(20px,env(safe-area-inset-left,0px)) calc(16px + env(safe-area-inset-bottom,0px));
+  max-height:75%;overflow-y:auto}
+#langCard .grab{width:38px;height:4px;border-radius:2px;background:var(--line2);margin:4px auto 14px}
+#langCard h2{margin:0 0 6px;font-size:17px}
+#langList button{display:flex;width:100%;align-items:center;justify-content:space-between;background:none;border:none;
+  border-top:1px solid var(--line);color:var(--fg);font-size:15px;padding:13px 2px;cursor:pointer;text-align:left}
+#langList button:first-child{border-top:none}
+#langList button.on{color:var(--gold);font-weight:600}
+#langList button.on::after{content:"✓"}
 
 #setup{justify-content:center}
 #setupCard{max-width:460px;margin:0 auto;width:100%;background:var(--card);border:1.5px solid var(--line2);
@@ -356,7 +375,8 @@ body.showAr .entry .labar{display:flex}
 :root.v2 #tabbar button .bar{width:4px;height:4px;border-radius:50%}
 :root.v2 #tabbar button.on .bar{background:var(--gold)}
 
-:root.v2 #sheetCard h2{font-family:var(--font-d);font-weight:600;font-size:21px}
+:root.v2 #sheetCard h2,:root.v2 #langCard h2{font-family:var(--font-d);font-weight:600;font-size:21px}
+:root.v2 .entry .ar.ltr{color:var(--muted);font-size:calc(1em * var(--scale,1))}
 :root.v2 #setupCard{background:none;border:none;padding:8px 6px}
 :root.v2 #setupCard .logo{width:84px;height:106px;border-radius:42px 42px 4px 4px;outline:1px solid var(--line2);
   outline-offset:5px;margin:0 0 24px 5px}
@@ -411,9 +431,9 @@ body.showAr .entry .labar{display:flex}
 
   <div id="viewLive" class="pad" style="display:flex;flex-direction:column;flex:1;min-height:0">
     <div id="langRow">
-      <div class="langBtn"><span class="k">De</span><span class="v">Arabe</span></div>
-      <div id="swap">⇄</div>
-      <div class="langBtn"><span class="k">Vers</span><span class="v">Français</span></div>
+      <button class="langBtn" id="srcBtn" aria-label="Choisir la langue de l'imam"><span class="k">De</span><span class="v" id="srcName">Arabe</span></button>
+      <button id="swap" aria-label="Inverser les langues">⇄</button>
+      <button class="langBtn" id="dstBtn" aria-label="Choisir la langue de traduction"><span class="k">Vers</span><span class="v" id="dstName">Français</span></button>
     </div>
 
     <div id="banner" role="status"></div>
@@ -475,8 +495,8 @@ body.showAr .entry .labar{display:flex}
       </span>
     </div>
     <div class="row">
-      <span class="lab2">Afficher l'arabe<small>Transcription originale au-dessus de la traduction</small></span>
-      <button class="switch" id="arSwitch" role="switch" aria-checked="false" aria-label="Afficher l'arabe"></button>
+      <span class="lab2">Afficher le texte original<small>Ce que dit l'imam, dans sa langue, au-dessus de la traduction</small></span>
+      <button class="switch" id="arSwitch" role="switch" aria-checked="false" aria-label="Afficher le texte original"></button>
     </div>
     <div class="row">
       <span class="lab2">Modèle<small>« Rapide » : léger et économe (recommandé). « Soignée » : plus précis.</small></span>
@@ -494,6 +514,14 @@ body.showAr .entry .labar{display:flex}
     </div>
     <p class="note">L'audio est envoyé à l'API Gemini de Google par courts extraits, coupés aux pauses de l'imam. Les silences sont ignorés. Le palier gratuit suffit largement pour une khutba par semaine.</p>
     <button id="closeSheet">Fermer</button>
+  </div>
+</div>
+
+<div id="langSheet">
+  <div id="langCard">
+    <div class="grab"></div>
+    <h2 id="langTitle">Langue</h2>
+    <div id="langList"></div>
   </div>
 </div>
 
@@ -538,14 +566,23 @@ async function resolveModels(k){
 }
 
 /* ---------- réglages ---------- */
-let scale=1, showAr=false, tier="lite", skin="v2", apiKey="";
+/* Langues proposées : une liste choisie, que Gemini traduit bien. */
+const LANGS=[["ar","Arabe"],["fr","Français"],["en","Anglais"],["tr","Turc"],["ur","Ourdou"],["bn","Bengali"],
+  ["id","Indonésien"],["ms","Malais"],["so","Somali"],["es","Espagnol"],["de","Allemand"],["it","Italien"],
+  ["pt","Portugais"],["nl","Néerlandais"],["ru","Russe"]];
+function langName(c){ if(c==="auto")return "Détection auto"; const l=LANGS.find(x=>x[0]===c); return l?l[1]:"Arabe"; }
+const knownLang=c=>LANGS.some(x=>x[0]===c);
+
+let scale=1, showAr=false, tier="lite", skin="v2", srcLang="ar", dstLang="fr", apiKey="";
 try{
   const s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
   if(s.scale)scale=s.scale; if(s.showAr)showAr=true; if(s.tier==="full")tier="full";
   if(s.skin==="classic")skin="classic";
+  if(s.src==="auto"||knownLang(s.src))srcLang=s.src;
+  if(knownLang(s.dst))dstLang=s.dst;
   apiKey=localStorage.getItem("tk-key")||"";
 }catch(e){}
-function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin}));
+function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin,src:srcLang,dst:dstLang}));
   localStorage.setItem("tk-key",apiKey)}catch(e){}}
 function applySettings(){
   document.documentElement.classList.toggle("v2",skin==="v2");
@@ -555,6 +592,8 @@ function applySettings(){
   for(const b of $("sizeSeg").children) b.classList.toggle("on",Number(b.dataset.s)===scale);
   for(const b of $("tierSeg").children) b.classList.toggle("on",b.dataset.t===tier);
   for(const b of $("skinSeg").children) b.classList.toggle("on",b.dataset.k===skin);
+  $("srcName").textContent=srcLang==="auto"?"Auto":langName(srcLang);
+  $("dstName").textContent=langName(dstLang);
   $("keyInput2").value=apiKey;
 }
 
@@ -759,14 +798,21 @@ function b64(buf){
 /* ---------- passages ---------- */
 micBtn.addEventListener("click",()=>{ if(finishing)return; listening?stopListening():startListening(); });
 
-function makeCard(t,root){
+/* Texte original : écriture arabe de droite à gauche en Amiri, le reste de gauche à droite. */
+function setOrig(el,text){
+  el.textContent=text||"";
+  el.classList.toggle("ltr",!!text&&!/[؀-ۿݐ-ݿ]/.test(text));
+}
+function makeCard(t,root,sl,dl){
+  sl=sl||srcLang; dl=dl||dstLang;
   const div=document.createElement("div"); div.className="entry";
   const labar=document.createElement("div"); labar.className="labar";
-  const la=document.createElement("span"); la.className="lab ar"; la.textContent="ARABE";
+  const la=document.createElement("span"); la.className="lab ar";
+  la.textContent=(sl==="auto"?"Original":langName(sl)).toUpperCase();
   labar.append(la);
   const arEl=document.createElement("div"); arEl.className="ar";
   const meta=document.createElement("div"); meta.className="meta";
-  const lf=document.createElement("span"); lf.className="lab fr"; lf.textContent="FRANÇAIS";
+  const lf=document.createElement("span"); lf.className="lab fr"; lf.textContent=langName(dl).toUpperCase();
   const tc=document.createElement("span"); tc.className="tchip"; tc.textContent=fmt(t);
   meta.append(lf,tc);
   const frEl=document.createElement("div"); frEl.className="fr pending"; frEl.textContent="Traduction";
@@ -794,7 +840,7 @@ function addEntry(wav,t){
 /* ---------- séance enregistrée, historique, résumé ---------- */
 let summaryText="", summaryCard=null, restored=false;
 function sessionData(){
-  return {d:sessionDateMs||Date.now(),elapsed,
+  return {d:sessionDateMs||Date.now(),elapsed,src:srcLang,dst:dstLang,
     entries:entries.filter(e=>e.fr||e.ar).map(e=>({t:e.t,ar:e.ar,fr:e.fr,refs:e.refs||[]})),
     summary:summaryText};
 }
@@ -821,9 +867,9 @@ function restoreSession(){
   empty.hidden=true; elapsed=s.elapsed||0; sessionDateMs=s.d||Date.now();
   timerEl.textContent=fmt(elapsed);
   for(const e of s.entries){
-    const sh=makeCard(e.t||0);
+    const sh=makeCard(e.t||0,null,s.src,s.dst);
     const entry={t:e.t||0,ar:e.ar||"",fr:e.fr||"",refs:e.refs||[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0};
-    entry.arEl.textContent=entry.ar;
+    setOrig(entry.arEl,entry.ar);
     entry.frEl.textContent=entry.fr||"(inaudible)"; entry.frEl.className="fr";
     addRefs(entry.div,entry.refs); entries.push(entry);
   }
@@ -843,10 +889,11 @@ function summaryNode(text){
   c.append(h,b); return c;
 }
 /* Demande le résumé ; rejette avec {msg} lisible. */
-async function genSummary(list){
+async function genSummary(list,dl){
+  const lang=langName(knownLang(dl)?dl:"fr").toLowerCase();
   const txt=list.filter(e=>e.fr).map(e=>"["+fmt(e.t||0)+"] "+e.fr).join("\n");
   const call=m=>gfetch("models/"+m+":generateContent",apiKey,{contents:[{parts:[{text:
-      "Voici la traduction française, passage par passage, d'une khutba du vendredi. Rédige en français un résumé fidèle, sans rien inventer :\n"
+      "Voici la traduction, passage par passage, d'une khutba du vendredi. Rédige un résumé fidèle, sans rien inventer, entièrement en "+lang+" (titres des rubriques compris), avec ces quatre rubriques :\n"
       +"Thème — une phrase.\nPoints essentiels — 3 à 6 puces.\nRéférences citées — versets et hadiths mentionnés, si identifiables.\nÀ retenir — 1 ou 2 conseils pratiques donnés par l'imam.\n\n"+txt}]}],
       generationConfig:{temperature:0.3}});
   let r;
@@ -882,7 +929,7 @@ async function finishKhutba(){
   if(s.entries.length){
     if(!s.summary&&s.entries.filter(e=>e.fr).length>=2){
       finishBtn.textContent="Résumé en cours…";
-      try{ s.summary=await genSummary(s.entries); }catch(e){ note=(e&&e.msg)||"Résumé non généré."; }
+      try{ s.summary=await genSummary(s.entries,s.dst); }catch(e){ note=(e&&e.msg)||"Résumé non généré."; }
     }
     const a=loadArchive(); a.push(s); saveArchive(a);
   }
@@ -894,14 +941,20 @@ async function finishKhutba(){
 }
 
 /* ---------- traduction ---------- */
+function srcDesc(){
+  if(srcLang==="ar")return "en arabe : littéraire ou dialecte maghrébin (tunisien, algérien, marocain), parfois mêlé de français";
+  if(srcLang==="auto")return "dans une langue à reconnaître toi-même (souvent de l'arabe littéraire ou dialectal, parfois alterné avec une autre langue)";
+  return "en "+langName(srcLang).toLowerCase()+", avec d'éventuelles citations en arabe (versets, hadiths, invocations)";
+}
 function buildPrompt(entry){
   const prev=entries.filter(e=>e.fr&&e!==entry).slice(-2);
   const ctx=prev.map(e=>e.fr).join("\n");
-  const arTail=prev.length?String(prev[prev.length-1].ar||"").slice(-140):"";
-  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam : arabe littéraire ou dialecte maghrébin (tunisien, algérien, marocain), parfois mêlé de français. L'extrait peut commencer ou finir au milieu d'une phrase : transcris et traduis ce qui est audible, sans inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
+  const tail=prev.length?String(prev[prev.length-1].ar||"").slice(-140):"";
+  const dst=langName(dstLang).toLowerCase();
+  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam, "+srcDesc()+". L'extrait peut commencer ou finir au milieu d'une phrase : transcris-le dans la langue parlée, puis traduis-le en "+dst+", sans rien inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
     +(ctx?"\nContexte (traduction des extraits précédents, à ne pas retraduire) :\n"+ctx+"\n":"")
-    +(arTail?"\nFin de la transcription arabe précédente (pour raccorder une phrase coupée) : "+arTail+"\n":"")
-    +'\nRéponds UNIQUEMENT avec un objet JSON : {"ar": "transcription arabe", "fr": "traduction française", "refs": []}. Dans "refs", liste les références des citations que tu reconnais avec certitude dans ce passage : versets du Coran (ex : "Coran — Al-Baqara (2), v. 155") ou hadiths (ex : "Hadith rapporté par al-Bukhari"). Mets [] si aucune citation reconnue. Si rien d\'intelligible n\'est audible, réponds {"ar": "", "fr": "", "refs": []}.';
+    +(tail?"\nFin de la transcription précédente (pour raccorder une phrase coupée) : "+tail+"\n":"")
+    +'\nRéponds UNIQUEMENT avec un objet JSON : {"orig": "transcription dans la langue parlée", "trad": "traduction en '+dst+'", "refs": []}. Dans "refs", liste en '+dst+' les références des citations que tu reconnais avec certitude dans ce passage : versets du Coran (sourate, numéro de sourate, verset) ou hadiths (recueil). Mets [] si aucune citation reconnue. Si rien d\'intelligible n\'est audible, réponds {"orig": "", "trad": "", "refs": []}.';
 }
 
 async function pump(){
@@ -946,8 +999,8 @@ async function translate(entry){
       try{ parsed=m?JSON.parse(m[0]):null; }catch(e2){}
     }
     if(Array.isArray(parsed))parsed=parsed[0];
-    if(!parsed||typeof parsed!=="object")parsed={ar:"",fr:txt.trim()};
-    entry.ar=String(parsed.ar||"").trim(); entry.fr=String(parsed.fr||"").trim();
+    if(!parsed||typeof parsed!=="object")parsed={orig:"",trad:txt.trim()};
+    entry.ar=String(parsed.orig||parsed.ar||"").trim(); entry.fr=String(parsed.trad||parsed.fr||"").trim();
     entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(x=>String(x).trim()).filter(Boolean).slice(0,6):[];
     if(!entry.fr&&!entry.ar){ // rien d'intelligible : retirer le passage
       entry.div.remove();
@@ -956,7 +1009,7 @@ async function translate(entry){
       if(!entries.length)empty.hidden=false;
       return;
     }
-    entry.arEl.textContent=entry.ar;
+    setOrig(entry.arEl,entry.ar);
     entry.frEl.textContent=entry.fr||"(inaudible)";
     entry.frEl.className="fr";
     addRefs(entry.div,entry.refs);
@@ -988,7 +1041,8 @@ $("tabSet").onclick=()=>sheet.classList.add("open");
 
 function histTitle(s){
   if(s.summary){const l=s.summary.split("\n").find(x=>x.trim());
-    if(l)return l.replace(/^[#*\s]*Thème[*\s]*[—:–-]\s*/i,"").replace(/\*+/g,"").slice(0,80)}
+    // retire le libellé de rubrique (« Thème — », « Theme: », …) quelle que soit la langue
+    if(l)return l.replace(/^[#*\s]*[^—:–\n]{1,22}?[*\s]*(?:[—:–]|\s-\s)\s*/,"").replace(/\*+/g,"").slice(0,80)||"Khutba"}
   const f=(s.entries[0]&&s.entries[0].fr)||""; return f.slice(0,80)||"Khutba";
 }
 function khutbaText(s){
@@ -1065,7 +1119,7 @@ function showHistDetail(s,note){
   if(!s.summary&&s.entries.filter(e=>e.fr).length>=2){
     mk("Générer le résumé","gold",async b=>{
       b.disabled=true; b.textContent="Résumé en cours…";
-      try{ s.summary=await genSummary(s.entries);
+      try{ s.summary=await genSummary(s.entries,s.dst);
         const a=loadArchive(); const i=a.findIndex(x=>sid(x)===sid(s)); if(i>=0){a[i]=s;saveArchive(a);}
         showHistDetail(s);
       }catch(e){ showHistDetail(s,(e&&e.msg)||"Résumé non généré."); }
@@ -1082,8 +1136,8 @@ function showHistDetail(s,note){
 
   if(s.summary)det.append(summaryNode(s.summary));
   for(const e of s.entries){
-    const sh=makeCard(e.t||0,det);
-    sh.arEl.textContent=e.ar||"";
+    const sh=makeCard(e.t||0,det,s.src,s.dst);
+    setOrig(sh.arEl,e.ar);
     sh.frEl.textContent=e.fr||"(inaudible)"; sh.frEl.className="fr";
     addRefs(sh.div,e.refs);
   }
@@ -1103,6 +1157,29 @@ $("sizeSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); i
 $("tierSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
   tier=b.dataset.t; persist(); applySettings(); });
 $("arSwitch").onclick=()=>{ showAr=!showAr; persist(); applySettings(); };
+
+/* ---------- choix des langues ---------- */
+const langSheet=$("langSheet");
+function openLangs(which){
+  $("langTitle").textContent=which==="src"?"Langue de l'imam":"Traduire en";
+  const list=$("langList"); list.innerHTML="";
+  const opts=(which==="src"?[["auto","Détection auto"]]:[]).concat(LANGS);
+  const cur=which==="src"?srcLang:dstLang;
+  for(const [c,n] of opts){
+    const b=document.createElement("button"); b.textContent=n; if(c===cur)b.className="on";
+    b.onclick=()=>{ if(which==="src")srcLang=c; else dstLang=c;
+      persist(); applySettings(); langSheet.classList.remove("open"); };
+    list.append(b);
+  }
+  langSheet.classList.add("open");
+}
+$("srcBtn").onclick=()=>openLangs("src");
+$("dstBtn").onclick=()=>openLangs("dst");
+$("swap").onclick=()=>{
+  if(srcLang==="auto"){ showBanner("Choisis d'abord la langue de l'imam pour pouvoir inverser.","warn"); return; }
+  const t=srcLang; srcLang=dstLang; dstLang=t; persist(); applySettings();
+};
+langSheet.addEventListener("click",e=>{ if(e.target===langSheet)langSheet.classList.remove("open"); });
 
 $("saveBtn").onclick=()=>{
   if(!entries.length){ showBanner("Rien à exporter pour l'instant.","warn"); sheet.classList.remove("open"); return; }
