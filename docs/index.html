@@ -143,6 +143,18 @@ body.showAr .entry .labar{display:flex}
 #finishBtn.show{display:block}
 #finishBtn:disabled{opacity:.6}
 
+#feedWrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+#liveBtn{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;display:none;z-index:2;
+  background:var(--bg0);border:1px solid var(--gold-dim);color:var(--gold);border-radius:999px;
+  padding:9px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;
+  box-shadow:0 8px 22px rgba(0,0,0,.35)}
+#feedWrap.browsing #liveBtn{display:block}
+#meterRow{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:3px;
+  font-size:11.5px;color:var(--faint)}
+#meter{width:110px;height:6px;border-radius:3px;background:var(--card2);overflow:hidden;border:1px solid var(--line)}
+#meterFill{display:block;height:100%;width:0;background:var(--cta);border-radius:3px;transition:width .12s linear}
+#meterRow.low #meterFill{background:var(--warn)}
+#meterRow.low #meterTxt{color:var(--warn)}
 #progressWrap{flex:none;min-height:1.4em;text-align:center}
 #progress{color:var(--faint);font-size:12.5px;font-variant-numeric:tabular-nums}
 #micRow{flex:none;display:flex;align-items:center;justify-content:center;gap:26px;padding-block:8px 2px}
@@ -354,6 +366,8 @@ body.showAr .entry .labar{display:flex}
 
 :root.v2 #finishBtn{background:none;border:1px solid var(--line2);font-size:11.5px;letter-spacing:1.6px;
   text-transform:uppercase;padding:9px 16px}
+:root.v2 #liveBtn{font-size:11.5px;letter-spacing:1.4px;text-transform:uppercase}
+:root.v2 #meterRow:not(.low) #meterFill{background:var(--live)}
 :root.v2 #micRow{gap:30px}
 :root.v2 .side .v{font-family:var(--font-d);font-size:19px;font-weight:500}
 :root.v2 #micBtn{width:80px;height:80px}
@@ -442,6 +456,7 @@ body.showAr .entry .labar{display:flex}
 
     <div id="banner" role="status"></div>
 
+    <div id="feedWrap">
     <div id="feed">
       <div id="empty">
         <div class="cres"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-cres"/></svg></div>
@@ -454,9 +469,14 @@ body.showAr .entry .labar{display:flex}
         </div>
       </div>
     </div>
+    <button id="liveBtn">↓ Revenir au direct</button>
+    </div>
 
     <button id="finishBtn">✓ Terminer la khutba</button>
-    <div id="progressWrap" hidden><div id="progress"></div></div>
+    <div id="progressWrap" hidden>
+      <div id="meterRow"><span>Micro</span><div id="meter"><i id="meterFill"></i></div><span id="meterTxt">…</span></div>
+      <div id="progress"></div>
+    </div>
 
     <div id="micRow">
       <div class="side"><span class="k">Durée</span><span class="v" id="timer">00:00</span></div>
@@ -501,6 +521,10 @@ body.showAr .entry .labar{display:flex}
     <div class="row">
       <span class="lab2">Afficher le texte original<small>Ce que dit l'imam, dans sa langue, au-dessus de la traduction</small></span>
       <button class="switch" id="arSwitch" role="switch" aria-checked="false" aria-label="Afficher le texte original"></button>
+    </div>
+    <div class="row">
+      <span class="lab2">Garder les termes arabes<small>« la taqwa (la piété) » plutôt que « la piété »</small></span>
+      <button class="switch on" id="termSwitch" role="switch" aria-checked="true" aria-label="Garder les termes arabes"></button>
     </div>
     <div class="row">
       <span class="lab2">Modèle<small>« Rapide » : léger et économe (recommandé). « Soignée » : plus précis.</small></span>
@@ -579,22 +603,24 @@ const LANGS=[["ar","Arabe"],["fr","Français"],["en","Anglais"],["tr","Turc"],["
 function langName(c){ if(c==="auto")return "Détection auto"; const l=LANGS.find(x=>x[0]===c); return l?l[1]:"Arabe"; }
 const knownLang=c=>LANGS.some(x=>x[0]===c);
 
-let scale=1, showAr=false, tier="lite", skin="v2", srcLang="ar", dstLang="fr", apiKey="";
+let scale=1, showAr=false, tier="lite", skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, apiKey="";
 try{
   const s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
   if(s.scale)scale=s.scale; if(s.showAr)showAr=true; if(s.tier==="full")tier="full";
   if(s.skin==="classic")skin="classic";
+  if(s.keepTerms===false)keepTerms=false;
   if(s.src==="auto"||knownLang(s.src))srcLang=s.src;
   if(knownLang(s.dst))dstLang=s.dst;
   apiKey=localStorage.getItem("tk-key")||"";
 }catch(e){}
-function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin,src:srcLang,dst:dstLang}));
+function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin,src:srcLang,dst:dstLang,keepTerms}));
   localStorage.setItem("tk-key",apiKey)}catch(e){}}
 function applySettings(){
   document.documentElement.classList.toggle("v2",skin==="v2");
   document.documentElement.style.setProperty("--scale",scale);
   document.body.classList.toggle("showAr",showAr);
   const sw=$("arSwitch"); sw.classList.toggle("on",showAr); sw.setAttribute("aria-checked",String(showAr));
+  const ts=$("termSwitch"); ts.classList.toggle("on",keepTerms); ts.setAttribute("aria-checked",String(keepTerms));
   for(const b of $("sizeSeg").children) b.classList.toggle("on",Number(b.dataset.s)===scale);
   for(const b of $("tierSeg").children) b.classList.toggle("on",b.dataset.t===tier);
   for(const b of $("skinSeg").children) b.classList.toggle("on",b.dataset.k===skin);
@@ -612,7 +638,27 @@ function showBanner(txt,kind,sticky){ banner.textContent=txt;
 function hideBanner(force){ if(bannerSticky&&!force)return; banner.className=""; banner.textContent=""; }
 function nearBottom(){ return feed.scrollHeight-feed.scrollTop-feed.clientHeight<140; }
 function autoscroll(){ if(nearBottom()) feed.scrollTop=feed.scrollHeight; }
-feed.addEventListener("scroll",()=>feed.classList.toggle("browsing",!nearBottom()),{passive:true});
+/* « browsing » : l'utilisateur est remonté relire ; on propose de revenir au direct. */
+const feedWrap=$("feedWrap");
+function updateBrowsing(){
+  const b=entries.length>0&&!nearBottom();
+  feed.classList.toggle("browsing",b); feedWrap.classList.toggle("browsing",b);
+}
+feed.addEventListener("scroll",updateBrowsing,{passive:true});
+$("liveBtn").onclick=()=>{ feed.scrollTop=feed.scrollHeight; };
+
+/* Jauge du micro : niveau instantané (échelle en décibels) et appréciation lissée. */
+const meterRow=$("meterRow"),meterFill=$("meterFill"),meterTxt=$("meterTxt");
+let meterLevel=0, avgLevel=0, meterAt=0;
+function drawMeter(){
+  const db=20*Math.log10(Math.max(meterLevel,1e-5));
+  const pct=Math.max(0,Math.min(100,(db+62)/50*100)); // -62 dB : vide, -12 dB : plein
+  meterFill.style.width=pct.toFixed(0)+"%";
+  avgLevel=avgLevel?avgLevel*0.92+meterLevel*0.08:meterLevel;
+  const low=avgLevel<0.004;
+  meterRow.classList.toggle("low",low);
+  meterTxt.textContent=low?"faible, rapproche-toi d'un haut-parleur":(avgLevel<0.015?"correct":"bon");
+}
 function fmt(s){const m=Math.floor(s/60),x=s%60;return String(m).padStart(2,"0")+":"+String(x).padStart(2,"0")}
 function dayOf(ms){const d=new Date(ms);return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()}
 function frDate(ms){return new Date(ms).toLocaleDateString("fr-FR")}
@@ -704,6 +750,7 @@ async function startListening(){
   srcNode=ctx.createMediaStreamSource(stream);
   procNode=ctx.createScriptProcessor(4096,1,1);
   buf=[]; bufSamples=0; chunkStartT=elapsed; quietMs=0; speechSeen=false;
+  meterLevel=0; avgLevel=0; meterAt=0; meterFill.style.width="0"; meterTxt.textContent="…"; meterRow.classList.remove("low");
   procNode.onaudioprocess=e=>{
     const d=e.inputBuffer.getChannelData(0);
     lastAudioAt=Date.now();
@@ -711,6 +758,8 @@ async function startListening(){
     // niveau du bloc, pour repérer les pauses de l'imam
     let s=0; for(let i=0;i<d.length;i+=8)s+=d[i]*d[i];
     const r=Math.sqrt(s/(d.length/8));
+    meterLevel=Math.max(r,meterLevel*0.8);
+    if(lastAudioAt-meterAt>110){ meterAt=lastAudioAt; drawMeter(); }
     if(r>SILENCE_RMS*2){ speechSeen=true; speechLevel=speechLevel?speechLevel*0.92+r*0.08:r; }
     const pauseThr=Math.max(SILENCE_RMS*1.5,speechLevel*0.3);
     quietMs = r<pauseThr ? quietMs+d.length/ctx.sampleRate*1000 : 0;
@@ -865,7 +914,7 @@ function resetLive(){
   summaryText=""; summaryCard=null;
   feed.querySelectorAll(".entry").forEach(n=>n.remove()); empty.hidden=false;
   micCaption.textContent="Appuie sur le micro pour démarrer la traduction en direct";
-  setStatus("Prêt"); hideBanner(true); updateFinishBtn();
+  setStatus("Prêt"); hideBanner(true); updateFinishBtn(); updateBrowsing();
 }
 function restoreSession(){
   let s=null; try{ s=JSON.parse(localStorage.getItem("tk-session")||"null"); }catch(e){}
@@ -958,6 +1007,7 @@ function buildPrompt(entry){
   const tail=prev.length?String(prev[prev.length-1].ar||"").slice(-140):"";
   const dst=langName(dstLang).toLowerCase();
   return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam, "+srcDesc()+". L'extrait peut commencer ou finir au milieu d'une phrase : transcris-le dans la langue parlée, puis traduis-le en "+dst+", sans rien inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
+    +(keepTerms?"Conserve les termes islamiques arabes consacrés en translittération latine, suivis de leur sens en "+dst+" entre parenthèses (par exemple, pour le français : « la taqwa (la piété) », « le sabr (la patience) », « le rizq (la subsistance) »). Fais-le seulement pour les termes religieux consacrés, pas pour les mots courants, et une seule fois par terme dans le passage.\n":"")
     +(ctx?"\nContexte (traduction des extraits précédents, à ne pas retraduire) :\n"+ctx+"\n":"")
     +(tail?"\nFin de la transcription précédente (pour raccorder une phrase coupée) : "+tail+"\n":"")
     +'\nRéponds UNIQUEMENT avec un objet JSON : {"orig": "transcription dans la langue parlée", "trad": "traduction en '+dst+'", "refs": []}. Dans "refs", liste en '+dst+' les références des citations que tu reconnais avec certitude dans ce passage : versets du Coran (sourate, numéro de sourate, verset) ou hadiths (recueil). Mets [] si aucune citation reconnue. Si rien d\'intelligible n\'est audible, réponds {"orig": "", "trad": "", "refs": []}.';
@@ -1163,6 +1213,7 @@ $("sizeSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); i
 $("tierSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
   tier=b.dataset.t; persist(); applySettings(); });
 $("arSwitch").onclick=()=>{ showAr=!showAr; persist(); applySettings(); };
+$("termSwitch").onclick=()=>{ keepTerms=!keepTerms; persist(); applySettings(); };
 
 /* ---------- diagnostic : le mode « flux continu » de Gemini est-il ouvert à cette clé ? ----------
    Ne fait qu'ouvrir puis refermer une session, sans envoyer d'audio. */
