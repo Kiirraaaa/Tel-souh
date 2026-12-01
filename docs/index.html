@@ -217,6 +217,20 @@ body.showAr .entry .labar{display:flex}
 #histBack{display:none;margin-bottom:12px;background:var(--card);border:1px solid var(--line2);color:var(--fg);
   border-radius:999px;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
 #histBack.show{display:inline-block}
+/* Glossaire des références d'une khutba, replié sous le résumé */
+.gloss{margin:0 0 18px;border:1px solid var(--line2);border-radius:14px;padding:0 14px}
+.gloss summary{cursor:pointer;padding:13px 0;font-size:13.5px;font-weight:600;color:var(--gold);list-style:none}
+.gloss summary::-webkit-details-marker{display:none}
+.gloss summary::after{content:"▾";float:right;transition:transform .2s}
+.gloss[open] summary::after{transform:rotate(180deg)}
+.gloss h4{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--faint);margin:10px 0 2px}
+.gloss .gi{padding:9px 0;border-top:1px solid var(--line)}
+.gloss h4+.gi{border-top:none}
+.gloss .gi b{display:block;font-size:14px;font-weight:600}
+.gloss .gi .gar{direction:rtl;text-align:right;font-family:var(--font-ar);font-size:16px;line-height:1.8;color:var(--muted)}
+.gloss .gi small{color:var(--muted);font-size:12px}
+.gloss .gi a{color:var(--gold);font-size:12.5px;font-weight:600;margin-left:10px;white-space:nowrap}
+.gloss .gnote{font-size:12px;color:var(--faint);margin:6px 0 12px;line-height:1.5}
 .dhead{margin-bottom:12px}
 .dhead h3{font-size:19px;margin:0 0 3px;line-height:1.3}
 .dhead p{margin:0;font-size:12.5px;color:var(--muted)}
@@ -677,7 +691,7 @@ async function openMic(){
   return navigator.mediaDevices.getUserMedia({audio:true});
 }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=27; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=28; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -1034,10 +1048,81 @@ function makeCard(t,root,sl,dl){
   div.append(labar,arEl,meta,frEl); (root||feed).append(div);
   return {div,arEl,frEl};
 }
+/* ---------- références (versets, hadiths) ----------
+   L'IA renvoie des objets : {type:"coran",sourate,num,versets} ou {type:"hadith",source,debut}.
+   Les anciennes séances contiennent de simples chaînes : elles restent lisibles. */
+function normRef(r){
+  if(typeof r==="string"){ const t=r.trim(); return t?{type:"txt",label:t}:null; }
+  if(!r||typeof r!=="object")return null;
+  const type=String(r.type||"").toLowerCase();
+  if(type.startsWith("cor")||type.startsWith("qur")){
+    const num=parseInt(r.num,10)||0, name=String(r.sourate||r.name||"").trim(), v=String(r.versets||r.v||"").trim();
+    return (name||num)?{type:"coran",num,name,v}:null;
+  }
+  if(type.startsWith("had")){
+    const source=String(r.source||"").trim(), debut=String(r.debut||"").trim();
+    return (source||debut)?{type:"hadith",source,debut}:null;
+  }
+  const l=String(r.label||"").trim(); return l?{type:"txt",label:l}:null;
+}
+function refLabel(r){
+  if(typeof r==="string")return r;
+  if(r.type==="coran")return "Coran — "+(r.name||"sourate")+(r.num?" ("+r.num+")":"")+(r.v?", v. "+r.v:"");
+  if(r.type==="hadith")return "Hadith"+(r.source?" — "+r.source:"");
+  return r.label||"";
+}
+/* Lien de consultation : le verset sur quran.com, le texte du hadith recherché sur dorar.net. */
+function refLink(r){
+  if(!r||typeof r==="string")return "";
+  if(r.type==="coran"&&r.num>=1&&r.num<=114){
+    const v=String(r.v||"").replace(/\s/g,"").replace(/[–—]/g,"-");
+    return "https://quran.com/fr/"+r.num+(/^\d+(-\d+)?$/.test(v)?"/"+v:"");
+  }
+  if(r.type==="hadith"&&r.debut)return "https://dorar.net/hadith/search?q="+encodeURIComponent(r.debut);
+  return "";
+}
+/* Liste sans doublons des références d'une khutba, versets d'abord, avec les moments où
+   elles sont citées. Calculée à partir des passages : aucun appel à l'IA. */
+function glossary(list){
+  const map=new Map();
+  for(const e of list)for(const raw of (e.refs||[])){
+    const r=typeof raw==="string"?{type:"txt",label:raw}:raw; if(!r)continue;
+    const key=r.type==="coran"?"c"+r.num+"|"+(r.name||"").toLowerCase()+"|"+r.v
+      :r.type==="hadith"?"h"+(r.debut||r.source):"t"+refLabel(r);
+    if(!map.has(key))map.set(key,{r,times:[]});
+    const g=map.get(key); if(!g.times.includes(e.t||0))g.times.push(e.t||0);
+  }
+  const rank={coran:0,hadith:1,txt:2};
+  return [...map.values()].sort((a,b)=>(rank[a.r.type]-rank[b.r.type])||((a.r.num||0)-(b.r.num||0))||(a.times[0]-b.times[0]));
+}
+function glossaryNode(list){
+  const items=glossary(list); if(!items.length)return null;
+  const d=document.createElement("details"); d.className="gloss";
+  const sm=document.createElement("summary"); sm.textContent="Références citées ("+items.length+")"; d.append(sm);
+  let cur="";
+  for(const it of items){
+    const kind=it.r.type==="coran"?"Versets du Coran":it.r.type==="hadith"?"Hadiths":"Autres";
+    if(kind!==cur){ cur=kind; const h=document.createElement("h4"); h.textContent=kind; d.append(h); }
+    const row=document.createElement("div"); row.className="gi";
+    const b=document.createElement("b"); b.textContent=refLabel(it.r); row.append(b);
+    if(it.r.type==="hadith"&&it.r.debut){ const a=document.createElement("div"); a.className="gar"; a.textContent=it.r.debut+"…"; row.append(a); }
+    const sm2=document.createElement("small"); sm2.textContent="Cité à "+it.times.map(fmt).join(", "); row.append(sm2);
+    const url=refLink(it.r);
+    if(url){ const a=document.createElement("a"); a.href=url; a.target="_blank"; a.rel="noopener";
+      a.textContent=it.r.type==="coran"?"Lire le verset":"Vérifier ce hadith"; row.append(a); }
+    d.append(row);
+  }
+  if(items.some(it=>it.r.type==="hadith")){
+    const n=document.createElement("p"); n.className="gnote";
+    n.textContent="Les sources des hadiths sont proposées par l'IA à partir de ce qu'elle a entendu. Vérifie-les avant de les citer.";
+    d.append(n);
+  }
+  return d;
+}
 function addRefs(div,refs){
   if(!refs||!refs.length)return;
   const w=document.createElement("div"); w.className="refs";
-  w.textContent=refs.join(" · ");
+  w.textContent=refs.map(refLabel).join(" · ");
   div.append(w);
 }
 function markLatest(){
@@ -1108,8 +1193,8 @@ async function genSummary(list,dl){
   const lang=langName(knownLang(dl)?dl:"fr").toLowerCase();
   const txt=list.filter(e=>e.fr).map(e=>"["+fmt(e.t||0)+"] "+e.fr).join("\n");
   const call=m=>gfetch("models/"+m+":generateContent",apiKey,{contents:[{parts:[{text:
-      "Voici la traduction, passage par passage, d'une khutba du vendredi. Rédige un résumé fidèle, sans rien inventer, entièrement en "+lang+" (titres des rubriques compris), avec ces quatre rubriques :\n"
-      +"Thème — une phrase.\nPoints essentiels — 3 à 6 puces.\nRéférences citées — versets et hadiths mentionnés, si identifiables.\nÀ retenir — 1 ou 2 conseils pratiques donnés par l'imam.\n\n"+txt}]}],
+      "Voici la traduction, passage par passage, d'une khutba du vendredi. Rédige un résumé fidèle, sans rien inventer, entièrement en "+lang+" (titres des rubriques compris), avec ces trois rubriques :\n"
+      +"Thème — une phrase.\nPoints essentiels — 3 à 6 puces.\nÀ retenir — 1 ou 2 conseils pratiques donnés par l'imam.\n\n"+txt}]}],
       generationConfig:{temperature:0.3}});
   let r;
   try{
@@ -1170,7 +1255,7 @@ function buildPrompt(entry){
     +(keepTerms?"Conserve les termes islamiques arabes consacrés en translittération latine, suivis de leur sens en "+dst+" entre parenthèses (par exemple, pour le français : « la taqwa (la piété) », « le sabr (la patience) », « le rizq (la subsistance) »). Fais-le seulement pour les termes religieux consacrés, pas pour les mots courants, et une seule fois par terme dans le passage.\n":"")
     +(ctx?"\nContexte (traduction des extraits précédents, à ne pas retraduire) :\n"+ctx+"\n":"")
     +(tail?"\nFin de la transcription précédente (pour raccorder une phrase coupée) : "+tail+"\n":"")
-    +'\nRéponds UNIQUEMENT avec un objet JSON : {"orig": "transcription dans la langue parlée", "trad": "traduction en '+dst+'", "refs": []}. Dans "refs", liste en '+dst+' les références des citations que tu reconnais avec certitude dans ce passage : versets du Coran (sourate, numéro de sourate, verset) ou hadiths (recueil). Mets [] si aucune citation reconnue. Si rien d\'intelligible n\'est audible, réponds {"orig": "", "trad": "", "refs": []}.';
+    +'\nRéponds UNIQUEMENT avec un objet JSON : {"orig": "transcription dans la langue parlée", "trad": "traduction en '+dst+'", "refs": []}. Dans "refs", liste les citations que tu reconnais avec certitude dans ce passage, sous forme d\'objets. Pour un verset du Coran : {"type":"coran","sourate":"nom translittéré","num":numéro de la sourate,"versets":"numéro ou plage, ex. 5-6"}. Pour un hadith : {"type":"hadith","source":"recueil(s) qui le rapportent, écrit en '+dst+', ou chaîne vide si tu n\'en es pas certain","debut":"les premiers mots du hadith, en arabe"}. N\'indique jamais de numéro de hadith. Mets [] si aucune citation reconnue. Si rien d\'intelligible n\'est audible, réponds {"orig": "", "trad": "", "refs": []}.';
 }
 
 async function pump(){
@@ -1217,7 +1302,7 @@ async function translate(entry){
     if(Array.isArray(parsed))parsed=parsed[0];
     if(!parsed||typeof parsed!=="object")parsed={orig:"",trad:txt.trim()};
     entry.ar=String(parsed.orig||parsed.ar||"").trim(); entry.fr=String(parsed.trad||parsed.fr||"").trim();
-    entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(x=>String(x).trim()).filter(Boolean).slice(0,6):[];
+    entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(normRef).filter(Boolean).slice(0,6):[];
     if(!entry.fr&&!entry.ar){ // rien d'intelligible : retirer le passage
       entry.div.remove();
       const i=entries.indexOf(entry); if(i>=0)entries.splice(i,1);
@@ -1266,7 +1351,9 @@ function khutbaText(s){
   return "Khutba du "+frDate(s.d)+"\n\n"
     +(s.summary?"════ Résumé ════\n"+s.summary+"\n\n════ Texte ════\n":"")
     +s.entries.map(e=>"["+fmt(e.t||0)+"]\n"+(e.ar?e.ar+"\n":"")+(e.fr||"")
-      +(e.refs&&e.refs.length?"\n→ "+e.refs.join(" · "):"")).join("\n\n");
+      +(e.refs&&e.refs.length?"\n→ "+e.refs.map(refLabel).join(" · "):"")).join("\n\n")
+    +(g=>g.length?"\n\n════ Références citées ════\n"+g.map(it=>"• "+refLabel(it.r)
+        +(it.r.type==="hadith"&&it.r.debut?" : "+it.r.debut+"…":"")+" ("+it.times.map(fmt).join(", ")+")").join("\n"):"")(glossary(s.entries));
 }
 function exportTxt(s){
   const d=new Date(s.d),p=n=>String(n).padStart(2,"0");
@@ -1417,6 +1504,7 @@ function showHistDetail(s,note){
   det.append(acts);
 
   if(s.summary)det.append(summaryNode(s.summary));
+  const gl=glossaryNode(s.entries); if(gl)det.append(gl);
   for(const e of s.entries){
     const sh=makeCard(e.t||0,det,s.src,s.dst);
     setOrig(sh.arEl,e.ar);
