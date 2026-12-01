@@ -153,9 +153,6 @@ body.showAr .entry .labar{display:flex}
   font-size:11.5px;color:var(--faint);max-height:24px;overflow:hidden;
   transition:opacity .9s,max-height .3s .9s,margin .3s .9s}
 #meterRow.fade{opacity:0;max-height:0;margin:0}
-/* Indications de mise au point : mesures du micro en direct pendant l'écoute */
-#micDbg{font:11px/1.5 ui-monospace,Menlo,monospace;color:var(--faint);margin:2px 0 4px;white-space:pre-line;
-  font-variant-numeric:tabular-nums}
 #progress.warn{color:var(--warn)}
 #meter{width:110px;height:6px;border-radius:3px;background:var(--card2);overflow:hidden;border:1px solid var(--line)}
 #meterFill{display:block;height:100%;width:0;background:var(--cta);border-radius:3px;transition:width .12s linear}
@@ -540,7 +537,6 @@ body.showAr .entry .labar{display:flex}
     <button id="finishBtn">✓ Terminer la khutba</button>
     <div id="progressWrap" hidden>
       <div id="meterRow"><span>Micro</span><div id="meter"><i id="meterFill"></i></div><span id="meterTxt">…</span></div>
-      <div id="micDbg" hidden></div>
       <div id="progress"></div>
     </div>
 
@@ -602,8 +598,8 @@ body.showAr .entry .labar{display:flex}
       </span>
     </div>
     <div class="row">
-      <span class="lab2">Indications du micro<small>Mesures en direct pendant l'écoute, pour la mise au point. À couper le jour de la khutba.</small></span>
-      <button class="switch on" id="dbgSwitch" role="switch" aria-checked="true" aria-label="Indications du micro"></button>
+      <span class="lab2">Jauge du micro toujours visible<small>Sinon, elle s'efface 12 secondes après le début de l'écoute.</small></span>
+      <button class="switch on" id="dbgSwitch" role="switch" aria-checked="true" aria-label="Jauge du micro toujours visible"></button>
     </div>
     <div class="actions" style="margin:0 0 4px"><button id="micTestBtn">Tester le micro (8 secondes)</button></div>
     <pre id="micOut" hidden></pre>
@@ -691,7 +687,7 @@ async function openMic(){
   return navigator.mediaDevices.getUserMedia({audio:true});
 }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=28; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=29; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -782,24 +778,11 @@ $("liveBtn").onclick=()=>{ feed.scrollTop=feed.scrollHeight; };
    compris depuis une minute. */
 const CHECK_MS=12000, STUCK_MS=60000;
 let listenStartAt=0, lastGoodAt=0;
-/* Indications de mise au point (réglage « Indications du micro ») : mesures glissantes
-   sur les ~10 dernières secondes, et sort des extraits. */
-let recentLv=[], sentCount=0, droppedCount=0, lastChunkNote="aucun pour l'instant", micSetNote="";
-const dB=x=>(20*Math.log10(Math.max(x,1e-7))).toFixed(0)+" dB";
-function drawMicInfo(){
-  const el=$("micDbg");
-  el.hidden=!(micInfo&&listening);
-  if(el.hidden)return;
-  const s=levelStats(recentLv), dyn=s.p95/Math.max(s.p10,FLOOR_MIN);
-  const g=Math.min(GAIN_MAX,TARGET_LEVEL/Math.max(s.p95,1e-6));
-  el.textContent="Fond "+dB(s.p10)+" · Voix "+dB(s.p95)+" · Écart "+(20*Math.log10(Math.max(dyn,1e-3))).toFixed(0)+" dB · Ampli ×"+g.toFixed(0)
-    +"\nExtraits : "+sentCount+" envoyé"+(sentCount>1?"s":"")+", "+droppedCount+" écarté"+(droppedCount>1?"s":"")+" · dernier : "+lastChunkNote
-    +(micSetNote?"\n"+micSetNote:"");
-}
+/* micInfo : réglage « Jauge du micro toujours visible ». Les mesures détaillées restent
+   disponibles à la demande dans Réglages, « Tester le micro ». */
 function quietCheck(){
   const now=Date.now(), checking=now-listenStartAt<CHECK_MS;
   meterRow.classList.toggle("fade",!checking&&!micInfo);
-  drawMicInfo();
   const stuck=!checking&&now-lastGoodAt>STUCK_MS;
   progress.classList.toggle("warn",stuck);
   progress.textContent=stuck?"Rien de compris depuis une minute. Si l'imam parle, rapproche-toi d'un haut-parleur.":"";
@@ -910,11 +893,6 @@ async function startListening(){
   procNode=ctx.createScriptProcessor(4096,1,1);
   buf=[]; bufSamples=0; chunkStartT=elapsed; quietMs=0; speechSeen=false; chunkLv=[]; noiseFloor=0; voiceLevel=0;
   meterLevel=0; meterPeak=0; meterFloor=0; meterAt=0; meterFill.style.width="0"; meterTxt.textContent="…";
-  recentLv=[]; sentCount=0; droppedCount=0; lastChunkNote="aucun pour l'instant";
-  { const tr=stream.getAudioTracks()[0], set=(tr&&tr.getSettings&&tr.getSettings())||{};
-    const f=v=>v===true?"activé":v===false?"coupé":"inconnu";
-    micSetNote="Micro "+(micMode==="raw"?"son brut":"standard")+" · écho "+f(set.echoCancellation)
-      +" · antibruit "+f(set.noiseSuppression)+" · gain auto "+f(set.autoGainControl)+" · "+Math.round(ctx.sampleRate/1000)+" kHz"; }
   procNode.onaudioprocess=e=>{
     const d=e.inputBuffer.getChannelData(0);
     lastAudioAt=Date.now();
@@ -922,7 +900,6 @@ async function startListening(){
     // niveau du bloc comparé au bruit de fond : repère la voix et les pauses de l'imam
     const r=blockLevel(d), floor=trackFloor(r);
     chunkLv.push(r);
-    recentLv.push(r); if(recentLv.length>120)recentLv.shift();
     meterLevel=Math.max(r,meterLevel*0.8); meterFloor=floor;
     if((micInfo||lastAudioAt-listenStartAt<CHECK_MS)&&lastAudioAt-meterAt>110){ meterAt=lastAudioAt; drawMeter(); }
     if(r>floor*SPEECH_RATIO)speechSeen=true;
@@ -959,7 +936,6 @@ function stopListening(){
   if(bufSamples>TARGET_HZ) flushChunkFinal();
   buf=[]; bufSamples=0;
   stopTimer(); dropWake(); clearInterval(progTick); clearInterval(watchdog);
-  drawMicInfo();
   progressWrap.hidden=true; micCaption.hidden=false;
   micCaption.textContent=entries.length?"En pause · appuie sur le micro pour reprendre":"Appuie sur le micro pour démarrer la traduction en direct";
   micBtn.classList.remove("stop"); micBtn.setAttribute("aria-label","Démarrer l'écoute");
@@ -979,17 +955,15 @@ function flushChunkFinal(){ const snap={parts:buf,rate:lastRate,t:chunkStartT,lv
 function processChunk(snap){
   let n=0; for(const p of snap.parts)n+=p.length;
   if(!n)return;
-  const st=levelStats(snap.lv||[]), secs=(n/snap.rate).toFixed(0)+" s";
-  if(st.p95<FLOOR_MIN*1.5){ droppedCount++; lastChunkNote="écarté, aucun son ("+secs+")"; return; }
-  if(st.p95/Math.max(st.p10,FLOOR_MIN)<FLAT_RATIO){               // bruit régulier, sans voix
-    droppedCount++; lastChunkNote="écarté, bruit régulier ("+secs+")"; return; }
+  const st=levelStats(snap.lv||[]);
+  if(st.p95<FLOOR_MIN*1.5)return;                               // signal nul
+  if(st.p95/Math.max(st.p10,FLOOR_MIN)<FLAT_RATIO)return;       // bruit régulier, sans voix
   const all=new Float32Array(n); let o=0;
   for(const p of snap.parts){all.set(p,o);o+=p.length}
   const ds=downsample(all,snap.rate,TARGET_HZ);
   // Amplification : les passages forts sont ramenés à un niveau confortable, même pris
   // de très loin. Les rares crêtes qui dépassent sont écrêtées à l'encodage.
   const g=Math.min(GAIN_MAX,TARGET_LEVEL/Math.max(st.p95,1e-6));
-  sentCount++; lastChunkNote="envoyé ("+secs+", voix "+dB(st.p95)+", ×"+g.toFixed(0)+")";
   if(g>1.15){ for(let i=0;i<ds.length;i++)ds[i]*=g; }
   addEntry(encodeWav(ds,TARGET_HZ),snap.t);
 }
@@ -1252,7 +1226,7 @@ function buildPrompt(entry){
   const tail=prev.length?String(prev[prev.length-1].ar||"").slice(-140):"";
   const dst=langName(dstLang).toLowerCase();
   return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam, "+srcDesc()+". L'extrait peut commencer ou finir au milieu d'une phrase : transcris-le dans la langue parlée, puis traduis-le en "+dst+", sans rien inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
-    +(keepTerms?"Conserve les termes islamiques arabes consacrés en translittération latine, suivis de leur sens en "+dst+" entre parenthèses (par exemple, pour le français : « la taqwa (la piété) », « le sabr (la patience) », « le rizq (la subsistance) »). Fais-le seulement pour les termes religieux consacrés, pas pour les mots courants, et une seule fois par terme dans le passage.\n":"")
+    +(keepTerms?"Conserve en arabe translittéré, suivies de leur sens en "+dst+" entre parenthèses, uniquement les notions religieuses consacrées (taqwa, sabr, rizq, tawhid, dunya, iman, tawba…), par exemple « la taqwa (la piété) ». Ne le fais jamais pour un mot courant (arbre, maison, cœur, chemin…) : traduis-le simplement. Écris ces termes en lettres latines simples, sans signes diacritiques, et une seule fois par terme dans le passage.\n":"")
     +(ctx?"\nContexte (traduction des extraits précédents, à ne pas retraduire) :\n"+ctx+"\n":"")
     +(tail?"\nFin de la transcription précédente (pour raccorder une phrase coupée) : "+tail+"\n":"")
     +'\nRéponds UNIQUEMENT avec un objet JSON : {"orig": "transcription dans la langue parlée", "trad": "traduction en '+dst+'", "refs": []}. Dans "refs", liste les citations que tu reconnais avec certitude dans ce passage, sous forme d\'objets. Pour un verset du Coran : {"type":"coran","sourate":"nom translittéré","num":numéro de la sourate,"versets":"numéro ou plage, ex. 5-6"}. Pour un hadith : {"type":"hadith","source":"recueil(s) qui le rapportent, écrit en '+dst+', ou chaîne vide si tu n\'en es pas certain","debut":"les premiers mots du hadith, en arabe"}. N\'indique jamais de numéro de hadith. Mets [] si aucune citation reconnue. Si rien d\'intelligible n\'est audible, réponds {"orig": "", "trad": "", "refs": []}.';
