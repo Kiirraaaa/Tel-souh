@@ -96,7 +96,7 @@ h1{font-size:19px;font-weight:700;margin:0;letter-spacing:.2px}
 #banner.warn{border-color:color-mix(in srgb,var(--warn) 55%,var(--line2))}
 #banner.err{border-color:color-mix(in srgb,var(--danger) 60%,var(--line2))}
 
-#feed{flex:1;overflow-y:auto;min-height:0;padding-block:2px 10px;scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
+#feed{flex:1;overflow-y:auto;min-height:0;padding-block:2px 10px;-webkit-overflow-scrolling:touch}
 #empty{margin:7vh auto 0;max-width:30em;text-align:center}
 #empty .cres svg{width:56px;height:56px;filter:drop-shadow(0 6px 16px color-mix(in srgb,var(--gold) 45%,transparent))}
 #empty h2{font-size:21px;margin:12px 0 4px}
@@ -687,7 +687,7 @@ async function openMic(){
   return navigator.mediaDevices.getUserMedia({audio:true});
 }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=29; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=30; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -762,16 +762,47 @@ let bannerSticky=false;
 function showBanner(txt,kind,sticky){ banner.textContent=txt;
   banner.className="show"+(kind?" "+kind:""); bannerSticky=!!sticky; }
 function hideBanner(force){ if(bannerSticky&&!force)return; banner.className=""; banner.textContent=""; }
-function nearBottom(){ return feed.scrollHeight-feed.scrollTop-feed.clientHeight<140; }
-function autoscroll(){ if(nearBottom()) feed.scrollTop=feed.scrollHeight; }
+/* Suivi du direct, comme un fil de discussion. Tant que « follow » est vrai, la vue
+   reste collée à la fin, quelle que soit la longueur du texte qui arrive. Seul un geste
+   de l'utilisateur (doigt, molette) peut l'arrêter ; revenir en bas le reprend.
+   On ne déduit jamais « l'utilisateur est remonté » de la seule position : le texte
+   qui grandit (long passage, police qui finit de se charger) éloigne la fin sans que
+   personne n'ait touché l'écran, et le défilement s'arrêtait à tort. */
+let follow=true, jumpUntil=0, followSaved=true, userUntil=0;
+const userGesture=()=>{ userUntil=Date.now()+1500; }; // couvre aussi l'inertie après le geste
+["touchstart","touchmove","touchend","wheel"].forEach(ev=>feed.addEventListener(ev,userGesture,{passive:true}));
+function nearBottom(){ return feed.scrollHeight-feed.scrollTop-feed.clientHeight<80; }
+function toBottom(smooth){
+  if(smooth&&feed.scrollTo){ try{ feed.scrollTo({top:feed.scrollHeight,behavior:"smooth"}); return; }catch(e){} }
+  feed.scrollTop=feed.scrollHeight;
+}
+function autoscroll(){ if(follow&&entries.length)toBottom(false); } // l'écran d'accueil ne défile pas
 /* « browsing » : l'utilisateur est remonté relire ; on propose de revenir au direct. */
 const feedWrap=$("feedWrap");
 function updateBrowsing(){
-  const b=entries.length>0&&!nearBottom();
+  const b=entries.length>0&&!follow;
   feed.classList.toggle("browsing",b); feedWrap.classList.toggle("browsing",b);
 }
-feed.addEventListener("scroll",updateBrowsing,{passive:true});
-$("liveBtn").onclick=()=>{ feed.scrollTop=feed.scrollHeight; };
+feed.addEventListener("scroll",()=>{
+  if(viewLive.hidden)return;
+  const now=Date.now();
+  if(nearBottom())follow=true;
+  else if(now<userUntil&&now>=jumpUntil)follow=false; // remonté par un geste, hors « Revenir au direct »
+  updateBrowsing();
+},{passive:true});
+$("liveBtn").onclick=()=>{ follow=true; jumpUntil=Date.now()+900; toBottom(true); updateBrowsing(); };
+/* Tout changement du texte (nouveau passage, traduction qui s'écrit, références) recolle
+   la vue à la fin si on suit le direct. */
+let scrollQueued=false;
+function queueBottom(){
+  if(!follow||scrollQueued)return; scrollQueued=true;
+  requestAnimationFrame(()=>{ scrollQueued=false; autoscroll(); });
+}
+new MutationObserver(queueBottom).observe(feed,{childList:true,subtree:true,characterData:true});
+/* Un passage peut aussi changer de hauteur sans que son texte change (police chargée,
+   taille du texte modifiée, rotation de l'écran). */
+const entryRO=("ResizeObserver" in window)?new ResizeObserver(queueBottom):null;
+window.addEventListener("resize",queueBottom);
 
 /* Rester discret pendant la khutba : la jauge ne sert qu'à vérifier sa place au
    démarrage, puis s'efface. Ensuite l'app ne dit quelque chose que si rien n'a été
@@ -1020,6 +1051,7 @@ function makeCard(t,root,sl,dl){
   meta.append(lf,tc);
   const frEl=document.createElement("div"); frEl.className="fr pending"; frEl.textContent="Traduction";
   div.append(labar,arEl,meta,frEl); (root||feed).append(div);
+  if(!root&&entryRO)entryRO.observe(div);
   return {div,arEl,frEl};
 }
 /* ---------- références (versets, hadiths) ----------
@@ -1133,7 +1165,7 @@ function resetLive(){
   summaryText=""; summaryCard=null;
   feed.querySelectorAll(".entry").forEach(n=>n.remove()); empty.hidden=false;
   micCaption.textContent="Appuie sur le micro pour démarrer la traduction en direct";
-  setStatus("Prêt"); hideBanner(true); updateFinishBtn(); updateBrowsing();
+  setStatus("Prêt"); hideBanner(true); updateFinishBtn(); follow=true; feed.scrollTop=0; updateBrowsing();
 }
 function restoreSession(){
   let s=null; try{ s=JSON.parse(localStorage.getItem("tk-session")||"null"); }catch(e){}
@@ -1309,7 +1341,8 @@ function setTab(t){
   viewHist.style.flexDirection="column"; viewHist.style.flex="1"; viewHist.style.minHeight="0";
   $("tabLive").classList.toggle("on",t!=="hist");
   $("tabHist").classList.toggle("on",t==="hist");
-  if(t==="hist")renderHist();
+  if(t==="hist"){ followSaved=follow; renderHist(); }
+  else{ follow=followSaved; requestAnimationFrame(()=>{ autoscroll(); updateBrowsing(); }); } // on retrouve le direct là où on l'avait laissé
 }
 $("tabLive").onclick=()=>setTab("live");
 $("tabHist").onclick=()=>setTab("hist");
