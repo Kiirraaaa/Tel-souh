@@ -149,7 +149,7 @@ body.showAr .entry .ar{display:block}
       <li>Appuie sur « Create API key » et copie la clé</li>
       <li>Colle-la ci-dessous — elle reste uniquement dans ton téléphone</li>
     </ol>
-    <input id="keyInput" type="password" placeholder="Colle ta clé API ici (AIza…)" autocomplete="off">
+    <input id="keyInput" type="password" placeholder="Colle ta clé API ici" autocomplete="off">
     <div id="keyErr"></div>
     <button id="keyGo">Vérifier et commencer</button>
   </div>
@@ -208,7 +208,7 @@ body.showAr .entry .ar{display:block}
     </div>
     <div class="row" style="flex-direction:column;align-items:stretch">
       <span class="lab">Clé API Gemini<small>Stockée uniquement dans ce navigateur</small></span>
-      <input id="keyInput2" type="password" placeholder="AIza…" autocomplete="off">
+      <input id="keyInput2" type="password" placeholder="Clé API (AIza… ou AQ.…)" autocomplete="off">
     </div>
     <div class="actions">
       <button id="saveBtn">Sauvegarder le texte (.txt)</button>
@@ -266,7 +266,7 @@ function boot(){
 $("keyGo").addEventListener("click",async()=>{
   const k=$("keyInput").value.trim();
   const err=$("keyErr"); err.textContent="";
-  if(!/^AIza[\w-]{20,}$/.test(k)){ err.textContent="Cette clé ne ressemble pas à une clé Gemini (elle commence par AIza…)."; return; }
+  if(!/^[\w.-]{20,}$/.test(k)){ err.textContent="Cette clé semble incomplète. Copie-la entièrement (elle commence par AIza ou AQ.)."; return; }
   $("keyGo").disabled=true; $("keyGo").textContent="Vérification…";
   try{
     const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODELS.lite+":generateContent?key="+encodeURIComponent(k),{
