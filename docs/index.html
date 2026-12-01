@@ -329,7 +329,7 @@ const feed=$("feed"),empty=$("empty"),micBtn=$("micBtn"),statusTxt=$("statusTxt"
       banner=$("banner"),progress=$("progress"),progressWrap=$("progressWrap"),
       countEl=$("count"),timerEl=$("timer");
 
-const CHUNK_SECS=15, TARGET_HZ=16000, SILENCE_RMS=0.0045;
+const CHUNK_SECS=15, TARGET_HZ=16000, SILENCE_RMS=0.0018;
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
 try{ const m=JSON.parse(localStorage.getItem("tk-models")||"null");
   if(m&&m.lite&&m.full){MODELS.lite=m.lite;MODELS.full=m.full;} }catch(e){}
@@ -426,7 +426,13 @@ async function startListening(){
     showBanner("Ce navigateur ne permet pas la prise de son. Utilise Safari (iPhone) ou Chrome (Android).","err",true); return;
   }
   try{ ctx=new AC(); }catch(e){ showBanner("Audio indisponible ("+e.message+").","err"); return; }
-  try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
+  // Prise de son lointaine : on coupe les filtres pensés pour la voix proche
+  // (ils étouffent une voix réverbérée) et on garde le gain automatique.
+  try{
+    try{ stream=await navigator.mediaDevices.getUserMedia({audio:{
+      echoCancellation:false,noiseSuppression:false,autoGainControl:true,channelCount:1}}); }
+    catch(e1){ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
+  }
   catch(e){
     ctx.close().catch(()=>{}); ctx=null;
     if(e&&(e.name==="NotAllowedError"||e.name==="SecurityError"))
@@ -483,7 +489,11 @@ function processChunk(snap){
   let sum=0; for(let i=0;i<n;i+=4)sum+=all[i]*all[i];
   const rms=Math.sqrt(sum/(n/4));
   if(rms<SILENCE_RMS)return; // silence : pas d'appel API
-  const wav=encodeWav(downsample(all,snap.rate,TARGET_HZ),TARGET_HZ);
+  const ds=downsample(all,snap.rate,TARGET_HZ);
+  // Amplification logicielle : remonte les prises lointaines ou faibles
+  const g=Math.min(18,0.08/Math.max(rms,1e-4));
+  if(g>1.15){ for(let i=0;i<ds.length;i++)ds[i]*=g; }
+  const wav=encodeWav(ds,TARGET_HZ);
   addEntry(wav,snap.t);
 }
 function downsample(data,from,to){
