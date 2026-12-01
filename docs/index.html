@@ -190,9 +190,13 @@ body.showAr .entry .labar{display:flex}
 .histRow{position:relative;overflow:hidden;margin-bottom:10px;border-radius:16px}
 .histRow .histCard{margin-bottom:0;transform:translateX(var(--tx,0px));transition:transform .22s;
   touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.histDel{position:absolute;top:0;right:0;bottom:0;width:92px;border:none;background:var(--danger);color:#fff;
-  font-weight:700;font-size:13px;cursor:pointer;border-radius:0 16px 16px 0;
+/* Capsule rouge à corbeille blanche, comme la suppression d'une alarme dans Horloge. */
+:root{--del:#ec4f47}
+.histDel{position:absolute;top:50%;right:10px;width:72px;height:46px;margin-top:-23px;border:none;
+  background:var(--del);color:#fff;cursor:pointer;border-radius:999px;
+  display:flex;align-items:center;justify-content:center;
   transform:translateX(calc(92px + var(--tx,0px)));transition:transform .22s}
+.histDel svg{width:22px;height:22px}
 .histRow.dragging .histCard,.histRow.dragging .histDel{transition:none}
 #histHint{font-size:12px;color:var(--faint);margin:-8px 0 12px}
 .histCard .dblock{display:none}
@@ -217,7 +221,9 @@ body.showAr .entry .labar{display:flex}
 .dactions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 .dactions button{background:var(--card2);border:1px solid var(--line2);color:var(--fg);border-radius:999px;
   padding:8px 15px;font-size:13px;font-weight:600;cursor:pointer}
-.dactions button.danger{color:var(--danger)}
+.dactions button.del{background:var(--del);border-color:var(--del);color:#fff;
+  display:inline-flex;align-items:center;gap:6px}
+.dactions button.del svg{width:16px;height:16px}
 .dactions button.gold{color:var(--gold);border-color:var(--gold-dim)}
 .dactions button:disabled{opacity:.6}
 
@@ -268,7 +274,7 @@ body.showAr .entry .labar{display:flex}
 .actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
 .actions button{flex:1;min-width:130px;background:var(--card2);border:1px solid var(--line2);color:var(--fg);
   border-radius:13px;padding:12px 10px;font-size:13.5px;font-weight:500;cursor:pointer}
-.actions button.danger{color:var(--danger)}
+.actions button.danger{color:var(--del)}
 #closeSheet{margin-top:14px;width:100%;background:var(--cta);color:var(--cta-ink);border:none;
   border-radius:13px;padding:13px;font-size:14px;font-weight:700;cursor:pointer}
 .note{font-size:12px;color:var(--faint);margin-top:12px;line-height:1.55}
@@ -408,7 +414,7 @@ body.showAr .entry .labar{display:flex}
 :root.v2 .histCard{background:none;border:none;border-top:1px solid var(--line);border-radius:0;padding:14px 2px;margin:0;
   display:grid;grid-template-columns:50px 1fr;column-gap:14px;align-items:center}
 :root.v2 .histRow{margin:0;border-radius:0}
-:root.v2 .histDel{border-radius:0;font-size:11.5px;letter-spacing:1.2px;text-transform:uppercase}
+:root.v2 .dactions button.del{background:var(--del)}
 :root.v2 .histCard .dblock{display:flex;flex-direction:column;align-items:center;line-height:1.05}
 :root.v2 .histCard .dblock b{font-family:var(--font-d);font-size:25px;font-weight:600;color:var(--gold)}
 :root.v2 .histCard .dblock span{font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--faint)}
@@ -444,6 +450,9 @@ body.showAr .entry .labar{display:flex}
     </g>
     <g id="g-mic">
       <path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm6-4a6 6 0 0 1-12 0H4a8 8 0 0 0 7 7.94V22h2v-3.06A8 8 0 0 0 20 11h-2Z" fill="currentColor"/>
+    </g>
+    <g id="g-trash" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.5 6.5h15M9.5 6.5V4.9c0-.8.6-1.4 1.4-1.4h2.2c.8 0 1.4.6 1.4 1.4v1.6M6.3 6.5l.8 12.1c.1 1.1.9 1.9 2 1.9h5.8c1.1 0 1.9-.8 2-1.9l.8-12.1M10 10.5v6M12 10.5v6M14 10.5v6"/>
     </g>
     <g id="g-clock">
       <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm1-13h-2v6l4.7 2.8 1-1.6-3.7-2.2V7Z" fill="currentColor"/>
@@ -605,7 +614,7 @@ const feed=$("feed"),empty=$("empty"),micBtn=$("micBtn"),statusTxt=$("statusTxt"
    au plus tard à MAX_SECS (dans une salle très réverbérante, c'est MAX_SECS). */
 const MIN_SECS=8, MAX_SECS=15, PAUSE_MS=450, TARGET_HZ=16000, SILENCE_RMS=0.0018;
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=22; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=23; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -1210,7 +1219,8 @@ function renderHist(){
     row.append(c);
     if(it.cur){ c.onclick=()=>setTab("live"); }
     else{
-      const del=document.createElement("button"); del.className="histDel"; del.textContent="Supprimer";
+      const del=document.createElement("button"); del.className="histDel"; del.setAttribute("aria-label","Supprimer");
+      del.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-trash"/></svg>';
       let gone=false;
       const doDelete=()=>{ if(gone)return; gone=true;
         saveArchive(loadArchive().filter(x=>sid(x)!==sid(s))); renderHist(); };
@@ -1300,10 +1310,12 @@ function showHistDetail(s,note){
   mk("Partager","",b=>shareKhutba(s,b));
   mk("Exporter .txt","",()=>exportTxt(s));
   let armed=false;
-  mk("Supprimer","danger",b=>{
-    if(!armed){ armed=true; b.textContent="Confirmer ?"; setTimeout(()=>{armed=false;b.textContent="Supprimer"},4000); return; }
+  const delBtn=mk("","del",b=>{
+    const lab=b.querySelector("span");
+    if(!armed){ armed=true; lab.textContent="Confirmer ?"; setTimeout(()=>{armed=false;lab.textContent="Supprimer"},4000); return; }
     saveArchive(loadArchive().filter(x=>sid(x)!==sid(s))); renderHist();
   });
+  delBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-trash"/></svg><span>Supprimer</span>';
   det.append(acts);
 
   if(s.summary)det.append(summaryNode(s.summary));
