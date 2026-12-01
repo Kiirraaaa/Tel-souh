@@ -385,10 +385,17 @@ const CHUNK_SECS=15, TARGET_HZ=16000, SILENCE_RMS=0.0018;
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
 try{ const m=JSON.parse(localStorage.getItem("tk-models")||"null");
   if(m&&m.lite&&m.full){MODELS.lite=m.lite;MODELS.full=m.full;} }catch(e){}
+// Appel à l'API Gemini : la clé voyage dans un en-tête, jamais dans l'URL
+function gfetch(path,k,body){
+  const headers={"x-goog-api-key":k};
+  if(body)headers["Content-Type"]="application/json";
+  return fetch("https://generativelanguage.googleapis.com/v1beta/"+path,
+    {method:body?"POST":"GET",headers,body:body?JSON.stringify(body):undefined});
+}
 // Découvre les modèles flash réellement disponibles pour cette clé
 async function resolveModels(k){
   try{
-    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key="+encodeURIComponent(k));
+    const r=await gfetch("models?pageSize=200",k);
     if(!r.ok)return;
     const j=await r.json();
     const names=(j.models||[])
@@ -446,9 +453,8 @@ $("keyGo").addEventListener("click",async()=>{
   $("keyGo").disabled=true; $("keyGo").textContent="Vérification…";
   await resolveModels(k);
   try{
-    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODELS.lite+":generateContent?key="+encodeURIComponent(k),{
-      method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({contents:[{parts:[{text:"Réponds uniquement : ok"}]}]})});
+    const r=await gfetch("models/"+MODELS.lite+":generateContent",k,
+      {contents:[{parts:[{text:"Réponds uniquement : ok"}]}]});
     if(!r.ok){ const j=await r.json().catch(()=>({}));
       err.textContent="Clé refusée par Google ("+r.status+"). "+(j.error&&j.error.message?j.error.message.slice(0,140):""); }
     else{ apiKey=k; persist(); boot(); }
@@ -468,11 +474,29 @@ function stopTimer(){ clearInterval(tick); tick=null; }
 async function grabWake(){ try{ wakeLock=await navigator.wakeLock.request("screen");
   wakeLock.addEventListener("release",()=>{wakeLock=null}); }catch(e){} }
 function dropWake(){ try{wakeLock&&wakeLock.release()}catch(e){} wakeLock=null; }
-document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&listening&&!wakeLock)grabWake(); });
+/* Chien de garde : iOS coupe le micro sur un appel, un verrouillage ou un
+   changement d'app, sans prévenir la page. On tente de reprendre, sinon on le dit. */
+let lastAudioAt=0, watchdog=null, wakeNoted=false;
+function checkAudio(){
+  if(!listening)return;
+  if(ctx&&ctx.state!=="running")ctx.resume().catch(()=>{});
+  if(Date.now()-lastAudioAt>6000)interrupted();
+}
+function interrupted(){
+  if(!listening)return;
+  stopListening();
+  showBanner("⏸ L'écoute a été interrompue (appel, verrouillage ou autre app). Appuie sur le micro pour reprendre.","warn",true);
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState!=="visible"||!listening)return;
+  if(!wakeLock)grabWake();
+  lastAudioAt=Date.now(); // délai de grâce pour laisser le micro repartir
+  if(ctx&&ctx.state!=="running")ctx.resume().catch(()=>{});
+});
 
 /* ---------- audio engine ---------- */
 async function startListening(){
-  hideBanner();
+  hideBanner(true);
   // nouvelle jumu'a ? archive la séance d'un autre jour
   if(entries.length&&sessionDateMs&&dayOf(sessionDateMs)!==dayOf(Date.now())){
     archiveCurrent(); resetLive();
@@ -501,12 +525,17 @@ async function startListening(){
   buf=[]; bufSamples=0; chunkStartT=elapsed;
   procNode.onaudioprocess=e=>{
     const d=e.inputBuffer.getChannelData(0);
+    lastAudioAt=Date.now();
     buf.push(new Float32Array(d)); bufSamples+=d.length;
     if(bufSamples>=ctx.sampleRate*CHUNK_SECS) flushChunk();
   };
   srcNode.connect(procNode); procNode.connect(ctx.destination);
   listening=true; micBtn.classList.add("stop"); micBtn.setAttribute("aria-label","Arrêter l'écoute");
   setStatus("Écoute…","on"); startTimer(); grabWake();
+  lastAudioAt=Date.now(); clearInterval(watchdog); watchdog=setInterval(checkAudio,2000);
+  stream.getAudioTracks().forEach(t=>t.addEventListener("ended",interrupted));
+  if(!("wakeLock" in navigator)&&!wakeNoted){ wakeNoted=true;
+    showBanner("Astuce : ton téléphone peut éteindre l'écran pendant l'écoute. Mets le verrouillage automatique sur « Jamais » le temps de la khutba.","warn"); }
   if(!sessionDateMs)sessionDateMs=Date.now();
   chunkDeadline=Date.now()+CHUNK_SECS*1000;
   updateSummaryBtn();
@@ -523,7 +552,7 @@ function stopListening(){
   procNode=srcNode=stream=ctx=null;
   if(bufSamples>TARGET_HZ) flushChunkFinal();
   buf=[]; bufSamples=0;
-  stopTimer(); dropWake(); clearInterval(progTick);
+  stopTimer(); dropWake(); clearInterval(progTick); clearInterval(watchdog);
   progressWrap.hidden=true; micCaption.hidden=false;
   micBtn.classList.remove("stop"); micBtn.setAttribute("aria-label","Démarrer l'écoute");
   setStatus(entries.length?"En pause":"Prêt");
@@ -672,12 +701,10 @@ summaryBtn.onclick=async()=>{
   if(!txt)return;
   summaryBtn.disabled=true; summaryBtn.textContent="Résumé en cours…";
   try{
-    const call=m=>fetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":generateContent?key="+encodeURIComponent(apiKey),{
-      method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({contents:[{parts:[{text:
+    const call=m=>gfetch("models/"+m+":generateContent",apiKey,{contents:[{parts:[{text:
         "Voici la traduction française, passage par passage, d'une khutba du vendredi. Rédige en français un résumé fidèle, sans rien inventer :\n"
         +"Thème — une phrase.\nPoints essentiels — 3 à 6 puces.\nRéférences citées — versets et hadiths mentionnés, si identifiables.\nÀ retenir — 1 ou 2 conseils pratiques donnés par l'imam.\n\n"+txt}]}],
-        generationConfig:{temperature:0.3}})});
+        generationConfig:{temperature:0.3}});
     let r=await call(MODELS.full);
     // modèle « Soignée » indisponible pour cette clé : repli sur le modèle rapide
     if(!r.ok&&r.status!==429&&MODELS.full!==MODELS.lite) r=await call(MODELS.lite);
@@ -717,12 +744,10 @@ async function pump(){
 async function translate(entry){
   entry.tries++;
   try{
-    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODELS[tier]+":generateContent?key="+encodeURIComponent(apiKey),{
-      method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({
-        contents:[{parts:[{text:buildPrompt(entry)},{inline_data:{mime_type:"audio/wav",data:b64(entry.wav)}}]}],
-        generationConfig:{temperature:0.2,response_mime_type:"application/json"}
-      })});
+    const r=await gfetch("models/"+MODELS[tier]+":generateContent",apiKey,{
+      contents:[{parts:[{text:buildPrompt(entry)},{inline_data:{mime_type:"audio/wav",data:b64(entry.wav)}}]}],
+      generationConfig:{temperature:0.2,response_mime_type:"application/json"}
+    });
     if(r.status===429){
       if(entry.tries<2){ showBanner("Limite de l'API atteinte — nouvel essai dans 20 s…","warn");
         await new Promise(res=>setTimeout(res,20000)); hideBanner(); return translate(entry); }
@@ -739,9 +764,13 @@ async function translate(entry){
     const j=await r.json();
     let txt=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("");
     txt=txt.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
-    let parsed; try{ parsed=JSON.parse(txt); }catch(e){
-      const m=txt.match(/\{[\s\S]*\}/); parsed=m?JSON.parse(m[0]):{ar:"",fr:txt.trim()};
+    let parsed=null;
+    try{ parsed=JSON.parse(txt); }catch(e){
+      const m=txt.match(/\{[\s\S]*\}/);
+      try{ parsed=m?JSON.parse(m[0]):null; }catch(e2){}
     }
+    if(Array.isArray(parsed))parsed=parsed[0];
+    if(!parsed||typeof parsed!=="object")parsed={ar:"",fr:txt.trim()};
     entry.ar=String(parsed.ar||"").trim(); entry.fr=String(parsed.fr||"").trim();
     entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(x=>String(x).trim()).filter(Boolean).slice(0,6):[];
     if(!entry.fr&&!entry.ar){ // rien d'intelligible : retirer l'entrée
