@@ -14,19 +14,25 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# Deux tâches distinctes : publier dans la même tâche que l'envoi du site échouait
+# par intermittence, la publication cherchant le fichier avant que GitHub l'ait
+# enregistré. Relancer la seule tâche « deploy » ne renvoie pas le fichier.
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
   deploy:
+    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-        with:
-          enablement: true
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: docs
       - id: deployment
         uses: actions/deploy-pages@v4

@@ -279,7 +279,13 @@ body.showAr .entry .labar{display:flex}
   border-radius:13px;padding:13px;font-size:14px;font-weight:700;cursor:pointer}
 .note{font-size:12px;color:var(--faint);margin-top:12px;line-height:1.55}
 #keyInput2{width:100%;background:var(--card);border:1px solid var(--line2);color:var(--fg);
-  border-radius:12px;padding:12px;font-size:13px;margin-top:8px;font-family:monospace}
+  border-radius:12px;padding:12px;font-size:13px;font-family:monospace}
+.mini{flex:none;background:var(--card2);border:1px solid var(--line2);color:var(--fg);border-radius:999px;
+  padding:8px 15px;font-size:13px;font-weight:600;cursor:pointer}
+#keyEditBox{padding-bottom:14px}
+#keyEditBox .actions{margin-top:10px}
+#keyErr2{color:var(--danger);font-size:13px;margin-top:8px}
+#keyErr2:empty{display:none}
 
 #diagOut{white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--muted);background:var(--card);
   border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0 0;
@@ -576,9 +582,17 @@ body.showAr .entry .labar{display:flex}
         <button data-t="lite" class="on">Rapide</button><button data-t="full">Soignée</button>
       </span>
     </div>
-    <div class="row" style="flex-direction:column;align-items:stretch">
-      <span class="lab2">Clé API Gemini<small>Stockée uniquement dans ce navigateur</small></span>
-      <input id="keyInput2" type="password" placeholder="Clé API (AIza… ou AQ.…)" autocomplete="off">
+    <div class="row">
+      <span class="lab2">Clé API Gemini<small id="keyInfo">Enregistrée sur ce téléphone</small></span>
+      <button class="mini" id="keyEdit">Modifier</button>
+    </div>
+    <div id="keyEditBox" hidden>
+      <input id="keyInput2" type="password" placeholder="Colle la nouvelle clé ici" autocomplete="off">
+      <div id="keyErr2"></div>
+      <div class="actions">
+        <button id="keySave">Vérifier et enregistrer</button>
+        <button id="keyCancel">Annuler</button>
+      </div>
     </div>
     <div class="actions">
       <button id="saveBtn">Exporter la séance (.txt)</button>
@@ -614,7 +628,7 @@ const feed=$("feed"),empty=$("empty"),micBtn=$("micBtn"),statusTxt=$("statusTxt"
    au plus tard à MAX_SECS (dans une salle très réverbérante, c'est MAX_SECS). */
 const MIN_SECS=8, MAX_SECS=15, PAUSE_MS=450, TARGET_HZ=16000, SILENCE_RMS=0.0018;
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=23; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=24; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -675,7 +689,7 @@ function applySettings(){
   for(const b of $("skinSeg").children) b.classList.toggle("on",b.dataset.k===skin);
   $("srcName").textContent=srcLang==="auto"?"Auto":langName(srcLang);
   $("dstName").textContent=langName(dstLang);
-  $("keyInput2").value=apiKey;
+  $("keyInfo").textContent=apiKey?"Enregistrée sur ce téléphone · se termine par "+apiKey.slice(-4):"Aucune clé enregistrée";
 }
 
 /* ---------- aides d'interface ---------- */
@@ -732,19 +746,24 @@ function boot(){
   if(hasKey){ resolveModels(apiKey);
     if(!restored){restored=true;restoreSession();} }
 }
-$("keyGo").addEventListener("click",async()=>{
-  const k=$("keyInput").value.trim();
-  const err=$("keyErr"); err.textContent="";
-  if(!/^[\w.-]{20,}$/.test(k)){ err.textContent="Cette clé semble incomplète. Copie-la entièrement (elle commence par AIza ou AQ.)."; return; }
-  $("keyGo").disabled=true; $("keyGo").textContent="Vérification…";
+/* Vérifie une clé auprès de Google. Renvoie "" si elle est acceptée, sinon le motif. */
+async function verifyKey(k){
+  if(!/^[\w.-]{20,}$/.test(k))return "Cette clé semble incomplète. Copie-la entièrement (elle commence par AIza ou AQ.).";
   await resolveModels(k);
   try{
     const r=await gfetch("models/"+MODELS.lite+":generateContent",k,
       {contents:[{parts:[{text:"Réponds uniquement : ok"}]}]});
-    if(!r.ok){ const j=await r.json().catch(()=>({}));
-      err.textContent="Clé refusée par Google ("+r.status+"). "+(j.error&&j.error.message?j.error.message.slice(0,140):""); }
-    else{ apiKey=k; persist(); boot(); }
-  }catch(e){ err.textContent="Impossible de joindre l'API (connexion ?). Réessaie."; }
+    if(r.ok)return "";
+    const j=await r.json().catch(()=>({}));
+    return "Clé refusée par Google ("+r.status+"). "+(j.error&&j.error.message?j.error.message.slice(0,140):"");
+  }catch(e){ return "Impossible de joindre l'API (connexion ?). Réessaie."; }
+}
+$("keyGo").addEventListener("click",async()=>{
+  const k=$("keyInput").value.trim();
+  const err=$("keyErr"); err.textContent="";
+  $("keyGo").disabled=true; $("keyGo").textContent="Vérification…";
+  const msg=await verifyKey(k);
+  if(msg)err.textContent=msg; else{ apiKey=k; persist(); boot(); }
   $("keyGo").disabled=false; $("keyGo").textContent="Vérifier et commencer";
 });
 
@@ -1331,10 +1350,22 @@ $("histBack").onclick=()=>renderHist();
 
 /* ---------- réglages ---------- */
 const sheet=$("sheet");
-function closeSettings(){
-  sheet.classList.remove("open");
-  const k=$("keyInput2").value.trim(); if(k&&k!==apiKey){apiKey=k;persist();}
+function closeKeyEdit(){
+  $("keyEditBox").hidden=true; $("keyInput2").value=""; $("keyErr2").textContent="";
+  $("keyEdit").hidden=false;
 }
+function closeSettings(){ sheet.classList.remove("open"); closeKeyEdit(); }
+/* Changer de clé : la nouvelle n'est enregistrée qu'une fois acceptée par Google. */
+$("keyEdit").onclick=()=>{ $("keyEditBox").hidden=false; $("keyEdit").hidden=true; $("keyInput2").focus(); };
+$("keyCancel").onclick=closeKeyEdit;
+$("keySave").onclick=async function(){
+  const k=$("keyInput2").value.trim(), err=$("keyErr2"); err.textContent="";
+  this.disabled=true; this.textContent="Vérification…";
+  const msg=await verifyKey(k);
+  this.disabled=false; this.textContent="Vérifier et enregistrer";
+  if(msg){ err.textContent=msg; return; }
+  apiKey=k; persist(); applySettings(); closeKeyEdit();
+};
 $("closeSheet").onclick=closeSettings;
 sheet.addEventListener("click",e=>{ if(e.target===sheet)closeSettings(); });
 /* Tirer le haut d'un panneau vers le bas pour le fermer : il suit le doigt, se ferme
