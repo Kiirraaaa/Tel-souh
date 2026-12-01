@@ -2,7 +2,7 @@ name: Deploy Tarjama Khutba to Pages
 
 on:
   push:
-    branches: [claude/happy-noether-vz9wrh, main]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
