@@ -1,4 +1,4 @@
-const CACHE = "tarjama-v13";
+const CACHE = "tarjama-v14";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
