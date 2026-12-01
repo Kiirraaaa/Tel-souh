@@ -236,6 +236,9 @@ body.showAr .entry .labar{display:flex}
 #setupCard a{color:var(--cta);font-weight:500}
 #setupCard ol{color:var(--muted);font-size:13.5px;padding-left:1.25em;margin:.6em 0}
 #setupCard ol li{margin-bottom:.45em}
+#getKey{display:block;text-align:center;margin-top:14px;background:color-mix(in srgb,var(--gold) 14%,transparent);
+  border:1.5px solid var(--gold-dim);color:var(--gold);border-radius:13px;padding:13px;
+  font-size:14.5px;font-weight:700;text-decoration:none}
 #keyInput{width:100%;background:var(--card2);border:1px solid var(--line2);color:var(--fg);
   border-radius:13px;padding:13px;font-size:14px;margin-top:12px;font-family:monospace}
 #keyErr{color:var(--danger);font-size:13px;margin-top:8px;min-height:1.2em}
@@ -269,12 +272,13 @@ body.showAr .entry .labar{display:flex}
     <div class="logo"><svg viewBox="0 0 24 24"><use href="#g-cres"/></svg></div>
     <h1>Tarjama Khutba</h1>
     <p>Le sermon du vendredi, sous-titré en français sur ton écran — arabe littéraire ou dialecte maghrébin.</p>
-    <p><b>Il te faut une clé API Gemini (gratuite) :</b></p>
+    <p><b>Il te faut une clé API Gemini (gratuite, 2 minutes) :</b></p>
     <ol>
-      <li>Ouvre <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (compte Google requis)</li>
-      <li>Appuie sur « Create API key » et copie la clé</li>
-      <li>Colle-la ci-dessous — elle reste uniquement dans ton téléphone</li>
+      <li>Appuie sur le bouton doré ci-dessous (compte Google requis)</li>
+      <li>Appuie sur « Create API key » puis copie la clé</li>
+      <li>Reviens ici et colle-la — elle reste uniquement dans ton téléphone</li>
     </ol>
+    <a id="getKey" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">🔑 Créer ma clé gratuite sur Google AI Studio</a>
     <input id="keyInput" type="password" placeholder="Colle ta clé API ici" autocomplete="off">
     <div id="keyErr"></div>
     <button id="keyGo">Vérifier et commencer</button>
