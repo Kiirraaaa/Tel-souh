@@ -129,6 +129,19 @@ body.showAr .entry .ar{display:block}
 .entry .fr.errline{color:var(--danger);font-size:calc(1em * var(--scale,1))}
 .entry .retry{margin-top:8px;background:none;border:1px solid var(--stroke2);color:var(--muted);
   border-radius:10px;padding:5px 12px;font-size:12.5px;cursor:pointer}
+.entry .refs{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.refchip{font-size:11.5px;font-weight:500;color:var(--gold);
+  background:color-mix(in srgb,var(--gold) 12%,transparent);
+  border:1px solid color-mix(in srgb,var(--gold) 35%,transparent);
+  border-radius:999px;padding:3px 10px}
+.entry.summary{border-color:color-mix(in srgb,var(--gold) 45%,var(--stroke))}
+.entry.summary h3{font-family:var(--font-d);font-size:14px;margin:0 0 6px;color:var(--gold);letter-spacing:.4px}
+#summaryBtn{flex:none;margin:0 auto 10px;display:none;background:var(--glass2);
+  border:1px solid color-mix(in srgb,var(--gold) 40%,var(--stroke2));
+  color:var(--gold);border-radius:999px;padding:10px 18px;font-size:13.5px;font-weight:600;cursor:pointer;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#summaryBtn.show{display:block}
+#summaryBtn:disabled{opacity:.6}
 
 /* ---------- progress + dock ---------- */
 #progressWrap{flex:none;padding-block:6px 32px;min-height:1.5em;text-align:center}
@@ -263,6 +276,8 @@ body.showAr .entry .ar{display:block}
     </div>
   </div>
 
+  <button id="summaryBtn">📝 Résumé de la khutba</button>
+
   <div id="progressWrap" hidden><div id="progress"></div></div>
 
   <div id="dock">
@@ -369,7 +384,8 @@ function boot(){
   const hasKey=!!apiKey;
   $("setup").hidden=hasKey; $("app").hidden=!hasKey;
   applySettings();
-  if(hasKey)resolveModels(apiKey);
+  if(hasKey){ resolveModels(apiKey);
+    if(!restored){restored=true;restoreSession();} }
 }
 $("keyGo").addEventListener("click",async()=>{
   const k=$("keyInput").value.trim();
@@ -431,6 +447,7 @@ async function startListening(){
   listening=true; micBtn.classList.add("stop"); micBtn.setAttribute("aria-label","Arrêter l'écoute");
   setStatus("Écoute…","on"); startTimer(); grabWake();
   chunkDeadline=Date.now()+CHUNK_SECS*1000;
+  updateSummaryBtn();
   progressWrap.hidden=false;
   progTick=setInterval(()=>{ const s=Math.max(0,Math.ceil((chunkDeadline-Date.now())/1000));
     progress.textContent="Enregistrement · prochain envoi dans "+s+" s"; },500);
@@ -448,6 +465,7 @@ function stopListening(){
   progressWrap.hidden=true;
   micBtn.classList.remove("stop"); micBtn.setAttribute("aria-label","Démarrer l'écoute");
   setStatus(entries.length?"En pause":"Prêt");
+  saveSession(); updateSummaryBtn();
 }
 let lastRate=48000;
 function takeBuffer(){ const parts=buf; const rate=ctx?ctx.sampleRate:lastRate; lastRate=rate;
@@ -502,8 +520,7 @@ function b64(buf){
 /* ---------- entries & translation ---------- */
 micBtn.addEventListener("click",()=>{ listening?stopListening():startListening(); });
 
-function addEntry(wav,t){
-  empty.hidden=true;
+function makeCard(t){
   const div=document.createElement("div"); div.className="entry";
   const meta=document.createElement("div"); meta.className="meta";
   const tc=document.createElement("span"); tc.className="tchip"; tc.textContent=fmt(t);
@@ -512,17 +529,86 @@ function addEntry(wav,t){
   const arEl=document.createElement("div"); arEl.className="ar";
   const frEl=document.createElement("div"); frEl.className="fr pending"; frEl.textContent="Traduction";
   div.append(meta,arEl,frEl); feed.append(div);
-  const entry={wav,t,ar:"",fr:"",arEl,frEl,div,tries:0};
-  entries.push(entry); countEl.textContent=String(entries.length);
-  autoscroll(); queue.push(entry); pump();
+  return {div,arEl,frEl};
 }
+function renderRefs(entry){
+  if(!entry.refs||!entry.refs.length)return;
+  const w=document.createElement("div"); w.className="refs";
+  for(const r of entry.refs){const c=document.createElement("span");c.className="refchip";c.textContent=r;w.append(c);}
+  entry.div.append(w);
+}
+function addEntry(wav,t){
+  empty.hidden=true;
+  const sh=makeCard(t);
+  const entry={wav,t,ar:"",fr:"",refs:[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0};
+  entries.push(entry); countEl.textContent=String(entries.length);
+  autoscroll(); queue.push(entry); pump(); updateSummaryBtn();
+}
+
+/* ---------- séance enregistrée + résumé ---------- */
+let summaryText="", summaryCard=null, restored=false;
+const summaryBtn=$("summaryBtn");
+function saveSession(){
+  try{ localStorage.setItem("tk-session",JSON.stringify({d:Date.now(),elapsed,
+    entries:entries.filter(e=>e.fr||e.ar).map(e=>({t:e.t,ar:e.ar,fr:e.fr,refs:e.refs||[]})),
+    summary:summaryText})); }catch(e){}
+}
+function restoreSession(){
+  let s=null; try{ s=JSON.parse(localStorage.getItem("tk-session")||"null"); }catch(e){}
+  if(!s||!s.entries||!s.entries.length)return;
+  empty.hidden=true; elapsed=s.elapsed||0; timerEl.textContent=fmt(elapsed);
+  for(const e of s.entries){
+    const sh=makeCard(e.t||0);
+    const entry={t:e.t||0,ar:e.ar||"",fr:e.fr||"",refs:e.refs||[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0};
+    entry.arEl.textContent=entry.ar;
+    entry.frEl.textContent=entry.fr||"(inaudible)"; entry.frEl.className="fr";
+    renderRefs(entry); entries.push(entry);
+  }
+  countEl.textContent=String(entries.length);
+  summaryText=s.summary||""; if(summaryText)renderSummary();
+  setStatus("En pause");
+  showBanner("Séance du "+new Date(s.d||Date.now()).toLocaleDateString("fr-FR")+" restaurée. Pour repartir de zéro : ⚙ → Effacer la séance.");
+  updateSummaryBtn();
+}
+function updateSummaryBtn(){
+  summaryBtn.classList.toggle("show",!listening&&!summaryText&&entries.filter(e=>e.fr).length>=2);
+}
+function renderSummary(){
+  if(summaryCard)summaryCard.remove();
+  summaryCard=document.createElement("div"); summaryCard.className="entry summary";
+  const h=document.createElement("h3"); h.textContent="Résumé de la khutba";
+  const b=document.createElement("div"); b.className="fr";
+  b.style.fontSize="calc(1.02em * var(--scale,1))";
+  b.textContent=summaryText;
+  summaryCard.append(h,b); feed.append(summaryCard); autoscroll();
+}
+summaryBtn.onclick=async()=>{
+  const txt=entries.filter(e=>e.fr).map(e=>"["+fmt(e.t)+"] "+e.fr).join("\n");
+  if(!txt)return;
+  summaryBtn.disabled=true; summaryBtn.textContent="Résumé en cours…";
+  try{
+    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODELS.full+":generateContent?key="+encodeURIComponent(apiKey),{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({contents:[{parts:[{text:
+        "Voici la traduction française, passage par passage, d'une khutba du vendredi. Rédige en français un résumé fidèle, sans rien inventer :\n"
+        +"Thème — une phrase.\nPoints essentiels — 3 à 6 puces.\nRéférences citées — versets et hadiths mentionnés, si identifiables.\nÀ retenir — 1 ou 2 conseils pratiques donnés par l'imam.\n\n"+txt}]}],
+        generationConfig:{temperature:0.3}})});
+    if(!r.ok)throw 0;
+    const j=await r.json();
+    const out=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("").trim();
+    if(!out)throw 0;
+    summaryText=out; renderSummary(); saveSession();
+  }catch(e){ showBanner("Résumé impossible pour l'instant — réessaie dans un instant.","warn"); }
+  summaryBtn.disabled=false; summaryBtn.textContent="📝 Résumé de la khutba";
+  updateSummaryBtn();
+};
 
 function buildPrompt(entry){
   const prev=entries.filter(e=>e.fr&&e!==entry).slice(-2);
   const ctx=prev.map(e=>e.fr).join("\n");
   return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un extrait de 15 secondes de la parole de l'imam : arabe littéraire ou dialecte maghrébin (tunisien, algérien, marocain), parfois mêlé de français. L'extrait peut commencer ou finir au milieu d'une phrase : transcris et traduis ce qui est audible, sans inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
     +(ctx?"\nContexte (traduction des extraits précédents) :\n"+ctx+"\n":"")
-    +'\nRéponds UNIQUEMENT avec un objet JSON : {"ar": "transcription arabe", "fr": "traduction française"}. Si rien d\'intelligible n\'est audible, réponds {"ar": "", "fr": ""}.';
+    +'\nRéponds UNIQUEMENT avec un objet JSON : {"ar": "transcription arabe", "fr": "traduction française", "refs": []}. Dans "refs", liste les références des citations que tu reconnais avec certitude dans ce passage : versets du Coran (ex : "Coran — Al-Baqara (2), v. 155") ou hadiths (ex : "Hadith rapporté par al-Bukhari"). Mets [] si aucune citation reconnue. Si rien d\'intelligible n\'est audible, réponds {"ar": "", "fr": "", "refs": []}.';
 }
 
 async function pump(){
@@ -535,6 +621,7 @@ async function pump(){
   }
   pumping=false;
   setStatus(listening?"Écoute…":(entries.length?"En pause":"Prêt"),listening?"on":"");
+  updateSummaryBtn();
 }
 
 async function translate(entry){
@@ -561,6 +648,7 @@ async function translate(entry){
       const m=txt.match(/\{[\s\S]*\}/); parsed=m?JSON.parse(m[0]):{ar:"",fr:txt.trim()};
     }
     entry.ar=String(parsed.ar||"").trim(); entry.fr=String(parsed.fr||"").trim();
+    entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(x=>String(x).trim()).filter(Boolean).slice(0,6):[];
     if(!entry.fr&&!entry.ar){ // rien d'intelligible : retirer l'entrée
       entry.div.remove();
       entries.splice(entries.indexOf(entry),1);
@@ -571,7 +659,9 @@ async function translate(entry){
     entry.arEl.textContent=entry.ar;
     entry.frEl.textContent=entry.fr||"(inaudible)";
     entry.frEl.className="fr";
+    renderRefs(entry);
     delete entry.wav; // libère la mémoire
+    saveSession();
   }catch(e){
     entry.frEl.className="fr errline";
     entry.frEl.textContent="⚠ "+(e&&e.friendly?e.friendly:"Connexion interrompue.");
@@ -598,7 +688,9 @@ $("saveBtn").onclick=()=>{
   if(!entries.length){ showBanner("Rien à sauvegarder pour l'instant.","warn"); sheet.classList.remove("open"); return; }
   const d=new Date(),p=n=>String(n).padStart(2,"0");
   const body="Khutba du "+d.toLocaleDateString("fr-FR")+"\n\n"+
-    entries.map(e=>"["+fmt(e.t)+"]\n"+(e.ar?e.ar+"\n":"")+(e.fr||"")).join("\n\n");
+    entries.map(e=>"["+fmt(e.t)+"]\n"+(e.ar?e.ar+"\n":"")+(e.fr||"")
+      +(e.refs&&e.refs.length?"\n→ "+e.refs.join(" · "):"")).join("\n\n")
+    +(summaryText?"\n\n════ Résumé ════\n"+summaryText:"");
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([body],{type:"text/plain"}));
   a.download="khutba-"+d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+".txt";
@@ -611,8 +703,10 @@ $("clearBtn").onclick=function(){
     setTimeout(()=>{clearArmed=false;this.textContent="Effacer la séance"},4000); return; }
   clearArmed=false; this.textContent="Effacer la séance";
   entries=[]; queue.length=0; elapsed=0; timerEl.textContent="00:00"; countEl.textContent="0";
+  summaryText=""; summaryCard=null;
+  try{localStorage.removeItem("tk-session")}catch(e){}
   feed.querySelectorAll(".entry").forEach(n=>n.remove()); empty.hidden=false;
-  sheet.classList.remove("open"); hideBanner(true);
+  sheet.classList.remove("open"); hideBanner(true); updateSummaryBtn();
 };
 
 boot();
