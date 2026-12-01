@@ -592,12 +592,6 @@ body.showAr .entry .labar{display:flex}
       <button class="switch on" id="termSwitch" role="switch" aria-checked="true" aria-label="Garder les termes arabes"></button>
     </div>
     <div class="row">
-      <span class="lab2">Micro<small>« Standard » : le téléphone remonte et nettoie la voix (recommandé). « Son brut » : sans traitement, amplifié par l'app.</small></span>
-      <span class="seg" id="micSeg">
-        <button data-m="std" class="on">Standard</button><button data-m="raw">Son brut</button>
-      </span>
-    </div>
-    <div class="row">
       <span class="lab2">Jauge du micro toujours visible<small>Sinon, elle s'efface 12 secondes après le début de l'écoute.</small></span>
       <button class="switch on" id="dbgSwitch" role="switch" aria-checked="true" aria-label="Jauge du micro toujours visible"></button>
     </div>
@@ -675,19 +669,13 @@ function levelStats(lv){
   const a=lv.slice().sort((x,y)=>x-y), q=p=>a.length?a[Math.min(a.length-1,Math.floor(p*a.length))]:0;
   return {p10:q(0.10),p95:q(0.95)};
 }
-/* Ouvre le micro selon le mode choisi. Mesuré sur iPhone à distance égale : en « Standard »
-   (traitement de voix du téléphone) la voix sort 27 dB plus fort et l'écart voix/bruit
-   passe de 12 à 36 dB par rapport au son brut. « Standard » est donc le mode par défaut.
-   « Son brut » reste proposé, sans aucun filtre, pour comparer sur d'autres téléphones. */
-async function openMic(){
-  if(micMode==="raw"){
-    try{ return await navigator.mediaDevices.getUserMedia({audio:{
-      echoCancellation:false,noiseSuppression:false,autoGainControl:true,channelCount:1}}); }catch(e){}
-  }
-  return navigator.mediaDevices.getUserMedia({audio:true});
-}
+/* Ouvre le micro avec le traitement de voix du téléphone (réglage normal du navigateur).
+   Ne pas le désactiver : mesuré sur iPhone à distance égale, couper l'annulation d'écho
+   et l'antibruit faisait sortir la voix 27 dB plus bas, avec un écart voix/bruit de
+   12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
+function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=30; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=31; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -725,19 +713,18 @@ const LANGS=[["ar","Arabe"],["fr","Français"],["en","Anglais"],["tr","Turc"],["
 function langName(c){ if(c==="auto")return "Détection auto"; const l=LANGS.find(x=>x[0]===c); return l?l[1]:"Arabe"; }
 const knownLang=c=>LANGS.some(x=>x[0]===c);
 
-let scale=1, showAr=false, tier="lite", skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, micMode="std", micInfo=true, apiKey="";
+let scale=1, showAr=false, tier="lite", skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, micInfo=true, apiKey="";
 try{
   const s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
   if(s.scale)scale=s.scale; if(s.showAr)showAr=true; if(s.tier==="full")tier="full";
   if(s.skin==="classic")skin="classic";
   if(s.keepTerms===false)keepTerms=false;
-  if(s.mic==="raw")micMode="raw";
   if(s.micInfo===false)micInfo=false;
   if(s.src==="auto"||knownLang(s.src))srcLang=s.src;
   if(knownLang(s.dst))dstLang=s.dst;
   apiKey=localStorage.getItem("tk-key")||"";
 }catch(e){}
-function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin,src:srcLang,dst:dstLang,keepTerms,mic:micMode,micInfo}));
+function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin,src:srcLang,dst:dstLang,keepTerms,micInfo}));
   localStorage.setItem("tk-key",apiKey)}catch(e){}}
 function applySettings(){
   document.documentElement.classList.toggle("v2",skin==="v2");
@@ -749,7 +736,6 @@ function applySettings(){
   for(const b of $("sizeSeg").children) b.classList.toggle("on",Number(b.dataset.s)===scale);
   for(const b of $("tierSeg").children) b.classList.toggle("on",b.dataset.t===tier);
   for(const b of $("skinSeg").children) b.classList.toggle("on",b.dataset.k===skin);
-  for(const b of $("micSeg").children) b.classList.toggle("on",b.dataset.m===micMode);
   $("srcName").textContent=srcLang==="auto"?"Auto":langName(srcLang);
   $("dstName").textContent=langName(dstLang);
   $("keyInfo").textContent=apiKey?"Enregistrée sur ce téléphone · se termine par "+apiKey.slice(-4):"Aucune clé enregistrée";
@@ -1582,9 +1568,6 @@ $("tierSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); i
 $("arSwitch").onclick=()=>{ showAr=!showAr; persist(); applySettings(); };
 $("termSwitch").onclick=()=>{ keepTerms=!keepTerms; persist(); applySettings(); };
 $("dbgSwitch").onclick=()=>{ micInfo=!micInfo; persist(); applySettings(); if(listening)quietCheck(); };
-$("micSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
-  micMode=b.dataset.m; persist(); applySettings();
-  if(listening)showBanner("Le nouveau mode de micro s'appliquera à la prochaine reprise de l'écoute.","warn"); });
 
 /* Test du micro : mesure pendant 8 s le bruit de fond, le niveau de la voix et l'écart
    entre les deux, avec les réglages réellement appliqués par le téléphone. */
@@ -1612,7 +1595,6 @@ $("micTestBtn").onclick=async function(){
       :dyn>6?"voix nette":dyn>2.5?"voix lointaine mais exploitable":"voix très faible";
     out.textContent=[
       "Résultat : "+verdict,
-      "Mode : "+(micMode==="raw"?"Son brut":"Standard"),
       "Bruit de fond : "+db(s.p10),
       "Voix (passages forts) : "+db(s.p95),
       "Écart voix / bruit : "+(20*Math.log10(Math.max(dyn,1e-3))).toFixed(0)+" dB",
