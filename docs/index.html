@@ -287,7 +287,8 @@ body.showAr .entry .labar{display:flex}
 #keyErr2{color:var(--danger);font-size:13px;margin-top:8px}
 #keyErr2:empty{display:none}
 
-#diagOut{white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--muted);background:var(--card);
+#micOut{margin-bottom:12px!important}
+#diagOut,#micOut{white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--muted);background:var(--card);
   border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0 0;
   user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
 
@@ -577,6 +578,14 @@ body.showAr .entry .labar{display:flex}
       <button class="switch on" id="termSwitch" role="switch" aria-checked="true" aria-label="Garder les termes arabes"></button>
     </div>
     <div class="row">
+      <span class="lab2">Micro<small>« Longue portée » : son brut, fortement amplifié. « Standard » : traitement de voix du téléphone.</small></span>
+      <span class="seg" id="micSeg">
+        <button data-m="far" class="on">Longue portée</button><button data-m="std">Standard</button>
+      </span>
+    </div>
+    <div class="actions" style="margin:0 0 4px"><button id="micTestBtn">Tester le micro (8 secondes)</button></div>
+    <pre id="micOut" hidden></pre>
+    <div class="row">
       <span class="lab2">Modèle<small>« Rapide » : léger et économe (recommandé). « Soignée » : plus précis.</small></span>
       <span class="seg" id="tierSeg">
         <button data-t="lite" class="on">Rapide</button><button data-t="full">Soignée</button>
@@ -626,9 +635,39 @@ const feed=$("feed"),empty=$("empty"),micBtn=$("micBtn"),statusTxt=$("statusTxt"
 
 /* Découpage : on envoie à la première pause de l'imam après MIN_SECS,
    au plus tard à MAX_SECS (dans une salle très réverbérante, c'est MAX_SECS). */
-const MIN_SECS=8, MAX_SECS=15, PAUSE_MS=450, TARGET_HZ=16000, SILENCE_RMS=0.0018;
+const MIN_SECS=8, MAX_SECS=15, PAUSE_MS=450, TARGET_HZ=16000;
+/* Détection de la voix indépendante du volume. Un iPhone sans traitement de voix capte
+   un signal très faible à distance : un seuil fixe le prenait pour du silence. On suit
+   donc le bruit de fond du lieu (noiseFloor) et on compare chaque bloc à ce plancher.
+   Un extrait n'est écarté que s'il est manifestement vide : signal nul (FLOOR_MIN) ou
+   bruit parfaitement régulier (FLAT_RATIO). Dans le doute on l'envoie : un appel pour
+   rien coûte moins qu'une phrase perdue. */
+const FLOOR_MIN=6e-5, SPEECH_RATIO=2.2, QUIET_RATIO=1.6, FLAT_RATIO=1.6;
+const TARGET_LEVEL=0.12, GAIN_MAX=400; // amplification : passages forts ramenés vers -18 dB
+function blockLevel(d){ let s=0; for(let i=0;i<d.length;i+=4)s+=d[i]*d[i]; return Math.sqrt(s/(d.length/4)); }
+let noiseFloor=0;
+function trackFloor(r){
+  if(!noiseFloor)noiseFloor=r;
+  else if(r<noiseFloor)noiseFloor=noiseFloor*0.7+r*0.3;  // descend vite vers les creux
+  else noiseFloor=Math.min(r,noiseFloor*1.004);          // remonte lentement
+  return Math.max(noiseFloor,FLOOR_MIN);
+}
+/* Niveaux bas (10e centile, le fond) et haut (95e centile, la voix) d'une série de blocs. */
+function levelStats(lv){
+  const a=lv.slice().sort((x,y)=>x-y), q=p=>a.length?a[Math.min(a.length-1,Math.floor(p*a.length))]:0;
+  return {p10:q(0.10),p95:q(0.95)};
+}
+/* Ouvre le micro selon le mode choisi. « Longue portée » : son brut, sans les filtres
+   pensés pour une voix proche. « Standard » : traitement de voix du téléphone. */
+async function openMic(){
+  if(micMode==="far"){
+    try{ return await navigator.mediaDevices.getUserMedia({audio:{
+      echoCancellation:false,noiseSuppression:false,autoGainControl:true,channelCount:1}}); }catch(e){}
+  }
+  return navigator.mediaDevices.getUserMedia({audio:true});
+}
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=24; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=25; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -666,17 +705,18 @@ const LANGS=[["ar","Arabe"],["fr","Français"],["en","Anglais"],["tr","Turc"],["
 function langName(c){ if(c==="auto")return "Détection auto"; const l=LANGS.find(x=>x[0]===c); return l?l[1]:"Arabe"; }
 const knownLang=c=>LANGS.some(x=>x[0]===c);
 
-let scale=1, showAr=false, tier="lite", skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, apiKey="";
+let scale=1, showAr=false, tier="lite", skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, micMode="far", apiKey="";
 try{
   const s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
   if(s.scale)scale=s.scale; if(s.showAr)showAr=true; if(s.tier==="full")tier="full";
   if(s.skin==="classic")skin="classic";
   if(s.keepTerms===false)keepTerms=false;
+  if(s.micMode==="std")micMode="std";
   if(s.src==="auto"||knownLang(s.src))srcLang=s.src;
   if(knownLang(s.dst))dstLang=s.dst;
   apiKey=localStorage.getItem("tk-key")||"";
 }catch(e){}
-function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin,src:srcLang,dst:dstLang,keepTerms}));
+function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin,src:srcLang,dst:dstLang,keepTerms,micMode}));
   localStorage.setItem("tk-key",apiKey)}catch(e){}}
 function applySettings(){
   document.documentElement.classList.toggle("v2",skin==="v2");
@@ -687,6 +727,7 @@ function applySettings(){
   for(const b of $("sizeSeg").children) b.classList.toggle("on",Number(b.dataset.s)===scale);
   for(const b of $("tierSeg").children) b.classList.toggle("on",b.dataset.t===tier);
   for(const b of $("skinSeg").children) b.classList.toggle("on",b.dataset.k===skin);
+  for(const b of $("micSeg").children) b.classList.toggle("on",b.dataset.m===micMode);
   $("srcName").textContent=srcLang==="auto"?"Auto":langName(srcLang);
   $("dstName").textContent=langName(dstLang);
   $("keyInfo").textContent=apiKey?"Enregistrée sur ce téléphone · se termine par "+apiKey.slice(-4):"Aucune clé enregistrée";
@@ -724,15 +765,15 @@ function quietCheck(){
 }
 /* Jauge du micro : niveau instantané (échelle en décibels) et appréciation lissée. */
 const meterRow=$("meterRow"),meterFill=$("meterFill"),meterTxt=$("meterTxt");
-let meterLevel=0, avgLevel=0, meterAt=0;
+let meterLevel=0, meterPeak=0, meterFloor=0, meterAt=0;
 function drawMeter(){
-  const db=20*Math.log10(Math.max(meterLevel,1e-5));
-  const pct=Math.max(0,Math.min(100,(db+62)/50*100)); // -62 dB : vide, -12 dB : plein
+  const db=20*Math.log10(Math.max(meterLevel,1e-6));
+  const pct=Math.max(0,Math.min(100,(db+85)/60*100)); // -85 dB : vide, -25 dB : plein
   meterFill.style.width=pct.toFixed(0)+"%";
-  avgLevel=avgLevel?avgLevel*0.92+meterLevel*0.08:meterLevel;
-  const low=avgLevel<0.004;
-  meterRow.classList.toggle("low",low);
-  meterTxt.textContent=low?"faible, rapproche-toi d'un haut-parleur":(avgLevel<0.015?"correct":"bon");
+  // l'appréciation porte sur l'écart entre la voix et le bruit de fond, pas sur le volume
+  meterPeak=Math.max(meterLevel,meterPeak*0.97);
+  const snr=meterPeak/Math.max(meterFloor,FLOOR_MIN);
+  meterTxt.textContent=snr>6?"voix nette":snr>2.5?"voix lointaine, ça passe":"pas de voix pour l'instant";
 }
 function fmt(s){const m=Math.floor(s/60),x=s%60;return String(m).padStart(2,"0")+":"+String(x).padStart(2,"0")}
 function dayOf(ms){const d=new Date(ms);return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()}
@@ -769,9 +810,9 @@ $("keyGo").addEventListener("click",async()=>{
 
 /* ---------- état de la séance ---------- */
 let listening=false, elapsed=0, startedAt=null, tick=null, wakeLock=null;
-let stream=null, ctx=null, srcNode=null, procNode=null;
+let stream=null, ctx=null, srcNode=null, hpNode=null, procNode=null;
 let buf=[], bufSamples=0, chunkStartT=0, chunkDeadline=0, progTick=null;
-let quietMs=0, speechSeen=false, speechLevel=0;
+let quietMs=0, speechSeen=false, chunkLv=[], voiceLevel=0;
 let entries=[], queue=[], pumping=false, sessionDateMs=null;
 
 function startTimer(){ startedAt=Date.now()-elapsed*1000;
@@ -813,12 +854,7 @@ async function startListening(){
     showBanner("Ce navigateur ne permet pas la prise de son. Utilise Safari (iPhone) ou Chrome (Android).","err",true); return;
   }
   try{ ctx=new AC(); }catch(e){ showBanner("Audio indisponible ("+e.message+").","err"); return; }
-  // Prise de son lointaine : filtres voix proche coupés, gain auto conservé
-  try{
-    try{ stream=await navigator.mediaDevices.getUserMedia({audio:{
-      echoCancellation:false,noiseSuppression:false,autoGainControl:true,channelCount:1}}); }
-    catch(e1){ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
-  }
+  try{ stream=await openMic(); }
   catch(e){
     ctx.close().catch(()=>{}); ctx=null;
     if(e&&(e.name==="NotAllowedError"||e.name==="SecurityError"))
@@ -828,25 +864,29 @@ async function startListening(){
   }
   await ctx.resume().catch(()=>{});
   srcNode=ctx.createMediaStreamSource(stream);
+  // coupe les grondements graves (ventilation, souffle) qui faussent la mesure du niveau
+  hpNode=ctx.createBiquadFilter(); hpNode.type="highpass"; hpNode.frequency.value=120;
   procNode=ctx.createScriptProcessor(4096,1,1);
-  buf=[]; bufSamples=0; chunkStartT=elapsed; quietMs=0; speechSeen=false;
-  meterLevel=0; avgLevel=0; meterAt=0; meterFill.style.width="0"; meterTxt.textContent="…"; meterRow.classList.remove("low");
+  buf=[]; bufSamples=0; chunkStartT=elapsed; quietMs=0; speechSeen=false; chunkLv=[]; noiseFloor=0; voiceLevel=0;
+  meterLevel=0; meterPeak=0; meterFloor=0; meterAt=0; meterFill.style.width="0"; meterTxt.textContent="…";
   procNode.onaudioprocess=e=>{
     const d=e.inputBuffer.getChannelData(0);
     lastAudioAt=Date.now();
     buf.push(new Float32Array(d)); bufSamples+=d.length;
-    // niveau du bloc, pour repérer les pauses de l'imam
-    let s=0; for(let i=0;i<d.length;i+=8)s+=d[i]*d[i];
-    const r=Math.sqrt(s/(d.length/8));
-    meterLevel=Math.max(r,meterLevel*0.8);
+    // niveau du bloc comparé au bruit de fond : repère la voix et les pauses de l'imam
+    const r=blockLevel(d), floor=trackFloor(r);
+    chunkLv.push(r);
+    meterLevel=Math.max(r,meterLevel*0.8); meterFloor=floor;
     if(lastAudioAt-listenStartAt<CHECK_MS&&lastAudioAt-meterAt>110){ meterAt=lastAudioAt; drawMeter(); }
-    if(r>SILENCE_RMS*2){ speechSeen=true; speechLevel=speechLevel?speechLevel*0.92+r*0.08:r; }
-    const pauseThr=Math.max(SILENCE_RMS*1.5,speechLevel*0.3);
-    quietMs = r<pauseThr ? quietMs+d.length/ctx.sampleRate*1000 : 0;
+    if(r>floor*SPEECH_RATIO)speechSeen=true;
+    // Une pause : retour près du bruit de fond, ou net creux par rapport à la voix
+    // récente (dans une salle qui résonne, le son ne retombe jamais jusqu'au fond).
+    voiceLevel=Math.max(r,voiceLevel*0.995);
+    quietMs = r<Math.max(floor*QUIET_RATIO,voiceLevel*0.25) ? quietMs+d.length/ctx.sampleRate*1000 : 0;
     const secs=bufSamples/ctx.sampleRate;
     if(secs>=MAX_SECS||(secs>=MIN_SECS&&speechSeen&&quietMs>=PAUSE_MS)) flushChunk();
   };
-  srcNode.connect(procNode); procNode.connect(ctx.destination);
+  srcNode.connect(hpNode); hpNode.connect(procNode); procNode.connect(ctx.destination);
   listening=true; micBtn.classList.add("stop"); micBtn.setAttribute("aria-label","Mettre l'écoute en pause");
   setStatus("Écoute…","on"); startTimer(); grabWake();
   lastAudioAt=Date.now(); clearInterval(watchdog); watchdog=setInterval(checkAudio,2000);
@@ -864,10 +904,11 @@ async function startListening(){
 
 function stopListening(){
   listening=false;
-  try{procNode&&procNode.disconnect()}catch(e){} try{srcNode&&srcNode.disconnect()}catch(e){}
+  try{procNode&&procNode.disconnect()}catch(e){} try{hpNode&&hpNode.disconnect()}catch(e){}
+  try{srcNode&&srcNode.disconnect()}catch(e){}
   try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}
   try{ctx&&ctx.close()}catch(e){}
-  procNode=srcNode=stream=ctx=null;
+  procNode=hpNode=srcNode=stream=ctx=null;
   if(bufSamples>TARGET_HZ) flushChunkFinal();
   buf=[]; bufSamples=0;
   stopTimer(); dropWake(); clearInterval(progTick); clearInterval(watchdog);
@@ -878,25 +919,27 @@ function stopListening(){
   saveSession(); updateFinishBtn();
 }
 let lastRate=48000;
-function takeBuffer(){ const parts=buf; const rate=ctx?ctx.sampleRate:lastRate; lastRate=rate;
-  buf=[]; bufSamples=0; quietMs=0; speechSeen=false;
+function takeBuffer(){ const parts=buf, lv=chunkLv; const rate=ctx?ctx.sampleRate:lastRate; lastRate=rate;
+  buf=[]; bufSamples=0; quietMs=0; speechSeen=false; chunkLv=[];
   const t=chunkStartT; chunkStartT=elapsed;
   chunkDeadline=Date.now()+MAX_SECS*1000;
-  return {parts,rate,t}; }
+  return {parts,rate,t,lv}; }
 function flushChunk(){ processChunk(takeBuffer()); }
-function flushChunkFinal(){ const snap={parts:buf,rate:lastRate,t:chunkStartT}; buf=[]; bufSamples=0; processChunk(snap); }
+function flushChunkFinal(){ const snap={parts:buf,rate:lastRate,t:chunkStartT,lv:chunkLv};
+  buf=[]; bufSamples=0; chunkLv=[]; processChunk(snap); }
 
 function processChunk(snap){
   let n=0; for(const p of snap.parts)n+=p.length;
   if(!n)return;
+  const st=levelStats(snap.lv||[]);
+  if(st.p95<FLOOR_MIN*1.5)return;                               // signal nul
+  if(st.p95/Math.max(st.p10,FLOOR_MIN)<FLAT_RATIO)return;       // bruit régulier, sans voix
   const all=new Float32Array(n); let o=0;
   for(const p of snap.parts){all.set(p,o);o+=p.length}
-  let sum=0; for(let i=0;i<n;i+=4)sum+=all[i]*all[i];
-  const rms=Math.sqrt(sum/(n/4));
-  if(rms<SILENCE_RMS)return; // silence : pas d'appel API
   const ds=downsample(all,snap.rate,TARGET_HZ);
-  // amplification logicielle des prises lointaines ou faibles
-  const g=Math.min(18,0.08/Math.max(rms,1e-4));
+  // Amplification : les passages forts sont ramenés à un niveau confortable, même pris
+  // de très loin. Les rares crêtes qui dépassent sont écrêtées à l'encodage.
+  const g=Math.min(GAIN_MAX,TARGET_LEVEL/Math.max(st.p95,1e-6));
   if(g>1.15){ for(let i=0;i<ds.length;i++)ds[i]*=g; }
   addEntry(encodeWav(ds,TARGET_HZ),snap.t);
 }
@@ -1407,6 +1450,50 @@ $("tierSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); i
   tier=b.dataset.t; persist(); applySettings(); });
 $("arSwitch").onclick=()=>{ showAr=!showAr; persist(); applySettings(); };
 $("termSwitch").onclick=()=>{ keepTerms=!keepTerms; persist(); applySettings(); };
+$("micSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
+  micMode=b.dataset.m; persist(); applySettings();
+  if(listening)showBanner("Le nouveau mode de micro s'appliquera à la prochaine reprise de l'écoute.","warn"); });
+
+/* Test du micro : mesure pendant 8 s le bruit de fond, le niveau de la voix et l'écart
+   entre les deux, avec les réglages réellement appliqués par le téléphone. */
+$("micTestBtn").onclick=async function(){
+  const out=$("micOut"); out.hidden=false;
+  if(listening){ out.textContent="Mets d'abord l'écoute en pause."; return; }
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!navigator.mediaDevices||!AC){ out.textContent="Ce navigateur ne permet pas la prise de son."; return; }
+  this.disabled=true;
+  out.textContent="Mesure pendant 8 secondes…\nLaisse parler l'imam (ou la vidéo) à ta distance habituelle.";
+  let st=null, c=null;
+  try{
+    c=new AC(); st=await openMic(); await c.resume().catch(()=>{});
+    const src=c.createMediaStreamSource(st), hp=c.createBiquadFilter(), pr=c.createScriptProcessor(4096,1,1), lv=[];
+    hp.type="highpass"; hp.frequency.value=120;
+    pr.onaudioprocess=e=>lv.push(blockLevel(e.inputBuffer.getChannelData(0)));
+    src.connect(hp); hp.connect(pr); pr.connect(c.destination);
+    await sleep(8000);
+    const s=levelStats(lv.slice(3)); // on ignore la mise en route du micro
+    const db=x=>(20*Math.log10(Math.max(x,1e-7))).toFixed(0)+" dB";
+    const tr=st.getAudioTracks()[0], set=(tr&&tr.getSettings&&tr.getSettings())||{};
+    const f=v=>v===true?"activé":v===false?"coupé":"inconnu";
+    const dyn=s.p95/Math.max(s.p10,FLOOR_MIN), g=Math.min(GAIN_MAX,TARGET_LEVEL/Math.max(s.p95,1e-6));
+    const verdict=s.p95<FLOOR_MIN*1.5?"aucun son capté":dyn<FLAT_RATIO?"aucune voix détectée (bruit régulier)"
+      :dyn>6?"voix nette":dyn>2.5?"voix lointaine mais exploitable":"voix très faible";
+    out.textContent=[
+      "Résultat : "+verdict,
+      "Mode : "+(micMode==="far"?"Longue portée":"Standard"),
+      "Bruit de fond : "+db(s.p10),
+      "Voix (passages forts) : "+db(s.p95),
+      "Écart voix / bruit : "+(20*Math.log10(Math.max(dyn,1e-3))).toFixed(0)+" dB",
+      "Amplification qui serait appliquée : ×"+g.toFixed(0),
+      "Réglages du téléphone : écho "+f(set.echoCancellation)+", antibruit "+f(set.noiseSuppression)
+        +", gain auto "+f(set.autoGainControl)+", "+Math.round(c.sampleRate/1000)+" kHz",
+      "Mesures : "+lv.length+" blocs"
+    ].join("\n");
+  }catch(e){ out.textContent="Test impossible : "+((e&&e.name)||"erreur")+". Autorise le micro puis réessaie."; }
+  try{st&&st.getTracks().forEach(t=>t.stop())}catch(e){}
+  try{c&&c.close()}catch(e){}
+  this.disabled=false;
+};
 
 /* ---------- diagnostic : le mode « flux continu » de Gemini est-il ouvert à cette clé ? ----------
    Ne fait qu'ouvrir puis refermer une session, sans envoyer d'audio. */
