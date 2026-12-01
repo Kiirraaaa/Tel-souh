@@ -27,12 +27,22 @@ jobs:
         with:
           path: docs
 
+  # Un second essai automatique absorbe les erreurs passagères de GitHub
+  # (« Deployment failed, try again later ») : l'exécution n'échoue, et ne
+  # déclenche un e-mail, que si les deux essais échouent.
   deploy:
     needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.retry.outputs.page_url || steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - name: Attendre avant le second essai
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
