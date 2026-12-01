@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Tarjama Khutba</title>
+<meta name="description" content="Traduction en direct du sermon du vendredi : arabe (littéraire ou dialecte) vers français.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0c1310">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tarjama">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#0c1310; --panel:#141f1a; --panel2:#1a2821; --line:#24352c;
+  --fg:#ecf2ee; --muted:#8fa89a; --faint:#5f7a6c;
+  --accent:#43b581; --accent-ink:#06130c; --gold:#d4b071;
+  --danger:#e07a6a; --warn:#d9b45f;
+  --font:"Inter",system-ui,sans-serif; --font-ar:"Noto Naskh Arabic","Inter",serif;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){
+  :root{
+    --bg:#f4f6f3; --panel:#ffffff; --panel2:#eaefe9; --line:#d8e0d8;
+    --fg:#17241d; --muted:#5b7263; --faint:#8da194;
+    --accent:#1d8a5c; --accent-ink:#ffffff; --gold:#8a6b2f;
+    --danger:#b4473a; --warn:#8f7020;
+    color-scheme:light;
+  }
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.5;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#app,#setup{height:100%;display:flex;flex-direction:column;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));}
+[hidden]{display:none!important}
+
+header{display:flex;align-items:center;gap:10px;padding-block:12px 10px;border-bottom:1px solid var(--line);flex:none}
+h1{font-size:17px;font-weight:700;margin:0;letter-spacing:.2px}
+h1 small{display:block;font-size:11px;font-weight:500;color:var(--muted);letter-spacing:.4px}
+#statusChip{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);
+  background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;white-space:nowrap}
+#dot{width:9px;height:9px;border-radius:50%;background:var(--faint);flex:none;transition:background .3s}
+#dot.on{background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}
+#dot.warn{background:var(--warn)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+#dot.on{animation:pulse 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){#dot.on{animation:none}}
+#gearBtn{margin-left:4px;background:var(--panel);border:1px solid var(--line);color:var(--muted);
+  border-radius:999px;width:34px;height:34px;font-size:16px;cursor:pointer;flex:none}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+#banner{display:none;flex:none;margin-top:10px;padding:10px 14px;border-radius:12px;font-size:13.5px;
+  background:var(--panel2);border:1px solid var(--line);color:var(--fg)}
+#banner.show{display:block}
+#banner.warn{border-color:color-mix(in srgb,var(--warn) 50%,var(--line))}
+#banner.err{border-color:color-mix(in srgb,var(--danger) 55%,var(--line))}
+
+#feed{flex:1;overflow-y:auto;min-height:0;padding-block:16px 8px;scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
+#empty{color:var(--muted);max-width:34em;font-size:14px}
+#empty b{color:var(--fg)}
+#empty ol{padding-left:1.2em;margin:.6em 0}
+#empty li{margin-bottom:.35em}
+.entry{margin-bottom:18px}
+.entry .ar{display:none;direction:rtl;text-align:right;font-family:var(--font-ar);color:var(--gold);
+  font-size:calc(1.05em * var(--scale,1));line-height:1.9;margin-bottom:4px}
+body.showAr .entry .ar{display:block}
+.entry .fr{font-size:calc(1.3em * var(--scale,1));line-height:1.55;font-weight:500;white-space:pre-wrap;min-width:0}
+.entry .fr.pending{color:var(--muted);font-weight:400}
+.entry .fr.errline{color:var(--danger);font-size:calc(1em * var(--scale,1))}
+.entry .retry{margin-top:4px;background:none;border:1px solid var(--line);color:var(--muted);
+  border-radius:8px;padding:4px 10px;font-size:12.5px;cursor:pointer}
+
+#progressWrap{flex:none;border-top:1px solid var(--line);padding-block:8px;min-height:1.4em}
+#progress{color:var(--faint);font-size:13px;font-variant-numeric:tabular-nums}
+
+#dock{flex:none;display:flex;align-items:center;justify-content:center;gap:18px;padding-block:10px 16px}
+#micBtn{width:76px;height:76px;border-radius:50%;border:none;cursor:pointer;flex:none;
+  background:var(--accent);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;
+  box-shadow:0 6px 24px color-mix(in srgb,var(--accent) 35%,transparent);transition:transform .15s}
+#micBtn:active{transform:scale(.94)}
+#micBtn svg{width:32px;height:32px}
+#micBtn.stop{background:var(--danger);box-shadow:0 6px 24px color-mix(in srgb,var(--danger) 35%,transparent)}
+#micBtn:disabled{background:var(--panel2);color:var(--faint);box-shadow:none;cursor:default}
+.side{display:flex;flex-direction:column;gap:2px;width:120px}
+.side .k{font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--faint)}
+.side .v{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+#sheet{display:none;position:fixed;inset:0;z-index:30;background:color-mix(in srgb,var(--bg) 70%,transparent)}
+#sheet.open{display:flex;align-items:flex-end;justify-content:center}
+#sheetCard{background:var(--panel);border:1px solid var(--line);border-radius:18px 18px 0 0;width:100%;max-width:560px;
+  padding:18px max(16px,env(safe-area-inset-left,0px)) calc(18px + env(safe-area-inset-bottom,0px));
+  max-height:85%;overflow-y:auto}
+#sheetCard h2{margin:0 0 14px;font-size:15px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:11px;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:none}
+.row .lab{font-size:14px}
+.row .lab small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:none}
+.seg button{background:var(--panel);border:none;color:var(--muted);padding:7px 13px;font-size:13px;cursor:pointer}
+.seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.switch{position:relative;width:46px;height:26px;flex:none;border-radius:999px;border:1px solid var(--line);
+  background:var(--panel2);cursor:pointer;transition:background .2s;padding:0}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;
+  background:var(--muted);transition:left .2s,background .2s}
+.switch.on{background:var(--accent)}
+.switch.on::after{left:23px;background:var(--accent-ink)}
+.actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.actions button{flex:1;min-width:130px;background:var(--panel2);border:1px solid var(--line);color:var(--fg);
+  border-radius:11px;padding:11px 10px;font-size:13.5px;cursor:pointer}
+.actions button.danger{color:var(--danger)}
+#closeSheet{margin-top:14px;width:100%;background:var(--accent);color:var(--accent-ink);border:none;
+  border-radius:11px;padding:12px;font-size:14px;font-weight:600;cursor:pointer}
+.note{font-size:12px;color:var(--faint);margin-top:10px;line-height:1.5}
+
+/* setup screen */
+#setup{justify-content:center;gap:0}
+#setupCard{max-width:460px;margin:0 auto;width:100%}
+#setupCard .logo{font-size:40px;line-height:1;margin-bottom:10px}
+#setupCard h1{font-size:22px;margin-bottom:4px}
+#setupCard p{color:var(--muted);font-size:14px}
+#setupCard a{color:var(--accent)}
+#setupCard ol{color:var(--muted);font-size:14px;padding-left:1.2em}
+#setupCard ol li{margin-bottom:.4em}
+#keyInput,#keyInput2{width:100%;background:var(--panel);border:1px solid var(--line);color:var(--fg);
+  border-radius:11px;padding:12px;font-size:14px;margin-top:10px;font-family:monospace}
+#keyGo{margin-top:12px;width:100%;background:var(--accent);color:var(--accent-ink);border:none;
+  border-radius:11px;padding:13px;font-size:15px;font-weight:600;cursor:pointer}
+#keyGo:disabled{opacity:.5}
+#keyErr{color:var(--danger);font-size:13px;margin-top:8px;min-height:1.2em}
+</style>
+</head>
+<body>
+
+<div id="setup" hidden>
+  <div id="setupCard">
+    <div class="logo">🕌</div>
+    <h1>Tarjama Khutba</h1>
+    <p>Traduction en direct du sermon du vendredi : l'arabe de l'imam (littéraire ou dialecte maghrébin) devient des sous-titres français sur ton écran.</p>
+    <p><b style="color:var(--fg)">Il te faut une clé API Gemini (gratuite) :</b></p>
+    <ol>
+      <li>Ouvre <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (compte Google requis)</li>
+      <li>Appuie sur « Create API key » et copie la clé</li>
+      <li>Colle-la ci-dessous — elle reste uniquement dans ton téléphone</li>
+    </ol>
+    <input id="keyInput" type="password" placeholder="Colle ta clé API ici (AIza…)" autocomplete="off">
+    <div id="keyErr"></div>
+    <button id="keyGo">Vérifier et commencer</button>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>Tarjama Khutba<small>Traduction en direct · arabe → français</small></h1>
+    <span id="statusChip"><span id="dot"></span><span id="statusTxt">Prêt</span></span>
+    <button id="gearBtn" aria-label="Réglages">⚙</button>
+  </header>
+
+  <div id="banner" role="status"></div>
+
+  <div id="feed">
+    <div id="empty">
+      <b>Prêt pour la jumu'a.</b>
+      <ol>
+        <li>Pose le téléphone micro vers l'imam (ou un haut-parleur).</li>
+        <li>Appuie sur le bouton vert : l'app enregistre par tranches de 15 s.</li>
+        <li>Chaque tranche est transcrite et traduite en français, avec 15 à 25 s de décalage.</li>
+      </ol>
+      L'écran reste allumé pendant l'écoute. Ne verrouille pas le téléphone : cela couperait le micro.
+    </div>
+  </div>
+
+  <div id="progressWrap" hidden><div id="progress"></div></div>
+
+  <div id="dock">
+    <div class="side"><span class="k">Durée</span><span class="v" id="timer">00:00</span></div>
+    <button id="micBtn" aria-label="Démarrer l'écoute">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm6-4a6 6 0 0 1-12 0H4a8 8 0 0 0 7 7.94V22h2v-3.06A8 8 0 0 0 20 11h-2Z"/></svg>
+    </button>
+    <div class="side" style="text-align:left"><span class="k">Passages</span><span class="v" id="count">0</span></div>
+  </div>
+</div>
+
+<div id="sheet">
+  <div id="sheetCard">
+    <h2>Réglages</h2>
+    <div class="row">
+      <span class="lab">Taille du texte</span>
+      <span class="seg" id="sizeSeg">
+        <button data-s="0.85">A</button><button data-s="1" class="on">A</button><button data-s="1.25">A</button><button data-s="1.5">A</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="lab">Afficher l'arabe<small>Transcription originale au-dessus de la traduction</small></span>
+      <button class="switch" id="arSwitch" role="switch" aria-checked="false" aria-label="Afficher l'arabe"></button>
+    </div>
+    <div class="row">
+      <span class="lab">Modèle<small>« Rapide » : léger et économe (recommandé). « Soignée » : plus précis.</small></span>
+      <span class="seg" id="tierSeg">
+        <button data-t="lite" class="on">Rapide</button><button data-t="full">Soignée</button>
+      </span>
+    </div>
+    <div class="row" style="flex-direction:column;align-items:stretch">
+      <span class="lab">Clé API Gemini<small>Stockée uniquement dans ce navigateur</small></span>
+      <input id="keyInput2" type="password" placeholder="AIza…" autocomplete="off">
+    </div>
+    <div class="actions">
+      <button id="saveBtn">Sauvegarder le texte (.txt)</button>
+      <button id="clearBtn" class="danger">Effacer la séance</button>
+    </div>
+    <p class="note">Tranches de 15 s envoyées à l'API Gemini (palier gratuit largement suffisant pour une khutba par semaine). Les silences sont détectés et ignorés pour économiser les appels. Rapproche-toi d'un haut-parleur pour une meilleure reconnaissance.</p>
+    <button id="closeSheet">Fermer</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const feed=$("feed"),empty=$("empty"),micBtn=$("micBtn"),statusTxt=$("statusTxt"),dot=$("dot"),
+      banner=$("banner"),progress=$("progress"),progressWrap=$("progressWrap"),
+      countEl=$("count"),timerEl=$("timer");
+
+const CHUNK_SECS=15, TARGET_HZ=16000, SILENCE_RMS=0.0045;
+const MODELS={lite:"gemini-2.5-flash-lite",full:"gemini-2.5-flash"};
+
+/* ---------- settings ---------- */
+let scale=1, showAr=false, tier="lite", apiKey="";
+try{
+  const s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
+  if(s.scale)scale=s.scale; if(s.showAr)showAr=true; if(s.tier==="full")tier="full";
+  apiKey=localStorage.getItem("tk-key")||"";
+}catch(e){}
+function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier}));
+  localStorage.setItem("tk-key",apiKey)}catch(e){}}
+function applySettings(){
+  document.documentElement.style.setProperty("--scale",scale);
+  document.body.classList.toggle("showAr",showAr);
+  const sw=$("arSwitch"); sw.classList.toggle("on",showAr); sw.setAttribute("aria-checked",String(showAr));
+  for(const b of $("sizeSeg").children) b.classList.toggle("on",Number(b.dataset.s)===scale);
+  for(const b of $("tierSeg").children) b.classList.toggle("on",b.dataset.t===tier);
+  $("keyInput2").value=apiKey;
+}
+
+/* ---------- UI helpers ---------- */
+function setStatus(t,mode){ statusTxt.textContent=t;
+  dot.className = mode==="on"?"on" : mode==="warn"?"warn" : ""; }
+let bannerSticky=false;
+function showBanner(txt,kind,sticky){ banner.textContent=txt;
+  banner.className="show"+(kind?" "+kind:""); bannerSticky=!!sticky; }
+function hideBanner(force){ if(bannerSticky&&!force)return; banner.className=""; banner.textContent=""; }
+function autoscroll(){ if(feed.scrollHeight-feed.scrollTop-feed.clientHeight<140) feed.scrollTop=feed.scrollHeight; }
+function fmt(s){const m=Math.floor(s/60),x=s%60;return String(m).padStart(2,"0")+":"+String(x).padStart(2,"0")}
+
+/* ---------- setup screen ---------- */
+function boot(){
+  const hasKey=!!apiKey;
+  $("setup").hidden=hasKey; $("app").hidden=!hasKey;
+  applySettings();
+}
+$("keyGo").addEventListener("click",async()=>{
+  const k=$("keyInput").value.trim();
+  const err=$("keyErr"); err.textContent="";
+  if(!/^AIza[\w-]{20,}$/.test(k)){ err.textContent="Cette clé ne ressemble pas à une clé Gemini (elle commence par AIza…)."; return; }
+  $("keyGo").disabled=true; $("keyGo").textContent="Vérification…";
+  try{
+    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODELS.lite+":generateContent?key="+encodeURIComponent(k),{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({contents:[{parts:[{text:"Réponds uniquement : ok"}]}]})});
+    if(!r.ok){ const j=await r.json().catch(()=>({}));
+      err.textContent="Clé refusée par Google ("+r.status+"). "+(j.error&&j.error.message?j.error.message.slice(0,140):""); }
+    else{ apiKey=k; persist(); boot(); }
+  }catch(e){ err.textContent="Impossible de joindre l'API (connexion ?). Réessaie."; }
+  $("keyGo").disabled=false; $("keyGo").textContent="Vérifier et commencer";
+});
+
+/* ---------- session state ---------- */
+let listening=false, elapsed=0, startedAt=null, tick=null, wakeLock=null;
+let stream=null, ctx=null, srcNode=null, procNode=null;
+let buf=[], bufSamples=0, chunkStartT=0, chunkDeadline=0, progTick=null;
+let entries=[], queue=[], pumping=false;
+
+function startTimer(){ startedAt=Date.now()-elapsed*1000;
+  tick=setInterval(()=>{elapsed=Math.round((Date.now()-startedAt)/1000);timerEl.textContent=fmt(elapsed)},1000)}
+function stopTimer(){ clearInterval(tick); tick=null; }
+async function grabWake(){ try{ wakeLock=await navigator.wakeLock.request("screen");
+  wakeLock.addEventListener("release",()=>{wakeLock=null}); }catch(e){} }
+function dropWake(){ try{wakeLock&&wakeLock.release()}catch(e){} wakeLock=null; }
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&listening&&!wakeLock)grabWake(); });
+
+/* ---------- audio engine ---------- */
+async function startListening(){
+  hideBanner();
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!AC){
+    showBanner("Ce navigateur ne permet pas la prise de son. Utilise Safari (iPhone) ou Chrome (Android).","err",true); return;
+  }
+  try{ ctx=new AC(); }catch(e){ showBanner("Audio indisponible ("+e.message+").","err"); return; }
+  try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
+  catch(e){
+    ctx.close().catch(()=>{}); ctx=null;
+    if(e&&(e.name==="NotAllowedError"||e.name==="SecurityError"))
+      showBanner("Micro refusé. Autorise le micro pour ce site dans les réglages du navigateur, puis réessaie.","err");
+    else showBanner("Micro inaccessible ("+(e&&e.name||"erreur")+").","err");
+    return;
+  }
+  await ctx.resume().catch(()=>{});
+  srcNode=ctx.createMediaStreamSource(stream);
+  procNode=ctx.createScriptProcessor(4096,1,1);
+  buf=[]; bufSamples=0; chunkStartT=elapsed;
+  procNode.onaudioprocess=e=>{
+    const d=e.inputBuffer.getChannelData(0);
+    buf.push(new Float32Array(d)); bufSamples+=d.length;
+    if(bufSamples>=ctx.sampleRate*CHUNK_SECS) flushChunk();
+  };
+  srcNode.connect(procNode); procNode.connect(ctx.destination);
+  listening=true; micBtn.classList.add("stop"); micBtn.setAttribute("aria-label","Arrêter l'écoute");
+  setStatus("Écoute…","on"); startTimer(); grabWake();
+  chunkDeadline=Date.now()+CHUNK_SECS*1000;
+  progressWrap.hidden=false;
+  progTick=setInterval(()=>{ const s=Math.max(0,Math.ceil((chunkDeadline-Date.now())/1000));
+    progress.textContent="🎙 Enregistrement — prochain envoi dans "+s+" s"; },500);
+}
+
+function stopListening(){
+  listening=false;
+  try{procNode&&procNode.disconnect()}catch(e){} try{srcNode&&srcNode.disconnect()}catch(e){}
+  try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}
+  try{ctx&&ctx.close()}catch(e){}
+  procNode=srcNode=stream=ctx=null;
+  if(bufSamples>TARGET_HZ) flushChunkFinal();
+  buf=[]; bufSamples=0;
+  stopTimer(); dropWake(); clearInterval(progTick);
+  progressWrap.hidden=true;
+  micBtn.classList.remove("stop"); micBtn.setAttribute("aria-label","Démarrer l'écoute");
+  setStatus(entries.length?"En pause":"Prêt");
+}
+let lastRate=48000;
+function takeBuffer(){ const parts=buf; const rate=ctx?ctx.sampleRate:lastRate; lastRate=rate;
+  buf=[]; bufSamples=0; const t=chunkStartT; chunkStartT=elapsed;
+  chunkDeadline=Date.now()+CHUNK_SECS*1000;
+  return {parts,rate,t}; }
+function flushChunk(){ processChunk(takeBuffer()); }
+function flushChunkFinal(){ const snap={parts:buf,rate:lastRate,t:chunkStartT}; buf=[]; bufSamples=0; processChunk(snap); }
+
+function processChunk(snap){
+  let n=0; for(const p of snap.parts)n+=p.length;
+  if(!n)return;
+  const all=new Float32Array(n); let o=0;
+  for(const p of snap.parts){all.set(p,o);o+=p.length}
+  let sum=0; for(let i=0;i<n;i+=4)sum+=all[i]*all[i];
+  const rms=Math.sqrt(sum/(n/4));
+  if(rms<SILENCE_RMS)return; // silence : pas d'appel API
+  const wav=encodeWav(downsample(all,snap.rate,TARGET_HZ),TARGET_HZ);
+  addEntry(wav,snap.t);
+}
+function downsample(data,from,to){
+  if(from===to)return data;
+  const ratio=from/to, n=Math.floor(data.length/ratio), out=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const a=Math.floor(i*ratio), b=Math.min(data.length,Math.floor((i+1)*ratio));
+    let s=0; for(let j=a;j<b;j++)s+=data[j];
+    out[i]=s/Math.max(1,b-a);
+  }
+  return out;
+}
+function encodeWav(samples,rate){
+  const buf=new ArrayBuffer(44+samples.length*2), v=new DataView(buf);
+  const ws=(off,s)=>{for(let i=0;i<s.length;i++)v.setUint8(off+i,s.charCodeAt(i))};
+  ws(0,"RIFF"); v.setUint32(4,36+samples.length*2,true); ws(8,"WAVE"); ws(12,"fmt ");
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,rate,true); v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+  ws(36,"data"); v.setUint32(40,samples.length*2,true);
+  let off=44;
+  for(let i=0;i<samples.length;i++,off+=2){
+    const s=Math.max(-1,Math.min(1,samples[i]));
+    v.setInt16(off,s<0?s*0x8000:s*0x7FFF,true);
+  }
+  return buf;
+}
+function b64(buf){
+  const bytes=new Uint8Array(buf); let bin="";
+  for(let i=0;i<bytes.length;i+=0x8000)
+    bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));
+  return btoa(bin);
+}
+
+/* ---------- entries & translation ---------- */
+micBtn.addEventListener("click",()=>{ listening?stopListening():startListening(); });
+
+function addEntry(wav,t){
+  empty.hidden=true;
+  const div=document.createElement("div"); div.className="entry";
+  const arEl=document.createElement("div"); arEl.className="ar";
+  const frEl=document.createElement("div"); frEl.className="fr pending"; frEl.textContent="…";
+  div.append(arEl,frEl); feed.append(div);
+  const entry={wav,t,ar:"",fr:"",arEl,frEl,div,tries:0};
+  entries.push(entry); countEl.textContent=String(entries.length);
+  autoscroll(); queue.push(entry); pump();
+}
+
+function buildPrompt(entry){
+  const prev=entries.filter(e=>e.fr&&e!==entry).slice(-2);
+  const ctx=prev.map(e=>e.fr).join("\n");
+  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un extrait de 15 secondes de la parole de l'imam : arabe littéraire ou dialecte maghrébin (tunisien, algérien, marocain), parfois mêlé de français. L'extrait peut commencer ou finir au milieu d'une phrase : transcris et traduis ce qui est audible, sans inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
+    +(ctx?"\nContexte (traduction des extraits précédents) :\n"+ctx+"\n":"")
+    +'\nRéponds UNIQUEMENT avec un objet JSON : {"ar": "transcription arabe", "fr": "traduction française"}. Si rien d\'intelligible n\'est audible, réponds {"ar": "", "fr": ""}.';
+}
+
+async function pump(){
+  if(pumping)return; pumping=true;
+  while(queue.length){
+    const entry=queue.shift();
+    setStatus(listening?"Écoute + traduction…":"Traduction…",listening?"on":"");
+    await translate(entry);
+    autoscroll();
+  }
+  pumping=false;
+  setStatus(listening?"Écoute…":(entries.length?"En pause":"Prêt"),listening?"on":"");
+}
+
+async function translate(entry){
+  entry.tries++;
+  try{
+    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODELS[tier]+":generateContent?key="+encodeURIComponent(apiKey),{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        contents:[{parts:[{text:buildPrompt(entry)},{inline_data:{mime_type:"audio/wav",data:b64(entry.wav)}}]}],
+        generationConfig:{temperature:0.2,response_mime_type:"application/json"}
+      })});
+    if(r.status===429){
+      if(entry.tries<2){ showBanner("Limite de l'API atteinte — nouvel essai dans 20 s…","warn");
+        await new Promise(res=>setTimeout(res,20000)); hideBanner(); return translate(entry); }
+      throw {friendly:"Limite de l'API Gemini atteinte. Attends une minute puis réessaie."};
+    }
+    if(r.status===400||r.status===403){ const j=await r.json().catch(()=>({}));
+      throw {friendly:"Clé API refusée ("+r.status+"). Vérifie-la dans les réglages ⚙.",detail:j}; }
+    if(!r.ok) throw {friendly:"Erreur de l'API ("+r.status+")."};
+    const j=await r.json();
+    let txt=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("");
+    txt=txt.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
+    let parsed; try{ parsed=JSON.parse(txt); }catch(e){
+      const m=txt.match(/\{[\s\S]*\}/); parsed=m?JSON.parse(m[0]):{ar:"",fr:txt.trim()};
+    }
+    entry.ar=String(parsed.ar||"").trim(); entry.fr=String(parsed.fr||"").trim();
+    if(!entry.fr&&!entry.ar){ // rien d'intelligible : retirer l'entrée
+      entry.div.remove();
+      entries.splice(entries.indexOf(entry),1);
+      countEl.textContent=String(entries.length);
+      if(!entries.length)empty.hidden=false;
+      return;
+    }
+    entry.arEl.textContent=entry.ar;
+    entry.frEl.textContent=entry.fr||"(inaudible)";
+    entry.frEl.className="fr";
+    delete entry.wav; // libère la mémoire
+  }catch(e){
+    entry.frEl.className="fr errline";
+    entry.frEl.textContent="⚠ "+(e&&e.friendly?e.friendly:"Connexion interrompue.");
+    const b=document.createElement("button"); b.className="retry"; b.textContent="Réessayer";
+    b.onclick=()=>{ b.remove(); entry.tries=0; entry.frEl.className="fr pending"; entry.frEl.textContent="…";
+      queue.push(entry); pump(); };
+    entry.div.append(b);
+  }
+}
+
+/* ---------- settings sheet ---------- */
+const sheet=$("sheet");
+$("gearBtn").onclick=()=>sheet.classList.add("open");
+$("closeSheet").onclick=()=>{ sheet.classList.remove("open");
+  const k=$("keyInput2").value.trim(); if(k&&k!==apiKey){apiKey=k;persist();} };
+sheet.addEventListener("click",e=>{ if(e.target===sheet)sheet.classList.remove("open"); });
+$("sizeSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
+  scale=Number(b.dataset.s); persist(); applySettings(); });
+$("tierSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
+  tier=b.dataset.t; persist(); applySettings(); });
+$("arSwitch").onclick=()=>{ showAr=!showAr; persist(); applySettings(); };
+
+$("saveBtn").onclick=()=>{
+  if(!entries.length){ showBanner("Rien à sauvegarder pour l'instant.","warn"); sheet.classList.remove("open"); return; }
+  const d=new Date(),p=n=>String(n).padStart(2,"0");
+  const body="Khutba du "+d.toLocaleDateString("fr-FR")+"\n\n"+
+    entries.map(e=>"["+fmt(e.t)+"]\n"+(e.ar?e.ar+"\n":"")+(e.fr||"")).join("\n\n");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([body],{type:"text/plain"}));
+  a.download="khutba-"+d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+".txt";
+  document.body.append(a); a.click(); a.remove();
+};
+
+let clearArmed=false;
+$("clearBtn").onclick=function(){
+  if(!clearArmed){ clearArmed=true; this.textContent="Confirmer l'effacement ?";
+    setTimeout(()=>{clearArmed=false;this.textContent="Effacer la séance"},4000); return; }
+  clearArmed=false; this.textContent="Effacer la séance";
+  entries=[]; queue.length=0; elapsed=0; timerEl.textContent="00:00"; countEl.textContent="0";
+  feed.querySelectorAll(".entry").forEach(n=>n.remove()); empty.hidden=false;
+  sheet.classList.remove("open"); hideBanner(true);
+};
+
+boot();
+if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
+</script>
+</body>
+</html>
