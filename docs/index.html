@@ -570,6 +570,8 @@ body.showAr .entry .labar{display:flex}
     <p class="note">L'audio est envoyé à l'API Gemini de Google par courts extraits, coupés aux pauses de l'imam. Les silences sont ignorés. Le palier gratuit suffit largement pour une khutba par semaine.</p>
     <div class="actions"><button id="diagBtn">Tester le mode instantané (diagnostic)</button></div>
     <pre id="diagOut" hidden></pre>
+    <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
+    <p class="note" id="verNote"></p>
     <button id="closeSheet">Fermer</button>
   </div>
 </div>
@@ -593,6 +595,7 @@ const feed=$("feed"),empty=$("empty"),micBtn=$("micBtn"),statusTxt=$("statusTxt"
    au plus tard à MAX_SECS (dans une salle très réverbérante, c'est MAX_SECS). */
 const MIN_SECS=8, MAX_SECS=15, PAUSE_MS=450, TARGET_HZ=16000, SILENCE_RMS=0.0018;
 const FINISH_LABEL="✓ Terminer la khutba";
+const APP_VERSION=21; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -1397,8 +1400,50 @@ $("clearBtn").onclick=function(){
   resetLive(); sheet.classList.remove("open");
 };
 
+/* ---------- mises à jour ----------
+   Compare la version affichée à celle du serveur (lue sans aucun cache). Si elle est
+   plus ancienne, recharge la page, sauf pendant une écoute ou une traduction en cours. */
+$("verNote").textContent="Version "+APP_VERSION;
+let lastUpdCheck=0;
+async function checkUpdate(manual){
+  const btn=$("updBtn");
+  if(manual){ btn.disabled=true; btn.textContent="Vérification…"; }
+  let result="same";
+  try{
+    const r=await fetch("index.html?u="+Date.now(),{cache:"no-store"});
+    if(!r.ok)throw 0;
+    const m=(await r.text()).match(/const APP_VERSION=(\d+)/);
+    const remote=m?Number(m[1]):0;
+    if(remote>APP_VERSION){
+      result="newer";
+      let done=""; try{done=sessionStorage.getItem("tk-upd")||""}catch(e){}
+      const busy=listening||pumping||finishing;
+      if(!busy&&(manual||done!==String(remote))){
+        try{sessionStorage.setItem("tk-upd",String(remote))}catch(e){}
+        try{ const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration(); if(reg)await reg.update(); }catch(e){}
+        location.replace(location.pathname+"?v="+remote); // adresse inédite : aucun cache ne peut répondre
+        return;
+      }
+      $("verNote").textContent="Version "+APP_VERSION+" · la version "+remote+" est disponible"
+        +(busy?" : elle s'installera à la prochaine ouverture.":".");
+    }
+  }catch(e){ result="error"; }
+  if(manual){
+    btn.disabled=false;
+    btn.textContent=result==="same"?"Tu as la dernière version ✓":result==="error"?"Vérification impossible (connexion ?)":"Vérifier les mises à jour";
+    if(result!=="newer")setTimeout(()=>{btn.textContent="Vérifier les mises à jour"},2600);
+  }
+}
+$("updBtn").onclick=()=>checkUpdate(true);
+function autoUpdate(){
+  if(Date.now()-lastUpdCheck<300000)return; // au plus toutes les 5 minutes
+  lastUpdCheck=Date.now(); checkUpdate(false);
+}
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible")autoUpdate(); });
+
 boot();
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
+autoUpdate();
 </script>
 </body>
 </html>
