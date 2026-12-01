@@ -246,6 +246,13 @@ body.showAr .entry .labar{display:flex}
 .seg{display:flex;border:1px solid var(--line2);border-radius:11px;overflow:hidden;flex:none;background:var(--card)}
 .seg button{background:transparent;border:none;color:var(--muted);padding:8px 14px;font-size:13px;cursor:pointer}
 .seg button.on{background:var(--cta);color:var(--cta-ink);font-weight:600}
+/* Taille du texte : chaque « A » montre la taille qu'il donne */
+#sizeSeg button{display:flex;align-items:center;justify-content:center;min-width:44px;height:40px;
+  padding:0 10px;line-height:1;font-weight:600}
+#sizeSeg button:nth-child(1){font-size:12px}
+#sizeSeg button:nth-child(2){font-size:16px}
+#sizeSeg button:nth-child(3){font-size:20px}
+#sizeSeg button:nth-child(4){font-size:25px}
 .switch{position:relative;width:48px;height:28px;flex:none;border-radius:999px;border:1px solid var(--line2);
   background:var(--card);cursor:pointer;transition:background .2s;padding:0}
 .switch::after{content:"";position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;
