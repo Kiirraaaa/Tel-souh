@@ -186,6 +186,15 @@ body.showAr .entry .labar{display:flex}
 #histView h2{font-size:21px;margin:4px 0 14px}
 .histCard{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:13px 16px;
   margin-bottom:10px;cursor:pointer}
+/* Glisser vers la gauche (ou appui long) découvre le bouton Supprimer, comme dans Mail. */
+.histRow{position:relative;overflow:hidden;margin-bottom:10px;border-radius:16px}
+.histRow .histCard{margin-bottom:0;transform:translateX(var(--tx,0px));transition:transform .22s;
+  touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.histDel{position:absolute;top:0;right:0;bottom:0;width:92px;border:none;background:var(--danger);color:#fff;
+  font-weight:700;font-size:13px;cursor:pointer;border-radius:0 16px 16px 0;
+  transform:translateX(calc(92px + var(--tx,0px)));transition:transform .22s}
+.histRow.dragging .histCard,.histRow.dragging .histDel{transition:none}
+#histHint{font-size:12px;color:var(--faint);margin:-8px 0 12px}
 .histCard .dblock{display:none}
 .histCard .hd{display:flex;align-items:center;gap:8px}
 .histCard .hd b{font-size:14.5px;min-width:0}
@@ -385,6 +394,8 @@ body.showAr .entry .labar{display:flex}
 :root.v2 #histView h2{font-family:var(--font-d);font-weight:600;font-size:27px}
 :root.v2 .histCard{background:none;border:none;border-top:1px solid var(--line);border-radius:0;padding:14px 2px;margin:0;
   display:grid;grid-template-columns:50px 1fr;column-gap:14px;align-items:center}
+:root.v2 .histRow{margin:0;border-radius:0}
+:root.v2 .histDel{border-radius:0;font-size:11.5px;letter-spacing:1.2px;text-transform:uppercase}
 :root.v2 .histCard .dblock{display:flex;flex-direction:column;align-items:center;line-height:1.05}
 :root.v2 .histCard .dblock b{font-family:var(--font-d);font-size:25px;font-weight:600;color:var(--gold)}
 :root.v2 .histCard .dblock span{font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--faint)}
@@ -498,6 +509,7 @@ body.showAr .entry .labar{display:flex}
     <div id="histView">
       <h2>Historique</h2>
       <button id="histBack">← Retour à la liste</button>
+      <p id="histHint" hidden>Glisse une khutba vers la gauche, ou reste appuyé dessus, pour la supprimer.</p>
       <div id="histList"></div>
       <div id="histDetail"></div>
     </div>
@@ -1149,7 +1161,7 @@ async function shareKhutba(s,btn){
 function renderHist(){
   const list=$("histList"),det=$("histDetail");
   det.innerHTML=""; $("histBack").classList.remove("show"); list.hidden=false;
-  list.innerHTML="";
+  list.innerHTML=""; $("histHint").hidden=true;
   const items=[];
   if(entries.length)items.push({cur:true,s:sessionData()});
   for(const s of loadArchive().slice().reverse())items.push({cur:false,s});
@@ -1174,13 +1186,75 @@ function renderHist(){
     const sub=document.createElement("div"); sub.className="sub";
     sub.textContent=n+(n>1?" passages · ":" passage · ")+fmt(s.elapsed||0)+(s.summary?" · résumé ✓":"");
     body.append(hd,sub); c.append(db,body);
-    c.onclick=()=>{ it.cur?setTab("live"):showHistDetail(s); };
-    list.append(c);
+    const row=document.createElement("div"); row.className="histRow";
+    row.append(c);
+    if(it.cur){ c.onclick=()=>setTab("live"); }
+    else{
+      const del=document.createElement("button"); del.className="histDel"; del.textContent="Supprimer";
+      let gone=false;
+      const doDelete=()=>{ if(gone)return; gone=true;
+        saveArchive(loadArchive().filter(x=>sid(x)!==sid(s))); renderHist(); };
+      // On réagit à l'appui lui-même : après un glissé tactile, le navigateur
+      // n'émet pas toujours le « clic » qui devrait suivre.
+      del.addEventListener("pointerup",e=>{ if(!e.button)doDelete(); });
+      del.onclick=e=>{ if(e.detail===0)doDelete(); }; // activation au clavier
+      row.append(del);
+      swipeable(row,c,()=>showHistDetail(s));
+      c.tabIndex=0; c.setAttribute("role","button");
+      c.addEventListener("keydown",e=>{ if(e.key==="Enter")showHistDetail(s); });
+    }
+    list.append(row);
   }
+  $("histHint").hidden=!items.some(it=>!it.cur);
+}
+function closeRows(except){
+  document.querySelectorAll(".histRow.open").forEach(r=>{
+    if(r!==except){ r.classList.remove("open"); r.style.setProperty("--tx","0px"); } });
+}
+/* Rend une ligne glissable. Tous les gestes passent par les événements de pointeur :
+   glissé à gauche ou appui long pour découvrir « Supprimer », appui simple pour
+   ouvrir (onTap), ou pour refermer une ligne restée ouverte. */
+function swipeable(row,card,onTap){
+  const W=92; let sx=0,sy=0,base=0,drag=false,gesture=false,timer=null,pid=null;
+  const setTx=v=>row.style.setProperty("--tx",v+"px");
+  const open=()=>{ closeRows(row); row.classList.add("open"); setTx(-W); };
+  const close=()=>{ row.classList.remove("open"); setTx(0); };
+  card.addEventListener("pointerdown",e=>{
+    if(e.button)return;
+    sx=e.clientX; sy=e.clientY; base=row.classList.contains("open")?-W:0;
+    drag=false; gesture=false; pid=e.pointerId;
+    clearTimeout(timer);
+    timer=setTimeout(()=>{ if(!drag&&pid!==null){ gesture=true; open(); } },550); // appui long
+  });
+  card.addEventListener("pointermove",e=>{
+    if(pid!==e.pointerId)return;
+    const dx=e.clientX-sx, dy=e.clientY-sy;
+    if(!drag){
+      if(Math.abs(dx)>8&&Math.abs(dx)>Math.abs(dy)){
+        drag=true; gesture=true; clearTimeout(timer); row.classList.add("dragging");
+        try{card.setPointerCapture(pid)}catch(err){}
+      }else if(Math.abs(dy)>8){ clearTimeout(timer); pid=null; return; } // défilement vertical
+    }
+    if(drag)setTx(Math.max(-W-24,Math.min(0,base+dx)));
+  });
+  const end=e=>{
+    clearTimeout(timer);
+    const tap=e.type==="pointerup"&&pid===e.pointerId&&!drag&&!gesture;
+    if(drag){ row.classList.remove("dragging");
+      (parseFloat(row.style.getPropertyValue("--tx"))||0)<-W/2?open():close(); }
+    drag=false; gesture=false; pid=null;
+    if(tap){
+      if(row.classList.contains("open"))close();
+      else{ closeRows(); onTap(); }
+    }
+  };
+  card.addEventListener("pointerup",end);
+  card.addEventListener("pointercancel",end);
+  card.addEventListener("contextmenu",e=>{ e.preventDefault(); gesture=true; open(); });
 }
 function showHistDetail(s,note){
   const list=$("histList"),det=$("histDetail");
-  list.hidden=true; $("histBack").classList.add("show");
+  list.hidden=true; $("histHint").hidden=true; $("histBack").classList.add("show");
   det.innerHTML="";
   const n=s.entries.length;
   const head=document.createElement("div"); head.className="dhead";
