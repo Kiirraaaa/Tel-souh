@@ -615,10 +615,6 @@ body.showAr .entry .labar{display:flex}
         <button id="keyCancel">Annuler</button>
       </div>
     </div>
-    <div class="actions">
-      <button id="saveBtn">Exporter la séance (.txt)</button>
-      <button id="clearBtn" class="danger">Effacer la séance</button>
-    </div>
     <p class="note">L'audio est envoyé à l'API Gemini de Google par courts extraits, coupés aux pauses de l'imam. Les silences sont ignorés. Le palier gratuit suffit largement pour une khutba par semaine.</p>
     <div class="actions"><button id="diagBtn">Tester le mode instantané (diagnostic)</button></div>
     <pre id="diagOut" hidden></pre>
@@ -675,7 +671,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=31; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=32; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -1136,7 +1132,10 @@ function sessionData(){
     entries:entries.filter(e=>e.fr||e.ar).map(e=>({t:e.t,ar:e.ar,fr:e.fr,refs:e.refs||[]})),
     summary:summaryText};
 }
-function saveSession(){ try{ localStorage.setItem("tk-session",JSON.stringify(sessionData())); }catch(e){} }
+function saveSession(){
+  const s=sessionData();
+  try{ if(s.entries.length)localStorage.setItem("tk-session",JSON.stringify(s)); else localStorage.removeItem("tk-session"); }catch(e){}
+}
 function loadArchive(){ try{return JSON.parse(localStorage.getItem("tk-archive")||"[]")}catch(e){return[]} }
 function saveArchive(a){ try{localStorage.setItem("tk-archive",JSON.stringify(a.slice(-30)))}catch(e){} }
 function sid(s){ return s.id||s.d; }
@@ -1395,25 +1394,28 @@ function renderHist(){
     body.append(hd,sub); c.append(db,body);
     const row=document.createElement("div"); row.className="histRow";
     row.append(c);
-    if(it.cur){ c.onclick=()=>setTab("live"); }
-    else{
-      const del=document.createElement("button"); del.className="histDel"; del.setAttribute("aria-label","Supprimer");
-      del.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-trash"/></svg>';
-      let gone=false;
-      const doDelete=()=>{ if(gone)return; gone=true;
-        saveArchive(loadArchive().filter(x=>sid(x)!==sid(s))); renderHist(); };
-      // On réagit à l'appui lui-même : après un glissé tactile, le navigateur
-      // n'émet pas toujours le « clic » qui devrait suivre.
-      del.addEventListener("pointerup",e=>{ if(!e.button)doDelete(); });
-      del.onclick=e=>{ if(e.detail===0)doDelete(); }; // activation au clavier
-      row.append(del);
-      swipeable(row,c,()=>showHistDetail(s));
-      c.tabIndex=0; c.setAttribute("role","button");
-      c.addEventListener("keydown",e=>{ if(e.key==="Enter")showHistDetail(s); });
-    }
+    // Toutes les lignes se suppriment par le même geste. Pour la séance en cours,
+    // supprimer revient à l'abandonner sans la ranger dans l'Historique.
+    const open=()=>{ it.cur?setTab("live"):showHistDetail(s); };
+    const del=document.createElement("button"); del.className="histDel";
+    del.setAttribute("aria-label",it.cur?"Abandonner la séance en cours":"Supprimer");
+    del.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-trash"/></svg>';
+    let gone=false;
+    const doDelete=()=>{ if(gone)return; gone=true;
+      if(it.cur){ if(listening)stopListening(); try{localStorage.removeItem("tk-session")}catch(e){} resetLive(); }
+      else saveArchive(loadArchive().filter(x=>sid(x)!==sid(s)));
+      renderHist(); };
+    // On réagit à l'appui lui-même : après un glissé tactile, le navigateur
+    // n'émet pas toujours le « clic » qui devrait suivre.
+    del.addEventListener("pointerup",e=>{ if(!e.button)doDelete(); });
+    del.onclick=e=>{ if(e.detail===0)doDelete(); }; // activation au clavier
+    row.append(del);
+    swipeable(row,c,open);
+    c.tabIndex=0; c.setAttribute("role","button");
+    c.addEventListener("keydown",e=>{ if(e.key==="Enter")open(); });
     list.append(row);
   }
-  $("histHint").hidden=!items.some(it=>!it.cur);
+  $("histHint").hidden=false;
 }
 function closeRows(except){
   document.querySelectorAll(".histRow.open").forEach(r=>{
@@ -1674,19 +1676,6 @@ $("swap").onclick=()=>{
 };
 langSheet.addEventListener("click",e=>{ if(e.target===langSheet)langSheet.classList.remove("open"); });
 
-$("saveBtn").onclick=()=>{
-  if(!entries.length){ showBanner("Rien à exporter pour l'instant.","warn"); sheet.classList.remove("open"); return; }
-  exportTxt(sessionData());
-};
-let clearArmed=false;
-$("clearBtn").onclick=function(){
-  if(!clearArmed){ clearArmed=true; this.textContent="Confirmer l'effacement ?";
-    setTimeout(()=>{clearArmed=false;this.textContent="Effacer la séance"},4000); return; }
-  clearArmed=false; this.textContent="Effacer la séance";
-  if(listening)stopListening();
-  try{localStorage.removeItem("tk-session")}catch(e){}
-  resetLive(); sheet.classList.remove("open");
-};
 
 /* ---------- mises à jour ----------
    Compare la version affichée à celle du serveur (lue sans aucun cache). Si elle est
