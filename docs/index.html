@@ -238,6 +238,12 @@ body.showAr .entry .labar{display:flex}
   padding:10px max(20px,env(safe-area-inset-left,0px)) calc(20px + env(safe-area-inset-bottom,0px));
   max-height:85%;overflow-y:auto}
 #sheetCard .grab{width:38px;height:4px;border-radius:2px;background:var(--line2);margin:4px auto 14px}
+/* Zone du haut des panneaux : on la tire vers le bas pour fermer. */
+.sheetHead{touch-action:none;cursor:grab;margin-top:-10px;padding-top:10px;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@keyframes sheetUp{from{transform:translateY(36px);opacity:.5}to{transform:none;opacity:1}}
+#sheet.open #sheetCard,#langSheet.open #langCard{animation:sheetUp .24s ease-out}
+@media (prefers-reduced-motion: reduce){#sheet.open #sheetCard,#langSheet.open #langCard{animation:none}}
 #sheetCard h2{margin:0 0 12px;font-size:17px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:12px;border-top:1px solid var(--line)}
 .row:first-of-type{border-top:none}
@@ -531,8 +537,10 @@ body.showAr .entry .labar{display:flex}
 
 <div id="sheet">
   <div id="sheetCard">
-    <div class="grab"></div>
-    <h2>Réglages</h2>
+    <div class="sheetHead" id="sheetHead">
+      <div class="grab"></div>
+      <h2>Réglages</h2>
+    </div>
     <div class="row">
       <span class="lab2">Apparence<small>Tu peux revenir à l'ancienne à tout moment</small></span>
       <span class="seg" id="skinSeg">
@@ -578,8 +586,10 @@ body.showAr .entry .labar{display:flex}
 
 <div id="langSheet">
   <div id="langCard">
-    <div class="grab"></div>
-    <h2 id="langTitle">Langue</h2>
+    <div class="sheetHead" id="langHead">
+      <div class="grab"></div>
+      <h2 id="langTitle">Langue</h2>
+    </div>
     <div id="langList"></div>
   </div>
 </div>
@@ -595,7 +605,7 @@ const feed=$("feed"),empty=$("empty"),micBtn=$("micBtn"),statusTxt=$("statusTxt"
    au plus tard à MAX_SECS (dans une salle très réverbérante, c'est MAX_SECS). */
 const MIN_SECS=8, MAX_SECS=15, PAUSE_MS=450, TARGET_HZ=16000, SILENCE_RMS=0.0018;
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=21; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=22; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -1309,9 +1319,43 @@ $("histBack").onclick=()=>renderHist();
 
 /* ---------- réglages ---------- */
 const sheet=$("sheet");
-$("closeSheet").onclick=()=>{ sheet.classList.remove("open");
-  const k=$("keyInput2").value.trim(); if(k&&k!==apiKey){apiKey=k;persist();} };
-sheet.addEventListener("click",e=>{ if(e.target===sheet)sheet.classList.remove("open"); });
+function closeSettings(){
+  sheet.classList.remove("open");
+  const k=$("keyInput2").value.trim(); if(k&&k!==apiKey){apiKey=k;persist();}
+}
+$("closeSheet").onclick=closeSettings;
+sheet.addEventListener("click",e=>{ if(e.target===sheet)closeSettings(); });
+/* Tirer le haut d'un panneau vers le bas pour le fermer : il suit le doigt, se ferme
+   au-delà de 90 px ou sur un geste vif, et revient en place sinon. */
+function dismissable(card,head,onClose){
+  let sy=0,dy=0,pid=null,t0=0;
+  head.addEventListener("pointerdown",e=>{
+    if(e.button)return;
+    pid=e.pointerId; sy=e.clientY; dy=0; t0=Date.now();
+    card.style.animation="none"; card.style.transition="none";
+    try{head.setPointerCapture(pid)}catch(err){}
+  });
+  head.addEventListener("pointermove",e=>{
+    if(pid!==e.pointerId)return;
+    dy=Math.max(0,e.clientY-sy); card.style.transform="translateY("+dy+"px)";
+  });
+  const end=e=>{
+    if(pid!==e.pointerId)return; pid=null;
+    const quick=dy>30&&dy/Math.max(1,Date.now()-t0)>0.5;
+    card.style.transition="transform .2s ease";
+    if(e.type==="pointerup"&&(dy>90||quick)){
+      card.style.transform="translateY(100%)";
+      setTimeout(()=>{ onClose(); card.style.transition=""; card.style.transform=""; card.style.animation=""; },200);
+    }else{
+      card.style.transform="";
+      setTimeout(()=>{ card.style.transition=""; card.style.animation=""; },220);
+    }
+  };
+  head.addEventListener("pointerup",end);
+  head.addEventListener("pointercancel",end);
+}
+dismissable($("sheetCard"),$("sheetHead"),closeSettings);
+dismissable($("langCard"),$("langHead"),()=>$("langSheet").classList.remove("open"));
 $("skinSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
   skin=b.dataset.k; persist(); applySettings(); });
 $("sizeSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
