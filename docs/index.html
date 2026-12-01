@@ -13,10 +13,15 @@
 <meta name="apple-mobile-web-app-title" content="Tarjama">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Amiri:wght@400;700&display=swap">
+<script>
+/* Apparence choisie, appliquée avant le premier affichage (« Nouvelle » par défaut) */
+try{var _s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
+  if(_s.skin!=="classic")document.documentElement.classList.add("v2")}
+catch(e){document.documentElement.classList.add("v2")}
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Amiri:wght@400;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&display=swap">
 <style>
-/* Style inspiré de Clear Khutbah : vert riche (pas noir), cartes bordées
-   or (arabe) et vert (français), gros micro sauge, barre d'onglets. */
+/* ================= Apparence « Classique » ================= */
 :root{
   /* palette du logo : vert profond #0d2a1b->#071710, or #f0d49a->#c89d52 */
   --bg0:#07170e; --bg1:#0f2e1f;
@@ -59,7 +64,6 @@ body{margin:0;color:var(--fg);font-family:var(--font);font-size:15px;line-height
 button{font-family:var(--font)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--cta);outline-offset:2px}
 
-/* ---------- header ---------- */
 header{display:flex;align-items:center;gap:11px;padding-block:12px 10px;flex:none}
 #mark{width:40px;height:40px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;
   background:radial-gradient(circle at 35% 30%,#1d4930,#0d2418);border:1.5px solid var(--gold-dim)}
@@ -75,7 +79,6 @@ h1{font-size:19px;font-weight:700;margin:0;letter-spacing:.2px}
 #dot.on{animation:pulse 1.5s ease-in-out infinite}
 @media (prefers-reduced-motion: reduce){#dot.on,#micBtn.stop::before,#micBtn.stop::after,.entry{animation:none!important}}
 
-/* ---------- bandeau langues ---------- */
 #langRow{display:flex;align-items:center;gap:10px;flex:none;margin-bottom:12px}
 .langBtn{flex:1;background:radial-gradient(circle at 35% 25%,#215536,var(--sage2));
   border:1px solid var(--gold-dim);border-radius:18px;padding:11px 10px;text-align:center;color:var(--fg)}
@@ -84,14 +87,12 @@ h1{font-size:19px;font-weight:700;margin:0;letter-spacing:.2px}
 #swap{width:38px;height:38px;flex:none;border-radius:50%;border:1px solid var(--line2);
   background:var(--card);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:16px}
 
-/* ---------- banner ---------- */
 #banner{display:none;flex:none;margin-bottom:10px;padding:11px 15px;border-radius:14px;font-size:13.5px;
   background:var(--card2);border:1px solid var(--line2);color:var(--fg)}
 #banner.show{display:block}
 #banner.warn{border-color:color-mix(in srgb,var(--warn) 55%,var(--line2))}
 #banner.err{border-color:color-mix(in srgb,var(--danger) 60%,var(--line2))}
 
-/* ---------- feed ---------- */
 #feed{flex:1;overflow-y:auto;min-height:0;padding-block:2px 10px;scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
 #empty{margin:7vh auto 0;max-width:30em;text-align:center}
 #empty .cres svg{width:56px;height:56px;filter:drop-shadow(0 6px 16px color-mix(in srgb,var(--gold) 45%,transparent))}
@@ -105,7 +106,7 @@ h1{font-size:19px;font-weight:700;margin:0;letter-spacing:.2px}
 .entry{margin-bottom:12px;background:var(--card);border:1.5px solid var(--line);border-radius:18px;
   padding:13px 16px 14px;animation:rise .4s cubic-bezier(.2,.8,.3,1)}
 body.showAr .entry:not(.summary){border-color:var(--gold-dim)}
-@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{transform:none}}
 .entry .meta{display:flex;align-items:center;gap:8px;margin-bottom:7px}
 .lab{font-size:11px;font-weight:700;letter-spacing:1.6px}
 .lab.ar{color:var(--gold)}
@@ -125,17 +126,18 @@ body.showAr .entry .labar{display:flex}
 @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 .entry .fr.errline{color:var(--danger);font-size:calc(1em * var(--scale,1))}
 .entry .refs{margin-top:9px;font-size:13px;font-style:italic;color:var(--cta);line-height:1.5}
+.entry .refs::before{content:"— "}
 .entry .retry{margin-top:8px;background:none;border:1px solid var(--line2);color:var(--muted);
   border-radius:10px;padding:5px 12px;font-size:12.5px;cursor:pointer}
 .entry.summary{border-color:var(--gold-dim);background:color-mix(in srgb,var(--gold) 7%,var(--card))}
 .entry.summary h3{font-size:12px;letter-spacing:1.6px;text-transform:uppercase;margin:0 0 8px;color:var(--gold)}
-#summaryBtn{flex:none;margin:0 auto 10px;display:none;background:color-mix(in srgb,var(--gold) 12%,transparent);
+.entry.summary .fr{font-size:calc(1.02em * var(--scale,1))}
+#finishBtn{flex:none;margin:0 auto 10px;display:none;background:color-mix(in srgb,var(--gold) 12%,transparent);
   border:1px solid var(--gold-dim);color:var(--gold);border-radius:999px;padding:10px 18px;
   font-size:13.5px;font-weight:600;cursor:pointer}
-#summaryBtn.show{display:block}
-#summaryBtn:disabled{opacity:.6}
+#finishBtn.show{display:block}
+#finishBtn:disabled{opacity:.6}
 
-/* ---------- micro + légende ---------- */
 #progressWrap{flex:none;min-height:1.4em;text-align:center}
 #progress{color:var(--faint);font-size:12.5px;font-variant-numeric:tabular-nums}
 #micRow{flex:none;display:flex;align-items:center;justify-content:center;gap:26px;padding-block:8px 2px}
@@ -160,16 +162,16 @@ body.showAr .entry .labar{display:flex}
 .side.right{text-align:right}
 #micCaption{flex:none;text-align:center;color:var(--muted);font-size:13.5px;padding-block:8px 10px}
 
-/* ---------- historique ---------- */
 #histView{flex:1;overflow-y:auto;min-height:0;padding-block:4px 10px;-webkit-overflow-scrolling:touch}
 #histView h2{font-size:21px;margin:4px 0 14px}
 .histCard{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:13px 16px;
   margin-bottom:10px;cursor:pointer}
+.histCard .dblock{display:none}
 .histCard .hd{display:flex;align-items:center;gap:8px}
-.histCard .hd b{font-size:14.5px}
-.histCard .hd .cur{font-size:10.5px;font-weight:700;letter-spacing:.6px;color:var(--cta);
+.histCard .hd b{font-size:14.5px;min-width:0}
+.histCard .hd .cur{font-size:10.5px;font-weight:700;letter-spacing:.6px;color:var(--cta);flex:none;
   background:color-mix(in srgb,var(--cta) 14%,transparent);border-radius:999px;padding:2px 8px}
-.histCard .hd span.when{margin-left:auto;font-size:12px;color:var(--faint)}
+.histCard .hd span.when{margin-left:auto;font-size:12px;color:var(--faint);flex:none}
 .histCard .sub{font-size:12.5px;color:var(--muted);margin-top:4px}
 #histEmpty{margin:10vh auto 0;max-width:26em;text-align:center;color:var(--muted)}
 #histEmpty .micGhost{width:84px;height:84px;margin:0 auto 14px;border-radius:50%;border:1.5px solid var(--line2);
@@ -179,8 +181,17 @@ body.showAr .entry .labar{display:flex}
 #histBack{display:none;margin-bottom:12px;background:var(--card);border:1px solid var(--line2);color:var(--fg);
   border-radius:999px;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
 #histBack.show{display:inline-block}
+.dhead{margin-bottom:12px}
+.dhead h3{font-size:19px;margin:0 0 3px;line-height:1.3}
+.dhead p{margin:0;font-size:12.5px;color:var(--muted)}
+.dhead p.note{color:var(--warn);margin-top:6px}
+.dactions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.dactions button{background:var(--card2);border:1px solid var(--line2);color:var(--fg);border-radius:999px;
+  padding:8px 15px;font-size:13px;font-weight:600;cursor:pointer}
+.dactions button.danger{color:var(--danger)}
+.dactions button.gold{color:var(--gold);border-color:var(--gold-dim)}
+.dactions button:disabled{opacity:.6}
 
-/* ---------- barre d'onglets ---------- */
 #tabbar{flex:none;display:flex;border-top:1px solid var(--line);
   background:color-mix(in srgb,var(--bg0) 92%,#000 4%);
   padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -188,10 +199,9 @@ body.showAr .entry .labar{display:flex}
   display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 4px 7px;cursor:pointer}
 #tabbar button svg{width:22px;height:22px}
 #tabbar button.on{color:var(--cta)}
-#tabbar button.on .bar{width:28px;height:3px;border-radius:2px;background:var(--cta);margin-top:2px}
 #tabbar button .bar{width:28px;height:3px;border-radius:2px;background:transparent;margin-top:2px}
+#tabbar button.on .bar{background:var(--cta)}
 
-/* ---------- sheet réglages ---------- */
 #sheet{display:none;position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.5)}
 #sheet.open{display:flex;align-items:flex-end;justify-content:center}
 #sheetCard{background:var(--bg0);border:1px solid var(--line2);border-bottom:none;
@@ -223,7 +233,6 @@ body.showAr .entry .labar{display:flex}
 #keyInput2{width:100%;background:var(--card);border:1px solid var(--line2);color:var(--fg);
   border-radius:12px;padding:12px;font-size:13px;margin-top:8px;font-family:monospace}
 
-/* ---------- setup ---------- */
 #setup{justify-content:center}
 #setupCard{max-width:460px;margin:0 auto;width:100%;background:var(--card);border:1.5px solid var(--line2);
   border-radius:24px;padding:28px 22px}
@@ -233,7 +242,6 @@ body.showAr .entry .labar{display:flex}
 #setupCard h1{font-size:24px;margin:0 0 6px}
 #setupCard p{color:var(--muted);font-size:14px;margin:.5em 0}
 #setupCard p b{color:var(--fg)}
-#setupCard a{color:var(--cta);font-weight:500}
 #setupCard ol{color:var(--muted);font-size:13.5px;padding-left:1.25em;margin:.6em 0}
 #setupCard ol li{margin-bottom:.45em}
 #getKey{display:block;text-align:center;margin-top:14px;background:color-mix(in srgb,var(--gold) 14%,transparent);
@@ -245,6 +253,115 @@ body.showAr .entry .labar{display:flex}
 #keyGo{margin-top:10px;width:100%;background:var(--cta);color:var(--cta-ink);border:none;border-radius:13px;
   padding:14px;font-size:15px;font-weight:700;cursor:pointer}
 #keyGo:disabled{opacity:.5}
+
+/* ================= Apparence « Nouvelle » : le manuscrit enluminé =================
+   Le texte traduit devient une page qu'on lit (serif de lecture, passage en cours
+   en pleine lumière, les précédents en retrait), filets et arcs dorés, zéro boîte. */
+:root.v2{
+  --bg0:#0a1c13; --bg1:#143a27;
+  --card:rgba(255,255,255,.045); --card2:rgba(255,255,255,.085);
+  --line:rgba(220,185,110,.2); --line2:rgba(220,185,110,.4);
+  --fg:#f3efe2; --muted:#b9c6b5; --faint:#7f9585;
+  --cta:#dcb96e; --cta-ink:#1a1408; --live:#4fd493;
+  --gold:#dcb96e; --gold-dim:#a98c4c;
+  --danger:#ff9078; --warn:#e8c56a;
+  --font-d:"Fraunces",Georgia,serif; --font-r:"Literata",Georgia,serif;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){
+  :root.v2:not([data-theme="dark"]){
+    --bg0:#ece3cc; --bg1:#f9f4e8;
+    --card:rgba(70,52,12,.045); --card2:rgba(70,52,12,.09);
+    --line:rgba(134,102,31,.28); --line2:rgba(134,102,31,.5);
+    --fg:#1c2a20; --muted:#55645a; --faint:#8a917f;
+    --cta:#1f5a3c; --cta-ink:#ffffff; --live:#1f8a57;
+    --gold:#86661f; --gold-dim:#b0914a;
+    --danger:#b3432f; --warn:#8a6714;
+    color-scheme:light;
+  }
+}
+:root.v2 body{background:radial-gradient(120% 60% at 50% -10%,var(--bg1),var(--bg0) 70%) fixed}
+:root.v2 header{padding-block:14px 8px}
+:root.v2 #mark{width:36px;height:36px}
+:root.v2 h1{font-family:var(--font-d);font-weight:600;font-size:21px;letter-spacing:.1px}
+:root.v2 #statusChip{background:none;border:none;padding:0;color:var(--muted);font-weight:500}
+:root.v2 #dot.on{background:var(--live);box-shadow:0 0 9px var(--live)}
+
+:root.v2 #langRow{gap:10px;margin:2px 0 10px;justify-content:center}
+:root.v2 #langRow::before,:root.v2 #langRow::after{content:"";flex:1;height:1px;background:var(--line)}
+:root.v2 .langBtn{flex:none;background:none;border:none;padding:0;border-radius:0}
+:root.v2 .langBtn .k{display:none}
+:root.v2 .langBtn .v{font-size:10.5px;font-weight:600;letter-spacing:2.2px;text-transform:uppercase;color:var(--gold);margin:0}
+:root.v2 #swap{width:auto;height:auto;border:none;background:none;color:var(--gold-dim);font-size:11px}
+:root.v2 #banner{border-radius:10px;font-size:13px}
+
+:root.v2 .entry{display:flex;flex-direction:column;background:none;border:none;border-radius:0;padding:0;
+  margin-bottom:24px;opacity:.62;transition:opacity .5s}
+:root.v2 .entry.latest,:root.v2 #feed.browsing .entry,:root.v2 #histDetail .entry{opacity:1}
+:root.v2 .entry .labar{display:none!important}
+:root.v2 .entry .meta{order:0;margin-bottom:6px;gap:10px}
+:root.v2 .entry .meta .lab{display:none}
+:root.v2 .entry .tchip{margin:0;font-size:11px;letter-spacing:1.2px;color:var(--gold-dim)}
+:root.v2 .entry .meta::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line2),transparent)}
+:root.v2 .entry .ar{order:1;color:var(--gold);font-size:calc(1.22em * var(--scale,1));border:none;padding:0;
+  margin-bottom:4px;line-height:1.9}
+:root.v2 .entry .fr{order:2;font-family:var(--font-r);font-size:calc(1.34em * var(--scale,1));line-height:1.5;
+  font-weight:400;color:var(--fg)}
+:root.v2 .entry .fr.pending{font-family:var(--font);font-size:14px;color:var(--faint)}
+:root.v2 .entry .fr.errline{font-family:var(--font);font-size:14px;color:var(--danger)}
+:root.v2 .entry .refs{order:3;font-style:normal;font-size:12.5px;letter-spacing:.3px;color:var(--gold);margin-top:8px}
+:root.v2 .entry .refs::before{content:"۞  "}
+:root.v2 .entry .retry{order:4;align-self:flex-start}
+:root.v2 .entry.summary{display:block;opacity:1;border:1px solid var(--gold-dim);outline:1px solid var(--line2);
+  outline-offset:4px;border-radius:3px;padding:18px 18px 20px;margin:8px 5px 28px;
+  background:color-mix(in srgb,var(--gold) 6%,transparent)}
+:root.v2 .entry.summary h3{font-family:var(--font-d);font-size:13px;letter-spacing:2.4px;text-align:center;margin-bottom:12px}
+:root.v2 .entry.summary .fr{font-size:calc(1.06em * var(--scale,1));line-height:1.6}
+
+:root.v2 #empty{margin-top:4vh}
+:root.v2 #empty .cres{width:104px;height:132px;margin:0 auto;display:flex;align-items:center;justify-content:center;
+  border:1.5px solid var(--gold-dim);border-radius:52px 52px 4px 4px;outline:1px solid var(--line2);outline-offset:5px;
+  background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--gold) 16%,transparent),transparent 70%)}
+:root.v2 #empty .cres svg{width:46px;height:46px}
+:root.v2 #empty h2{font-family:var(--font-d);font-weight:600;font-size:27px;margin:22px 0 2px}
+:root.v2 #empty p{font-family:var(--font-r);font-style:italic;font-size:15px}
+:root.v2 #empty .steps{gap:0;margin-top:6px}
+:root.v2 #empty .step{background:none;border:none;border-top:1px solid var(--line);border-radius:0;padding:12px 2px}
+:root.v2 #empty .step b{background:none;color:var(--gold);font-family:var(--font-d);font-size:19px;width:22px;height:auto}
+
+:root.v2 #finishBtn{background:none;border:1px solid var(--line2);font-size:11.5px;letter-spacing:1.6px;
+  text-transform:uppercase;padding:9px 16px}
+:root.v2 #micRow{gap:30px}
+:root.v2 .side .v{font-family:var(--font-d);font-size:19px;font-weight:500}
+:root.v2 #micBtn{width:80px;height:80px}
+:root.v2 #micBtn:not(.stop){box-shadow:0 0 0 7px color-mix(in srgb,var(--gold) 10%,transparent),0 0 0 8px var(--line),0 12px 30px rgba(0,0,0,.3)}
+:root.v2 #micCaption{font-family:var(--font-r);font-style:italic}
+
+:root.v2 #histView h2{font-family:var(--font-d);font-weight:600;font-size:27px}
+:root.v2 .histCard{background:none;border:none;border-top:1px solid var(--line);border-radius:0;padding:14px 2px;margin:0;
+  display:grid;grid-template-columns:50px 1fr;column-gap:14px;align-items:center}
+:root.v2 .histCard .dblock{display:flex;flex-direction:column;align-items:center;line-height:1.05}
+:root.v2 .histCard .dblock b{font-family:var(--font-d);font-size:25px;font-weight:600;color:var(--gold)}
+:root.v2 .histCard .dblock span{font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--faint)}
+:root.v2 .histCard .hd b{font-family:var(--font-r);font-weight:500;font-size:15.5px}
+:root.v2 .histCard .hd span.when{display:none}
+:root.v2 .histCard .hd .cur{color:var(--live);background:color-mix(in srgb,var(--live) 14%,transparent)}
+:root.v2 #histEmpty h3{font-family:var(--font-d);font-weight:600;font-size:22px}
+:root.v2 .dhead h3{font-family:var(--font-d);font-weight:600;font-size:23px}
+:root.v2 .dactions button{background:none;font-size:11.5px;letter-spacing:1.2px;text-transform:uppercase}
+
+:root.v2 #tabbar{background:var(--bg0)}
+:root.v2 #tabbar button{font-size:10px;letter-spacing:1.4px;text-transform:uppercase}
+:root.v2 #tabbar button.on{color:var(--gold)}
+:root.v2 #tabbar button .bar{width:4px;height:4px;border-radius:50%}
+:root.v2 #tabbar button.on .bar{background:var(--gold)}
+
+:root.v2 #sheetCard h2{font-family:var(--font-d);font-weight:600;font-size:21px}
+:root.v2 #setupCard{background:none;border:none;padding:8px 6px}
+:root.v2 #setupCard .logo{width:84px;height:106px;border-radius:42px 42px 4px 4px;outline:1px solid var(--line2);
+  outline-offset:5px;margin:0 0 24px 5px}
+:root.v2 #setupCard h1{font-family:var(--font-d);font-weight:600;font-size:30px}
+:root.v2 #getKey{background:none}
 </style>
 </head>
 <body>
@@ -308,13 +425,13 @@ body.showAr .entry .labar{display:flex}
         <p>La parole de l'imam, traduite en direct.</p>
         <div class="steps">
           <div class="step"><b>1</b><span>Pose le téléphone micro vers l'imam ou un haut-parleur.</span></div>
-          <div class="step"><b>2</b><span>Appuie sur le micro — l'app écoute par tranches de 15 s.</span></div>
-          <div class="step"><b>3</b><span>La traduction apparaît ici, avec 15 à 25 s de décalage. Ne verrouille pas l'écran.</span></div>
+          <div class="step"><b>2</b><span>Appuie sur le micro : la traduction s'affiche au fil des phrases.</span></div>
+          <div class="step"><b>3</b><span>À la fin, « Terminer la khutba » la range dans l'Historique avec son résumé.</span></div>
         </div>
       </div>
     </div>
 
-    <button id="summaryBtn">📝 Résumé de la khutba</button>
+    <button id="finishBtn">✓ Terminer la khutba</button>
     <div id="progressWrap" hidden><div id="progress"></div></div>
 
     <div id="micRow">
@@ -346,6 +463,12 @@ body.showAr .entry .labar{display:flex}
     <div class="grab"></div>
     <h2>Réglages</h2>
     <div class="row">
+      <span class="lab2">Apparence<small>Tu peux revenir à l'ancienne à tout moment</small></span>
+      <span class="seg" id="skinSeg">
+        <button data-k="v2" class="on">Nouvelle</button><button data-k="classic">Classique</button>
+      </span>
+    </div>
+    <div class="row">
       <span class="lab2">Taille du texte</span>
       <span class="seg" id="sizeSeg">
         <button data-s="0.85">A</button><button data-s="1" class="on">A</button><button data-s="1.25">A</button><button data-s="1.5">A</button>
@@ -366,10 +489,10 @@ body.showAr .entry .labar{display:flex}
       <input id="keyInput2" type="password" placeholder="Clé API (AIza… ou AQ.…)" autocomplete="off">
     </div>
     <div class="actions">
-      <button id="saveBtn">Sauvegarder le texte (.txt)</button>
+      <button id="saveBtn">Exporter la séance (.txt)</button>
       <button id="clearBtn" class="danger">Effacer la séance</button>
     </div>
-    <p class="note">Tranches de 15 s envoyées à l'API Gemini (palier gratuit largement suffisant pour une khutba par semaine). Les silences sont ignorés pour économiser les appels. Les khutbas terminées sont archivées dans l'onglet Historique.</p>
+    <p class="note">L'audio est envoyé à l'API Gemini de Google par courts extraits, coupés aux pauses de l'imam. Les silences sont ignorés. Le palier gratuit suffit largement pour une khutba par semaine.</p>
     <button id="closeSheet">Fermer</button>
   </div>
 </div>
@@ -379,9 +502,14 @@ body.showAr .entry .labar{display:flex}
 const $=id=>document.getElementById(id);
 const feed=$("feed"),empty=$("empty"),micBtn=$("micBtn"),statusTxt=$("statusTxt"),dot=$("dot"),
       banner=$("banner"),progress=$("progress"),progressWrap=$("progressWrap"),
-      countEl=$("count"),timerEl=$("timer"),micCaption=$("micCaption");
+      countEl=$("count"),timerEl=$("timer"),micCaption=$("micCaption"),finishBtn=$("finishBtn");
 
-const CHUNK_SECS=15, TARGET_HZ=16000, SILENCE_RMS=0.0018;
+/* Découpage : on envoie à la première pause de l'imam après MIN_SECS,
+   au plus tard à MAX_SECS (dans une salle très réverbérante, c'est MAX_SECS). */
+const MIN_SECS=8, MAX_SECS=15, PAUSE_MS=450, TARGET_HZ=16000, SILENCE_RMS=0.0018;
+const FINISH_LABEL="✓ Terminer la khutba";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
 try{ const m=JSON.parse(localStorage.getItem("tk-models")||"null");
   if(m&&m.lite&&m.full){MODELS.lite=m.lite;MODELS.full=m.full;} }catch(e){}
@@ -409,36 +537,42 @@ async function resolveModels(k){
   }catch(e){}
 }
 
-/* ---------- settings ---------- */
-let scale=1, showAr=false, tier="lite", apiKey="";
+/* ---------- réglages ---------- */
+let scale=1, showAr=false, tier="lite", skin="v2", apiKey="";
 try{
   const s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
   if(s.scale)scale=s.scale; if(s.showAr)showAr=true; if(s.tier==="full")tier="full";
+  if(s.skin==="classic")skin="classic";
   apiKey=localStorage.getItem("tk-key")||"";
 }catch(e){}
-function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier}));
+function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin}));
   localStorage.setItem("tk-key",apiKey)}catch(e){}}
 function applySettings(){
+  document.documentElement.classList.toggle("v2",skin==="v2");
   document.documentElement.style.setProperty("--scale",scale);
   document.body.classList.toggle("showAr",showAr);
   const sw=$("arSwitch"); sw.classList.toggle("on",showAr); sw.setAttribute("aria-checked",String(showAr));
   for(const b of $("sizeSeg").children) b.classList.toggle("on",Number(b.dataset.s)===scale);
   for(const b of $("tierSeg").children) b.classList.toggle("on",b.dataset.t===tier);
+  for(const b of $("skinSeg").children) b.classList.toggle("on",b.dataset.k===skin);
   $("keyInput2").value=apiKey;
 }
 
-/* ---------- UI helpers ---------- */
+/* ---------- aides d'interface ---------- */
 function setStatus(t,mode){ statusTxt.textContent=t;
   dot.className = mode==="on"?"on" : mode==="warn"?"warn" : ""; }
 let bannerSticky=false;
 function showBanner(txt,kind,sticky){ banner.textContent=txt;
   banner.className="show"+(kind?" "+kind:""); bannerSticky=!!sticky; }
 function hideBanner(force){ if(bannerSticky&&!force)return; banner.className=""; banner.textContent=""; }
-function autoscroll(){ if(feed.scrollHeight-feed.scrollTop-feed.clientHeight<140) feed.scrollTop=feed.scrollHeight; }
+function nearBottom(){ return feed.scrollHeight-feed.scrollTop-feed.clientHeight<140; }
+function autoscroll(){ if(nearBottom()) feed.scrollTop=feed.scrollHeight; }
+feed.addEventListener("scroll",()=>feed.classList.toggle("browsing",!nearBottom()),{passive:true});
 function fmt(s){const m=Math.floor(s/60),x=s%60;return String(m).padStart(2,"0")+":"+String(x).padStart(2,"0")}
 function dayOf(ms){const d=new Date(ms);return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()}
+function frDate(ms){return new Date(ms).toLocaleDateString("fr-FR")}
 
-/* ---------- setup screen ---------- */
+/* ---------- écran de première ouverture ---------- */
 function boot(){
   const hasKey=!!apiKey;
   $("setup").hidden=hasKey; $("app").hidden=!hasKey;
@@ -462,10 +596,11 @@ $("keyGo").addEventListener("click",async()=>{
   $("keyGo").disabled=false; $("keyGo").textContent="Vérifier et commencer";
 });
 
-/* ---------- session state ---------- */
+/* ---------- état de la séance ---------- */
 let listening=false, elapsed=0, startedAt=null, tick=null, wakeLock=null;
 let stream=null, ctx=null, srcNode=null, procNode=null;
 let buf=[], bufSamples=0, chunkStartT=0, chunkDeadline=0, progTick=null;
+let quietMs=0, speechSeen=false, speechLevel=0;
 let entries=[], queue=[], pumping=false, sessionDateMs=null;
 
 function startTimer(){ startedAt=Date.now()-elapsed*1000;
@@ -474,6 +609,7 @@ function stopTimer(){ clearInterval(tick); tick=null; }
 async function grabWake(){ try{ wakeLock=await navigator.wakeLock.request("screen");
   wakeLock.addEventListener("release",()=>{wakeLock=null}); }catch(e){} }
 function dropWake(){ try{wakeLock&&wakeLock.release()}catch(e){} wakeLock=null; }
+
 /* Chien de garde : iOS coupe le micro sur un appel, un verrouillage ou un
    changement d'app, sans prévenir la page. On tente de reprendre, sinon on le dit. */
 let lastAudioAt=0, watchdog=null, wakeNoted=false;
@@ -494,10 +630,10 @@ document.addEventListener("visibilitychange",()=>{
   if(ctx&&ctx.state!=="running")ctx.resume().catch(()=>{});
 });
 
-/* ---------- audio engine ---------- */
+/* ---------- prise de son ---------- */
 async function startListening(){
   hideBanner(true);
-  // nouvelle jumu'a ? archive la séance d'un autre jour
+  // nouvelle jumu'a ? on range d'abord la séance d'un autre jour
   if(entries.length&&sessionDateMs&&dayOf(sessionDateMs)!==dayOf(Date.now())){
     archiveCurrent(); resetLive();
   }
@@ -522,26 +658,33 @@ async function startListening(){
   await ctx.resume().catch(()=>{});
   srcNode=ctx.createMediaStreamSource(stream);
   procNode=ctx.createScriptProcessor(4096,1,1);
-  buf=[]; bufSamples=0; chunkStartT=elapsed;
+  buf=[]; bufSamples=0; chunkStartT=elapsed; quietMs=0; speechSeen=false;
   procNode.onaudioprocess=e=>{
     const d=e.inputBuffer.getChannelData(0);
     lastAudioAt=Date.now();
     buf.push(new Float32Array(d)); bufSamples+=d.length;
-    if(bufSamples>=ctx.sampleRate*CHUNK_SECS) flushChunk();
+    // niveau du bloc, pour repérer les pauses de l'imam
+    let s=0; for(let i=0;i<d.length;i+=8)s+=d[i]*d[i];
+    const r=Math.sqrt(s/(d.length/8));
+    if(r>SILENCE_RMS*2){ speechSeen=true; speechLevel=speechLevel?speechLevel*0.92+r*0.08:r; }
+    const pauseThr=Math.max(SILENCE_RMS*1.5,speechLevel*0.3);
+    quietMs = r<pauseThr ? quietMs+d.length/ctx.sampleRate*1000 : 0;
+    const secs=bufSamples/ctx.sampleRate;
+    if(secs>=MAX_SECS||(secs>=MIN_SECS&&speechSeen&&quietMs>=PAUSE_MS)) flushChunk();
   };
   srcNode.connect(procNode); procNode.connect(ctx.destination);
-  listening=true; micBtn.classList.add("stop"); micBtn.setAttribute("aria-label","Arrêter l'écoute");
+  listening=true; micBtn.classList.add("stop"); micBtn.setAttribute("aria-label","Mettre l'écoute en pause");
   setStatus("Écoute…","on"); startTimer(); grabWake();
   lastAudioAt=Date.now(); clearInterval(watchdog); watchdog=setInterval(checkAudio,2000);
   stream.getAudioTracks().forEach(t=>t.addEventListener("ended",interrupted));
   if(!("wakeLock" in navigator)&&!wakeNoted){ wakeNoted=true;
     showBanner("Astuce : ton téléphone peut éteindre l'écran pendant l'écoute. Mets le verrouillage automatique sur « Jamais » le temps de la khutba.","warn"); }
   if(!sessionDateMs)sessionDateMs=Date.now();
-  chunkDeadline=Date.now()+CHUNK_SECS*1000;
-  updateSummaryBtn();
+  chunkDeadline=Date.now()+MAX_SECS*1000;
+  updateFinishBtn();
   micCaption.hidden=true; progressWrap.hidden=false;
   progTick=setInterval(()=>{ const s=Math.max(0,Math.ceil((chunkDeadline-Date.now())/1000));
-    progress.textContent="Enregistrement · prochain envoi dans "+s+" s"; },500);
+    progress.textContent="Écoute · envoi à la prochaine pause, au plus tard dans "+s+" s"; },500);
 }
 
 function stopListening(){
@@ -554,14 +697,16 @@ function stopListening(){
   buf=[]; bufSamples=0;
   stopTimer(); dropWake(); clearInterval(progTick); clearInterval(watchdog);
   progressWrap.hidden=true; micCaption.hidden=false;
+  micCaption.textContent=entries.length?"En pause · appuie sur le micro pour reprendre":"Appuie sur le micro pour démarrer la traduction en direct";
   micBtn.classList.remove("stop"); micBtn.setAttribute("aria-label","Démarrer l'écoute");
   setStatus(entries.length?"En pause":"Prêt");
-  saveSession(); updateSummaryBtn();
+  saveSession(); updateFinishBtn();
 }
 let lastRate=48000;
 function takeBuffer(){ const parts=buf; const rate=ctx?ctx.sampleRate:lastRate; lastRate=rate;
-  buf=[]; bufSamples=0; const t=chunkStartT; chunkStartT=elapsed;
-  chunkDeadline=Date.now()+CHUNK_SECS*1000;
+  buf=[]; bufSamples=0; quietMs=0; speechSeen=false;
+  const t=chunkStartT; chunkStartT=elapsed;
+  chunkDeadline=Date.now()+MAX_SECS*1000;
   return {parts,rate,t}; }
 function flushChunk(){ processChunk(takeBuffer()); }
 function flushChunkFinal(){ const snap={parts:buf,rate:lastRate,t:chunkStartT}; buf=[]; bufSamples=0; processChunk(snap); }
@@ -578,8 +723,7 @@ function processChunk(snap){
   // amplification logicielle des prises lointaines ou faibles
   const g=Math.min(18,0.08/Math.max(rms,1e-4));
   if(g>1.15){ for(let i=0;i<ds.length;i++)ds[i]*=g; }
-  const wav=encodeWav(ds,TARGET_HZ);
-  addEntry(wav,snap.t);
+  addEntry(encodeWav(ds,TARGET_HZ),snap.t);
 }
 function downsample(data,from,to){
   if(from===to)return data;
@@ -612,8 +756,8 @@ function b64(buf){
   return btoa(bin);
 }
 
-/* ---------- cartes ---------- */
-micBtn.addEventListener("click",()=>{ listening?stopListening():startListening(); });
+/* ---------- passages ---------- */
+micBtn.addEventListener("click",()=>{ if(finishing)return; listening?stopListening():startListening(); });
 
 function makeCard(t,root){
   const div=document.createElement("div"); div.className="entry";
@@ -629,23 +773,26 @@ function makeCard(t,root){
   div.append(labar,arEl,meta,frEl); (root||feed).append(div);
   return {div,arEl,frEl};
 }
-function renderRefs(entry){
-  if(!entry.refs||!entry.refs.length)return;
+function addRefs(div,refs){
+  if(!refs||!refs.length)return;
   const w=document.createElement("div"); w.className="refs";
-  w.textContent="— "+entry.refs.join(" · ");
-  entry.div.append(w);
+  w.textContent=refs.join(" · ");
+  div.append(w);
+}
+function markLatest(){
+  feed.querySelectorAll(".entry.latest").forEach(n=>n.classList.remove("latest"));
+  const last=entries[entries.length-1]; if(last)last.div.classList.add("latest");
 }
 function addEntry(wav,t){
   empty.hidden=true;
   const sh=makeCard(t);
   const entry={wav,t,ar:"",fr:"",refs:[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0};
   entries.push(entry); countEl.textContent=String(entries.length);
-  autoscroll(); queue.push(entry); pump(); updateSummaryBtn();
+  markLatest(); autoscroll(); queue.push(entry); pump(); updateFinishBtn();
 }
 
-/* ---------- séance enregistrée + historique + résumé ---------- */
+/* ---------- séance enregistrée, historique, résumé ---------- */
 let summaryText="", summaryCard=null, restored=false;
-const summaryBtn=$("summaryBtn");
 function sessionData(){
   return {d:sessionDateMs||Date.now(),elapsed,
     entries:entries.filter(e=>e.fr||e.ar).map(e=>({t:e.t,ar:e.ar,fr:e.fr,refs:e.refs||[]})),
@@ -653,10 +800,11 @@ function sessionData(){
 }
 function saveSession(){ try{ localStorage.setItem("tk-session",JSON.stringify(sessionData())); }catch(e){} }
 function loadArchive(){ try{return JSON.parse(localStorage.getItem("tk-archive")||"[]")}catch(e){return[]} }
+function saveArchive(a){ try{localStorage.setItem("tk-archive",JSON.stringify(a.slice(-30)))}catch(e){} }
+function sid(s){ return s.id||s.d; }
 function archiveCurrent(){
-  const s=sessionData();
-  if(s.entries.length){ const a=loadArchive(); a.push(s);
-    try{localStorage.setItem("tk-archive",JSON.stringify(a.slice(-20)))}catch(e){} }
+  const s=sessionData(); s.id=s.d;
+  if(s.entries.length){ const a=loadArchive(); a.push(s); saveArchive(a); }
   try{localStorage.removeItem("tk-session")}catch(e){}
 }
 function resetLive(){
@@ -664,7 +812,8 @@ function resetLive(){
   timerEl.textContent="00:00"; countEl.textContent="0";
   summaryText=""; summaryCard=null;
   feed.querySelectorAll(".entry").forEach(n=>n.remove()); empty.hidden=false;
-  hideBanner(true); updateSummaryBtn();
+  micCaption.textContent="Appuie sur le micro pour démarrer la traduction en direct";
+  setStatus("Prêt"); hideBanner(true); updateFinishBtn();
 }
 function restoreSession(){
   let s=null; try{ s=JSON.parse(localStorage.getItem("tk-session")||"null"); }catch(e){}
@@ -676,55 +825,82 @@ function restoreSession(){
     const entry={t:e.t||0,ar:e.ar||"",fr:e.fr||"",refs:e.refs||[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0};
     entry.arEl.textContent=entry.ar;
     entry.frEl.textContent=entry.fr||"(inaudible)"; entry.frEl.className="fr";
-    renderRefs(entry); entries.push(entry);
+    addRefs(entry.div,entry.refs); entries.push(entry);
   }
-  countEl.textContent=String(entries.length);
-  summaryText=s.summary||""; if(summaryText)renderSummary();
+  countEl.textContent=String(entries.length); markLatest();
+  summaryText=s.summary||"";
+  if(summaryText){ summaryCard=summaryNode(summaryText); feed.append(summaryCard); }
   setStatus("En pause");
-  showBanner("Séance du "+new Date(sessionDateMs).toLocaleDateString("fr-FR")+" restaurée. Appuie sur le micro pour une nouvelle jumu'a : elle partira dans l'Historique.");
-  updateSummaryBtn();
+  micCaption.textContent="En pause · appuie sur le micro pour reprendre";
+  showBanner("Séance du "+frDate(sessionDateMs)+" retrouvée. « Terminer la khutba » la range dans l'Historique.");
+  updateFinishBtn();
 }
-function updateSummaryBtn(){
-  summaryBtn.classList.toggle("show",!listening&&!summaryText&&entries.filter(e=>e.fr).length>=2);
-}
-function renderSummary(){
-  if(summaryCard)summaryCard.remove();
-  summaryCard=document.createElement("div"); summaryCard.className="entry summary";
+function updateFinishBtn(){ finishBtn.classList.toggle("show",entries.length>0||finishing); }
+function summaryNode(text){
+  const c=document.createElement("div"); c.className="entry summary";
   const h=document.createElement("h3"); h.textContent="Résumé de la khutba";
-  const b=document.createElement("div"); b.className="fr";
-  b.style.fontSize="calc(1.02em * var(--scale,1))";
-  b.textContent=summaryText;
-  summaryCard.append(h,b); feed.append(summaryCard); autoscroll();
+  const b=document.createElement("div"); b.className="fr"; b.textContent=text;
+  c.append(h,b); return c;
 }
-summaryBtn.onclick=async()=>{
-  const txt=entries.filter(e=>e.fr).map(e=>"["+fmt(e.t)+"] "+e.fr).join("\n");
-  if(!txt)return;
-  summaryBtn.disabled=true; summaryBtn.textContent="Résumé en cours…";
+/* Demande le résumé ; rejette avec {msg} lisible. */
+async function genSummary(list){
+  const txt=list.filter(e=>e.fr).map(e=>"["+fmt(e.t||0)+"] "+e.fr).join("\n");
+  const call=m=>gfetch("models/"+m+":generateContent",apiKey,{contents:[{parts:[{text:
+      "Voici la traduction française, passage par passage, d'une khutba du vendredi. Rédige en français un résumé fidèle, sans rien inventer :\n"
+      +"Thème — une phrase.\nPoints essentiels — 3 à 6 puces.\nRéférences citées — versets et hadiths mentionnés, si identifiables.\nÀ retenir — 1 ou 2 conseils pratiques donnés par l'imam.\n\n"+txt}]}],
+      generationConfig:{temperature:0.3}});
+  let r;
   try{
-    const call=m=>gfetch("models/"+m+":generateContent",apiKey,{contents:[{parts:[{text:
-        "Voici la traduction française, passage par passage, d'une khutba du vendredi. Rédige en français un résumé fidèle, sans rien inventer :\n"
-        +"Thème — une phrase.\nPoints essentiels — 3 à 6 puces.\nRéférences citées — versets et hadiths mentionnés, si identifiables.\nÀ retenir — 1 ou 2 conseils pratiques donnés par l'imam.\n\n"+txt}]}],
-        generationConfig:{temperature:0.3}});
-    let r=await call(MODELS.full);
+    r=await call(MODELS.full);
     // modèle « Soignée » indisponible pour cette clé : repli sur le modèle rapide
     if(!r.ok&&r.status!==429&&MODELS.full!==MODELS.lite) r=await call(MODELS.lite);
-    if(r.status===429) throw {msg:"Limite de l'API atteinte — attends une minute puis réappuie."};
-    if(!r.ok) throw {msg:"Résumé impossible (erreur "+r.status+"). Réessaie dans un instant."};
-    const j=await r.json();
-    const out=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("").trim();
-    if(!out)throw {msg:"Résumé vide renvoyé par l'API — réessaie."};
-    summaryText=out; renderSummary(); saveSession();
-  }catch(e){ showBanner(e&&e.msg?e.msg:"Résumé impossible pour l'instant (connexion ?) — réessaie.","warn"); }
-  summaryBtn.disabled=false; summaryBtn.textContent="📝 Résumé de la khutba";
-  updateSummaryBtn();
+  }catch(e){ throw {msg:"Résumé impossible : pas de connexion."}; }
+  if(r.status===429) throw {msg:"Résumé non généré : limite de l'API atteinte. Réessaie dans une minute."};
+  if(!r.ok) throw {msg:"Résumé non généré (erreur "+r.status+")."};
+  const j=await r.json();
+  const out=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("").trim();
+  if(!out) throw {msg:"Résumé vide renvoyé par l'API."};
+  return out;
+}
+
+/* Terminer : arrêt, attente des traductions en cours, résumé, rangement, affichage. */
+let finishArmed=false, finishing=false;
+finishBtn.onclick=()=>{
+  if(finishing)return;
+  if(!finishArmed){ finishArmed=true; finishBtn.textContent="Confirmer : terminer la khutba ?";
+    setTimeout(()=>{ if(finishArmed){finishArmed=false; finishBtn.textContent=FINISH_LABEL;} },4000); return; }
+  finishArmed=false; finishKhutba();
 };
+async function finishKhutba(){
+  finishing=true; finishBtn.disabled=true; finishBtn.textContent="Finalisation…";
+  if(listening)stopListening();
+  updateFinishBtn();
+  const t0=Date.now();
+  while((pumping||queue.length)&&Date.now()-t0<90000)await sleep(300);
+  const s=sessionData(); s.id=s.d;
+  let note="";
+  if(s.entries.length){
+    if(!s.summary&&s.entries.filter(e=>e.fr).length>=2){
+      finishBtn.textContent="Résumé en cours…";
+      try{ s.summary=await genSummary(s.entries); }catch(e){ note=(e&&e.msg)||"Résumé non généré."; }
+    }
+    const a=loadArchive(); a.push(s); saveArchive(a);
+  }
+  try{localStorage.removeItem("tk-session")}catch(e){}
+  finishing=false; finishBtn.disabled=false; finishBtn.textContent=FINISH_LABEL;
+  resetLive();
+  if(s.entries.length){ setTab("hist"); showHistDetail(s,note); }
+  else showBanner("Aucun passage traduit : rien à ranger dans l'Historique.","warn");
+}
 
 /* ---------- traduction ---------- */
 function buildPrompt(entry){
   const prev=entries.filter(e=>e.fr&&e!==entry).slice(-2);
   const ctx=prev.map(e=>e.fr).join("\n");
-  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un extrait de 15 secondes de la parole de l'imam : arabe littéraire ou dialecte maghrébin (tunisien, algérien, marocain), parfois mêlé de français. L'extrait peut commencer ou finir au milieu d'une phrase : transcris et traduis ce qui est audible, sans inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
-    +(ctx?"\nContexte (traduction des extraits précédents) :\n"+ctx+"\n":"")
+  const arTail=prev.length?String(prev[prev.length-1].ar||"").slice(-140):"";
+  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam : arabe littéraire ou dialecte maghrébin (tunisien, algérien, marocain), parfois mêlé de français. L'extrait peut commencer ou finir au milieu d'une phrase : transcris et traduis ce qui est audible, sans inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
+    +(ctx?"\nContexte (traduction des extraits précédents, à ne pas retraduire) :\n"+ctx+"\n":"")
+    +(arTail?"\nFin de la transcription arabe précédente (pour raccorder une phrase coupée) : "+arTail+"\n":"")
     +'\nRéponds UNIQUEMENT avec un objet JSON : {"ar": "transcription arabe", "fr": "traduction française", "refs": []}. Dans "refs", liste les références des citations que tu reconnais avec certitude dans ce passage : versets du Coran (ex : "Coran — Al-Baqara (2), v. 155") ou hadiths (ex : "Hadith rapporté par al-Bukhari"). Mets [] si aucune citation reconnue. Si rien d\'intelligible n\'est audible, réponds {"ar": "", "fr": "", "refs": []}.';
 }
 
@@ -737,8 +913,8 @@ async function pump(){
     autoscroll();
   }
   pumping=false;
-  setStatus(listening?"Écoute…":(entries.length?"En pause":"Prêt"),listening?"on":"");
-  updateSummaryBtn();
+  if(!finishing)setStatus(listening?"Écoute…":(entries.length?"En pause":"Prêt"),listening?"on":"");
+  updateFinishBtn();
 }
 
 async function translate(entry){
@@ -750,11 +926,11 @@ async function translate(entry){
     });
     if(r.status===429){
       if(entry.tries<2){ showBanner("Limite de l'API atteinte — nouvel essai dans 20 s…","warn");
-        await new Promise(res=>setTimeout(res,20000)); hideBanner(); return translate(entry); }
+        await sleep(20000); hideBanner(); return translate(entry); }
       throw {friendly:"Limite de l'API Gemini atteinte. Attends une minute puis réessaie."};
     }
     if(r.status===400||r.status===403){ const j=await r.json().catch(()=>({}));
-      throw {friendly:"Clé API refusée ("+r.status+"). Vérifie-la dans les réglages ⚙.",detail:j}; }
+      throw {friendly:"Clé API refusée ("+r.status+"). Vérifie-la dans les Réglages.",detail:j}; }
     if(r.status===404&&MODELS[tier]!==MODELS.lite){ // modèle indisponible : repli sur le rapide
       tier="lite"; persist(); applySettings();
       showBanner("Le modèle « Soignée » n'est pas disponible pour ta clé — retour au modèle Rapide.","warn");
@@ -773,17 +949,17 @@ async function translate(entry){
     if(!parsed||typeof parsed!=="object")parsed={ar:"",fr:txt.trim()};
     entry.ar=String(parsed.ar||"").trim(); entry.fr=String(parsed.fr||"").trim();
     entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(x=>String(x).trim()).filter(Boolean).slice(0,6):[];
-    if(!entry.fr&&!entry.ar){ // rien d'intelligible : retirer l'entrée
+    if(!entry.fr&&!entry.ar){ // rien d'intelligible : retirer le passage
       entry.div.remove();
-      entries.splice(entries.indexOf(entry),1);
-      countEl.textContent=String(entries.length);
+      const i=entries.indexOf(entry); if(i>=0)entries.splice(i,1);
+      countEl.textContent=String(entries.length); markLatest();
       if(!entries.length)empty.hidden=false;
       return;
     }
     entry.arEl.textContent=entry.ar;
     entry.frEl.textContent=entry.fr||"(inaudible)";
     entry.frEl.className="fr";
-    renderRefs(entry);
+    addRefs(entry.div,entry.refs);
     delete entry.wav; // libère la mémoire
     saveSession();
   }catch(e){
@@ -796,7 +972,7 @@ async function translate(entry){
   }
 }
 
-/* ---------- onglets + historique ---------- */
+/* ---------- onglets, historique ---------- */
 const viewLive=$("viewLive"),viewHist=$("viewHist");
 function setTab(t){
   viewLive.hidden=(t==="hist"); viewLive.style.display=t==="hist"?"none":"flex";
@@ -811,8 +987,32 @@ $("tabHist").onclick=()=>setTab("hist");
 $("tabSet").onclick=()=>sheet.classList.add("open");
 
 function histTitle(s){
-  if(s.summary){const l=s.summary.split("\n").find(x=>x.trim());if(l)return l.replace(/^Thème\s*[—:-]\s*/i,"").slice(0,70)}
-  const f=(s.entries[0]&&s.entries[0].fr)||""; return f.slice(0,70)||"Khutba";
+  if(s.summary){const l=s.summary.split("\n").find(x=>x.trim());
+    if(l)return l.replace(/^[#*\s]*Thème[*\s]*[—:–-]\s*/i,"").replace(/\*+/g,"").slice(0,80)}
+  const f=(s.entries[0]&&s.entries[0].fr)||""; return f.slice(0,80)||"Khutba";
+}
+function khutbaText(s){
+  return "Khutba du "+frDate(s.d)+"\n\n"
+    +(s.summary?"════ Résumé ════\n"+s.summary+"\n\n════ Texte ════\n":"")
+    +s.entries.map(e=>"["+fmt(e.t||0)+"]\n"+(e.ar?e.ar+"\n":"")+(e.fr||"")
+      +(e.refs&&e.refs.length?"\n→ "+e.refs.join(" · "):"")).join("\n\n");
+}
+function exportTxt(s){
+  const d=new Date(s.d),p=n=>String(n).padStart(2,"0");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([khutbaText(s)],{type:"text/plain"}));
+  a.download="khutba-"+d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+".txt";
+  document.body.append(a); a.click(); a.remove();
+}
+async function shareKhutba(s,btn){
+  const text=s.summary?"Khutba du "+frDate(s.d)+"\n\n"+s.summary:khutbaText(s);
+  if(navigator.share){
+    try{ await navigator.share({title:"Khutba du "+frDate(s.d),text}); return; }
+    catch(e){ if(e&&e.name==="AbortError")return; }
+  }
+  try{ await navigator.clipboard.writeText(text); btn.textContent="Copié ✓"; }
+  catch(e){ btn.textContent="Partage indisponible"; }
+  setTimeout(()=>{btn.textContent="Partager"},2200);
 }
 function renderHist(){
   const list=$("histList"),det=$("histDetail");
@@ -822,51 +1022,82 @@ function renderHist(){
   if(entries.length)items.push({cur:true,s:sessionData()});
   for(const s of loadArchive().slice().reverse())items.push({cur:false,s});
   if(!items.length){
-    list.innerHTML='<div id="histEmpty"><div class="micGhost"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg></div><h3>Aucune khutba pour l\'instant</h3><p>Tes khutbas traduites apparaîtront ici. Lance une écoute pour commencer.</p></div>';
+    list.innerHTML='<div id="histEmpty"><div class="micGhost"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg></div><h3>Aucune khutba pour l\'instant</h3><p>Chaque khutba terminée est rangée ici avec son résumé.</p></div>';
     return;
   }
   for(const it of items){
+    const s=it.s, n=s.entries.length, d=new Date(s.d);
     const c=document.createElement("div"); c.className="histCard";
+    const db=document.createElement("div"); db.className="dblock";
+    const dn=document.createElement("b"); dn.textContent=String(d.getDate()).padStart(2,"0");
+    const dm=document.createElement("span"); dm.textContent=d.toLocaleDateString("fr-FR",{month:"short"}).replace(".","");
+    db.append(dn,dm);
+    const body=document.createElement("div"); body.className="hbody"; body.style.minWidth="0";
     const hd=document.createElement("div"); hd.className="hd";
-    const b=document.createElement("b"); b.textContent=histTitle(it.s);
+    const b=document.createElement("b"); b.textContent=histTitle(s);
     hd.append(b);
     if(it.cur){const k=document.createElement("span");k.className="cur";k.textContent="EN COURS";hd.append(k);}
-    const w=document.createElement("span"); w.className="when";
-    w.textContent=new Date(it.s.d).toLocaleDateString("fr-FR");
+    const w=document.createElement("span"); w.className="when"; w.textContent=frDate(s.d);
     hd.append(w);
     const sub=document.createElement("div"); sub.className="sub";
-    sub.textContent=it.s.entries.length+(it.s.entries.length>1?" passages · ":" passage · ")+fmt(it.s.elapsed||0)
-      +(it.s.summary?" · résumé ✓":"");
-    c.append(hd,sub);
-    c.onclick=()=>showHistDetail(it.s);
+    sub.textContent=n+(n>1?" passages · ":" passage · ")+fmt(s.elapsed||0)+(s.summary?" · résumé ✓":"");
+    body.append(hd,sub); c.append(db,body);
+    c.onclick=()=>{ it.cur?setTab("live"):showHistDetail(s); };
     list.append(c);
   }
 }
-function showHistDetail(s){
+function showHistDetail(s,note){
   const list=$("histList"),det=$("histDetail");
   list.hidden=true; $("histBack").classList.add("show");
   det.innerHTML="";
+  const n=s.entries.length;
+  const head=document.createElement("div"); head.className="dhead";
+  const h=document.createElement("h3"); h.textContent=histTitle(s);
+  const p=document.createElement("p");
+  p.textContent=new Date(s.d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})
+    +" · "+n+(n>1?" passages · ":" passage · ")+fmt(s.elapsed||0);
+  head.append(h,p);
+  if(note){const pn=document.createElement("p");pn.className="note";pn.textContent=note;head.append(pn);}
+  det.append(head);
+
+  const acts=document.createElement("div"); acts.className="dactions";
+  const mk=(label,cls,fn)=>{const b=document.createElement("button");b.textContent=label;if(cls)b.className=cls;b.onclick=()=>fn(b);acts.append(b);return b;};
+  if(!s.summary&&s.entries.filter(e=>e.fr).length>=2){
+    mk("Générer le résumé","gold",async b=>{
+      b.disabled=true; b.textContent="Résumé en cours…";
+      try{ s.summary=await genSummary(s.entries);
+        const a=loadArchive(); const i=a.findIndex(x=>sid(x)===sid(s)); if(i>=0){a[i]=s;saveArchive(a);}
+        showHistDetail(s);
+      }catch(e){ showHistDetail(s,(e&&e.msg)||"Résumé non généré."); }
+    });
+  }
+  mk("Partager","",b=>shareKhutba(s,b));
+  mk("Exporter .txt","",()=>exportTxt(s));
+  let armed=false;
+  mk("Supprimer","danger",b=>{
+    if(!armed){ armed=true; b.textContent="Confirmer ?"; setTimeout(()=>{armed=false;b.textContent="Supprimer"},4000); return; }
+    saveArchive(loadArchive().filter(x=>sid(x)!==sid(s))); renderHist();
+  });
+  det.append(acts);
+
+  if(s.summary)det.append(summaryNode(s.summary));
   for(const e of s.entries){
     const sh=makeCard(e.t||0,det);
     sh.arEl.textContent=e.ar||"";
     sh.frEl.textContent=e.fr||"(inaudible)"; sh.frEl.className="fr";
-    if(e.refs&&e.refs.length){const w=document.createElement("div");w.className="refs";
-      w.textContent="— "+e.refs.join(" · ");sh.div.append(w);}
+    addRefs(sh.div,e.refs);
   }
-  if(s.summary){
-    const c=document.createElement("div"); c.className="entry summary";
-    const h=document.createElement("h3"); h.textContent="Résumé de la khutba";
-    const b=document.createElement("div"); b.className="fr"; b.textContent=s.summary;
-    c.append(h,b); det.append(c);
-  }
+  $("histView").scrollTop=0;
 }
-$("histBack").onclick=()=>{ $("histDetail").innerHTML=""; $("histBack").classList.remove("show"); $("histList").hidden=false; };
+$("histBack").onclick=()=>renderHist();
 
-/* ---------- sheet réglages ---------- */
+/* ---------- réglages ---------- */
 const sheet=$("sheet");
 $("closeSheet").onclick=()=>{ sheet.classList.remove("open");
   const k=$("keyInput2").value.trim(); if(k&&k!==apiKey){apiKey=k;persist();} };
 sheet.addEventListener("click",e=>{ if(e.target===sheet)sheet.classList.remove("open"); });
+$("skinSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
+  skin=b.dataset.k; persist(); applySettings(); });
 $("sizeSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
   scale=Number(b.dataset.s); persist(); applySettings(); });
 $("tierSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
@@ -874,23 +1105,15 @@ $("tierSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); i
 $("arSwitch").onclick=()=>{ showAr=!showAr; persist(); applySettings(); };
 
 $("saveBtn").onclick=()=>{
-  if(!entries.length){ showBanner("Rien à sauvegarder pour l'instant.","warn"); sheet.classList.remove("open"); return; }
-  const d=new Date(sessionDateMs||Date.now()),p=n=>String(n).padStart(2,"0");
-  const body="Khutba du "+d.toLocaleDateString("fr-FR")+"\n\n"+
-    entries.map(e=>"["+fmt(e.t)+"]\n"+(e.ar?e.ar+"\n":"")+(e.fr||"")
-      +(e.refs&&e.refs.length?"\n→ "+e.refs.join(" · "):"")).join("\n\n")
-    +(summaryText?"\n\n════ Résumé ════\n"+summaryText:"");
-  const a=document.createElement("a");
-  a.href=URL.createObjectURL(new Blob([body],{type:"text/plain"}));
-  a.download="khutba-"+d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+".txt";
-  document.body.append(a); a.click(); a.remove();
+  if(!entries.length){ showBanner("Rien à exporter pour l'instant.","warn"); sheet.classList.remove("open"); return; }
+  exportTxt(sessionData());
 };
-
 let clearArmed=false;
 $("clearBtn").onclick=function(){
   if(!clearArmed){ clearArmed=true; this.textContent="Confirmer l'effacement ?";
     setTimeout(()=>{clearArmed=false;this.textContent="Effacer la séance"},4000); return; }
   clearArmed=false; this.textContent="Effacer la séance";
+  if(listening)stopListening();
   try{localStorage.removeItem("tk-session")}catch(e){}
   resetLive(); sheet.classList.remove("open");
 };
