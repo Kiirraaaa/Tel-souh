@@ -18,11 +18,12 @@
 /* Style inspiré de Clear Khutbah : vert riche (pas noir), cartes bordées
    or (arabe) et vert (français), gros micro sauge, barre d'onglets. */
 :root{
-  --bg0:#102a1c; --bg1:#17402a;
-  --card:#1b3b29; --card2:#214733; --line:#2e5a3e; --line2:#3b6e4d;
-  --fg:#f0f7f1; --muted:#a9c7b4; --faint:#7a9c85;
-  --sage:#5e8f6f; --sage2:#4f7d60; --cta:#39d185; --cta-ink:#06130b;
-  --gold:#ddb76f; --gold-dim:#b3934f;
+  /* palette du logo : vert profond #0d2a1b->#071710, or #f0d49a->#c89d52 */
+  --bg0:#0a1f13; --bg1:#133826;
+  --card:#15402a; --card2:#1a4c33; --line:#265c3f; --line2:#337a53;
+  --fg:#edf5ec; --muted:#a3c4af; --faint:#6f947d;
+  --sage:#1d4930; --sage2:#133120; --cta:#45d08b; --cta-ink:#06130b;
+  --gold:#e3c284; --gold-dim:#c89d52;
   --danger:#ff9078; --warn:#e8c56a;
   --font:"Inter",system-ui,sans-serif; --font-ar:"Amiri","Noto Naskh Arabic",serif;
   color-scheme:dark;
@@ -76,8 +77,9 @@ h1{font-size:19px;font-weight:700;margin:0;letter-spacing:.2px}
 
 /* ---------- bandeau langues ---------- */
 #langRow{display:flex;align-items:center;gap:10px;flex:none;margin-bottom:12px}
-.langBtn{flex:1;background:var(--sage);border:none;border-radius:18px;padding:11px 10px;text-align:center;color:#fff}
-.langBtn .k{display:block;font-size:12.5px;opacity:.85}
+.langBtn{flex:1;background:radial-gradient(circle at 35% 25%,#215536,var(--sage2));
+  border:1px solid var(--gold-dim);border-radius:18px;padding:11px 10px;text-align:center;color:var(--fg)}
+.langBtn .k{display:block;font-size:12.5px;color:var(--gold);opacity:.95}
 .langBtn .v{display:block;font-size:18px;font-weight:700;margin-top:1px}
 #swap{width:38px;height:38px;flex:none;border-radius:50%;border:1px solid var(--line2);
   background:var(--card);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:16px}
@@ -137,14 +139,16 @@ body.showAr .entry .labar{display:flex}
 #progressWrap{flex:none;min-height:1.4em;text-align:center}
 #progress{color:var(--faint);font-size:12.5px;font-variant-numeric:tabular-nums}
 #micRow{flex:none;display:flex;align-items:center;justify-content:center;gap:26px;padding-block:8px 2px}
-#micBtn{position:relative;width:86px;height:86px;border-radius:50%;border:none;cursor:pointer;flex:none;
-  background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--sage) 80%,#fff 12%),var(--sage2));
-  color:#fff;display:flex;align-items:center;justify-content:center;
-  box-shadow:0 0 0 10px color-mix(in srgb,var(--sage) 18%,transparent),0 10px 28px rgba(0,0,0,.35);
+#micBtn{position:relative;width:86px;height:86px;border-radius:50%;cursor:pointer;flex:none;
+  background:radial-gradient(circle at 35% 30%,#1d4930,#0d2418);
+  border:2px solid var(--gold-dim);
+  color:var(--gold);display:flex;align-items:center;justify-content:center;
+  box-shadow:0 0 0 10px color-mix(in srgb,var(--gold) 13%,transparent),0 10px 28px rgba(0,0,0,.4);
   transition:transform .15s}
 #micBtn:active{transform:scale(.93)}
 #micBtn svg{width:34px;height:34px;position:relative;z-index:1}
 #micBtn.stop{background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--danger) 85%,#fff 10%),color-mix(in srgb,var(--danger) 70%,#000 20%));
+  border-color:color-mix(in srgb,var(--danger) 60%,#000 10%);color:#fff;
   box-shadow:0 0 0 10px color-mix(in srgb,var(--danger) 18%,transparent),0 10px 28px rgba(0,0,0,.35)}
 #micBtn.stop::before,#micBtn.stop::after{content:"";position:absolute;inset:0;border-radius:50%;
   border:2px solid color-mix(in srgb,var(--danger) 70%,transparent);animation:ring 2.2s ease-out infinite}
