@@ -150,7 +150,10 @@ body.showAr .entry .labar{display:flex}
   box-shadow:0 8px 22px rgba(0,0,0,.35)}
 #feedWrap.browsing #liveBtn{display:block}
 #meterRow{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:3px;
-  font-size:11.5px;color:var(--faint)}
+  font-size:11.5px;color:var(--faint);max-height:24px;overflow:hidden;
+  transition:opacity .9s,max-height .3s .9s,margin .3s .9s}
+#meterRow.fade{opacity:0;max-height:0;margin:0}
+#progress.warn{color:var(--warn)}
 #meter{width:110px;height:6px;border-radius:3px;background:var(--card2);overflow:hidden;border:1px solid var(--line)}
 #meterFill{display:block;height:100%;width:0;background:var(--cta);border-radius:3px;transition:width .12s linear}
 #meterRow.low #meterFill{background:var(--warn)}
@@ -372,6 +375,11 @@ body.showAr .entry .labar{display:flex}
 :root.v2 .side .v{font-family:var(--font-d);font-size:19px;font-weight:500}
 :root.v2 #micBtn{width:80px;height:80px}
 :root.v2 #micBtn:not(.stop){box-shadow:0 0 0 7px color-mix(in srgb,var(--gold) 10%,transparent),0 0 0 8px var(--line),0 12px 30px rgba(0,0,0,.3)}
+/* Pendant l'écoute, rien ne bouge à part le texte : médaillon fixe, liseré vert, pas d'anneaux. */
+:root.v2 #micBtn.stop{background:radial-gradient(circle at 35% 30%,#1d4930,#0d2418);border-color:var(--live);color:var(--live);
+  box-shadow:0 0 0 7px color-mix(in srgb,var(--live) 10%,transparent),0 12px 30px rgba(0,0,0,.3)}
+:root.v2 #micBtn.stop::before,:root.v2 #micBtn.stop::after{display:none}
+:root.v2 #dot.on{animation:none}
 :root.v2 #micCaption{font-family:var(--font-r);font-style:italic}
 
 :root.v2 #histView h2{font-family:var(--font-d);font-weight:600;font-size:27px}
@@ -647,6 +655,18 @@ function updateBrowsing(){
 feed.addEventListener("scroll",updateBrowsing,{passive:true});
 $("liveBtn").onclick=()=>{ feed.scrollTop=feed.scrollHeight; };
 
+/* Rester discret pendant la khutba : la jauge ne sert qu'à vérifier sa place au
+   démarrage, puis s'efface. Ensuite l'app ne dit quelque chose que si rien n'a été
+   compris depuis une minute. */
+const CHECK_MS=12000, STUCK_MS=60000;
+let listenStartAt=0, lastGoodAt=0;
+function quietCheck(){
+  const now=Date.now(), checking=now-listenStartAt<CHECK_MS;
+  meterRow.classList.toggle("fade",!checking);
+  const stuck=!checking&&now-lastGoodAt>STUCK_MS;
+  progress.classList.toggle("warn",stuck);
+  progress.textContent=stuck?"Rien de compris depuis une minute. Si l'imam parle, rapproche-toi d'un haut-parleur.":"";
+}
 /* Jauge du micro : niveau instantané (échelle en décibels) et appréciation lissée. */
 const meterRow=$("meterRow"),meterFill=$("meterFill"),meterTxt=$("meterTxt");
 let meterLevel=0, avgLevel=0, meterAt=0;
@@ -759,7 +779,7 @@ async function startListening(){
     let s=0; for(let i=0;i<d.length;i+=8)s+=d[i]*d[i];
     const r=Math.sqrt(s/(d.length/8));
     meterLevel=Math.max(r,meterLevel*0.8);
-    if(lastAudioAt-meterAt>110){ meterAt=lastAudioAt; drawMeter(); }
+    if(lastAudioAt-listenStartAt<CHECK_MS&&lastAudioAt-meterAt>110){ meterAt=lastAudioAt; drawMeter(); }
     if(r>SILENCE_RMS*2){ speechSeen=true; speechLevel=speechLevel?speechLevel*0.92+r*0.08:r; }
     const pauseThr=Math.max(SILENCE_RMS*1.5,speechLevel*0.3);
     quietMs = r<pauseThr ? quietMs+d.length/ctx.sampleRate*1000 : 0;
@@ -777,8 +797,9 @@ async function startListening(){
   chunkDeadline=Date.now()+MAX_SECS*1000;
   updateFinishBtn();
   micCaption.hidden=true; progressWrap.hidden=false;
-  progTick=setInterval(()=>{ const s=Math.max(0,Math.ceil((chunkDeadline-Date.now())/1000));
-    progress.textContent="Écoute · envoi à la prochaine pause, au plus tard dans "+s+" s"; },500);
+  listenStartAt=lastGoodAt=Date.now();
+  progress.textContent=""; progress.classList.remove("warn"); meterRow.classList.remove("fade");
+  progTick=setInterval(quietCheck,1000);
 }
 
 function stopListening(){
@@ -1070,6 +1091,7 @@ async function translate(entry){
     entry.frEl.className="fr";
     addRefs(entry.div,entry.refs);
     delete entry.wav; // libère la mémoire
+    lastGoodAt=Date.now();
     saveSession();
   }catch(e){
     entry.frEl.className="fr errline";
