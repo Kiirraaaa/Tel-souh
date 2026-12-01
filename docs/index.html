@@ -582,9 +582,9 @@ body.showAr .entry .labar{display:flex}
       <button class="switch on" id="termSwitch" role="switch" aria-checked="true" aria-label="Garder les termes arabes"></button>
     </div>
     <div class="row">
-      <span class="lab2">Micro<small>« Longue portée » : son brut, fortement amplifié. « Standard » : traitement de voix du téléphone.</small></span>
+      <span class="lab2">Micro<small>« Standard » : le téléphone remonte et nettoie la voix (recommandé). « Son brut » : sans traitement, amplifié par l'app.</small></span>
       <span class="seg" id="micSeg">
-        <button data-m="far" class="on">Longue portée</button><button data-m="std">Standard</button>
+        <button data-m="std" class="on">Standard</button><button data-m="raw">Son brut</button>
       </span>
     </div>
     <div class="row">
@@ -665,17 +665,19 @@ function levelStats(lv){
   const a=lv.slice().sort((x,y)=>x-y), q=p=>a.length?a[Math.min(a.length-1,Math.floor(p*a.length))]:0;
   return {p10:q(0.10),p95:q(0.95)};
 }
-/* Ouvre le micro selon le mode choisi. « Longue portée » : son brut, sans les filtres
-   pensés pour une voix proche. « Standard » : traitement de voix du téléphone. */
+/* Ouvre le micro selon le mode choisi. Mesuré sur iPhone à distance égale : en « Standard »
+   (traitement de voix du téléphone) la voix sort 27 dB plus fort et l'écart voix/bruit
+   passe de 12 à 36 dB par rapport au son brut. « Standard » est donc le mode par défaut.
+   « Son brut » reste proposé, sans aucun filtre, pour comparer sur d'autres téléphones. */
 async function openMic(){
-  if(micMode==="far"){
+  if(micMode==="raw"){
     try{ return await navigator.mediaDevices.getUserMedia({audio:{
       echoCancellation:false,noiseSuppression:false,autoGainControl:true,channelCount:1}}); }catch(e){}
   }
   return navigator.mediaDevices.getUserMedia({audio:true});
 }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=26; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=27; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
@@ -713,19 +715,19 @@ const LANGS=[["ar","Arabe"],["fr","Français"],["en","Anglais"],["tr","Turc"],["
 function langName(c){ if(c==="auto")return "Détection auto"; const l=LANGS.find(x=>x[0]===c); return l?l[1]:"Arabe"; }
 const knownLang=c=>LANGS.some(x=>x[0]===c);
 
-let scale=1, showAr=false, tier="lite", skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, micMode="far", micInfo=true, apiKey="";
+let scale=1, showAr=false, tier="lite", skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, micMode="std", micInfo=true, apiKey="";
 try{
   const s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
   if(s.scale)scale=s.scale; if(s.showAr)showAr=true; if(s.tier==="full")tier="full";
   if(s.skin==="classic")skin="classic";
   if(s.keepTerms===false)keepTerms=false;
-  if(s.micMode==="std")micMode="std";
+  if(s.mic==="raw")micMode="raw";
   if(s.micInfo===false)micInfo=false;
   if(s.src==="auto"||knownLang(s.src))srcLang=s.src;
   if(knownLang(s.dst))dstLang=s.dst;
   apiKey=localStorage.getItem("tk-key")||"";
 }catch(e){}
-function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin,src:srcLang,dst:dstLang,keepTerms,micMode,micInfo}));
+function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,tier,skin,src:srcLang,dst:dstLang,keepTerms,mic:micMode,micInfo}));
   localStorage.setItem("tk-key",apiKey)}catch(e){}}
 function applySettings(){
   document.documentElement.classList.toggle("v2",skin==="v2");
@@ -897,7 +899,7 @@ async function startListening(){
   recentLv=[]; sentCount=0; droppedCount=0; lastChunkNote="aucun pour l'instant";
   { const tr=stream.getAudioTracks()[0], set=(tr&&tr.getSettings&&tr.getSettings())||{};
     const f=v=>v===true?"activé":v===false?"coupé":"inconnu";
-    micSetNote="Micro "+(micMode==="far"?"longue portée":"standard")+" · écho "+f(set.echoCancellation)
+    micSetNote="Micro "+(micMode==="raw"?"son brut":"standard")+" · écho "+f(set.echoCancellation)
       +" · antibruit "+f(set.noiseSuppression)+" · gain auto "+f(set.autoGainControl)+" · "+Math.round(ctx.sampleRate/1000)+" kHz"; }
   procNode.onaudioprocess=e=>{
     const d=e.inputBuffer.getChannelData(0);
@@ -1515,7 +1517,7 @@ $("micTestBtn").onclick=async function(){
       :dyn>6?"voix nette":dyn>2.5?"voix lointaine mais exploitable":"voix très faible";
     out.textContent=[
       "Résultat : "+verdict,
-      "Mode : "+(micMode==="far"?"Longue portée":"Standard"),
+      "Mode : "+(micMode==="raw"?"Son brut":"Standard"),
       "Bruit de fond : "+db(s.p10),
       "Voix (passages forts) : "+db(s.p95),
       "Écart voix / bruit : "+(20*Math.log10(Math.max(dyn,1e-3))).toFixed(0)+" dB",
