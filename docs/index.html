@@ -238,6 +238,10 @@ body.showAr .entry .labar{display:flex}
 #keyInput2{width:100%;background:var(--card);border:1px solid var(--line2);color:var(--fg);
   border-radius:12px;padding:12px;font-size:13px;margin-top:8px;font-family:monospace}
 
+#diagOut{white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--muted);background:var(--card);
+  border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0 0;
+  user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
+
 #langSheet{display:none;position:fixed;inset:0;z-index:31;background:rgba(0,0,0,.5)}
 #langSheet.open{display:flex;align-items:flex-end;justify-content:center}
 #langCard{background:var(--bg0);border:1px solid var(--line2);border-bottom:none;
@@ -513,6 +517,8 @@ body.showAr .entry .labar{display:flex}
       <button id="clearBtn" class="danger">Effacer la séance</button>
     </div>
     <p class="note">L'audio est envoyé à l'API Gemini de Google par courts extraits, coupés aux pauses de l'imam. Les silences sont ignorés. Le palier gratuit suffit largement pour une khutba par semaine.</p>
+    <div class="actions"><button id="diagBtn">Tester le mode instantané (diagnostic)</button></div>
+    <pre id="diagOut" hidden></pre>
     <button id="closeSheet">Fermer</button>
   </div>
 </div>
@@ -1157,6 +1163,48 @@ $("sizeSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); i
 $("tierSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
   tier=b.dataset.t; persist(); applySettings(); });
 $("arSwitch").onclick=()=>{ showAr=!showAr; persist(); applySettings(); };
+
+/* ---------- diagnostic : le mode « flux continu » de Gemini est-il ouvert à cette clé ? ----------
+   Ne fait qu'ouvrir puis refermer une session, sans envoyer d'audio. */
+function tryLive(model){
+  return new Promise(res=>{
+    let done=false, ws=null, timer=null;
+    const end=r=>{ if(done)return; done=true; clearTimeout(timer); try{ws&&ws.close()}catch(e){} res(r); };
+    try{ ws=new WebSocket("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key="+encodeURIComponent(apiKey)); }
+    catch(e){ end("connexion impossible"); return; }
+    timer=setTimeout(()=>end("pas de réponse en 10 s"),10000);
+    ws.onopen=()=>{ ws.send(JSON.stringify({setup:{model:"models/"+model,
+      generationConfig:{responseModalities:["AUDIO"]},inputAudioTranscription:{},outputAudioTranscription:{}}})); };
+    ws.onmessage=async ev=>{ let t=ev.data; try{ if(t instanceof Blob)t=await t.text(); }catch(e){}
+      if(String(t).includes("setupComplete"))end("OK, session ouverte"); };
+    ws.onclose=ev=>end("refusée (code "+ev.code+(ev.reason?" : "+String(ev.reason).slice(0,200):"")+")");
+    ws.onerror=()=>{};
+  });
+}
+$("diagBtn").onclick=async function(){
+  const out=$("diagOut"); out.hidden=false; out.textContent="Test en cours…"; this.disabled=true;
+  const lines=[];
+  try{
+    const r=await gfetch("models?pageSize=200",apiKey);
+    if(!r.ok) lines.push("Liste des modèles : erreur "+r.status);
+    else{
+      const j=await r.json();
+      const live=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).some(x=>/bidi/i.test(x)))
+        .map(m=>String(m.name||"").replace(/^models\//,""));
+      lines.push("Modèles en flux continu visibles avec ta clé ("+live.length+") :");
+      lines.push(live.length?live.join("\n"):"aucun");
+      const picks=[]; const tr=live.find(n=>/translate/i.test(n)); if(tr)picks.push(tr);
+      const gen=live.find(n=>!/translate/i.test(n)); if(gen)picks.push(gen);
+      for(const m of picks){
+        lines.push("","Ouverture d'une session, "+m+" :");
+        out.textContent=lines.join("\n")+"\n…";
+        lines.push(await tryLive(m));
+      }
+      lines.push("","Modèles utilisés aujourd'hui : "+MODELS.lite+" / "+MODELS.full);
+    }
+  }catch(e){ lines.push("Erreur réseau pendant le test."); }
+  out.textContent=lines.join("\n"); this.disabled=false;
+};
 
 /* ---------- choix des langues ---------- */
 const langSheet=$("langSheet");
