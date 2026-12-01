@@ -668,18 +668,22 @@ summaryBtn.onclick=async()=>{
   if(!txt)return;
   summaryBtn.disabled=true; summaryBtn.textContent="Résumé en cours…";
   try{
-    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODELS.full+":generateContent?key="+encodeURIComponent(apiKey),{
+    const call=m=>fetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":generateContent?key="+encodeURIComponent(apiKey),{
       method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({contents:[{parts:[{text:
         "Voici la traduction française, passage par passage, d'une khutba du vendredi. Rédige en français un résumé fidèle, sans rien inventer :\n"
         +"Thème — une phrase.\nPoints essentiels — 3 à 6 puces.\nRéférences citées — versets et hadiths mentionnés, si identifiables.\nÀ retenir — 1 ou 2 conseils pratiques donnés par l'imam.\n\n"+txt}]}],
         generationConfig:{temperature:0.3}})});
-    if(!r.ok)throw 0;
+    let r=await call(MODELS.full);
+    // modèle « Soignée » indisponible pour cette clé : repli sur le modèle rapide
+    if(!r.ok&&r.status!==429&&MODELS.full!==MODELS.lite) r=await call(MODELS.lite);
+    if(r.status===429) throw {msg:"Limite de l'API atteinte — attends une minute puis réappuie."};
+    if(!r.ok) throw {msg:"Résumé impossible (erreur "+r.status+"). Réessaie dans un instant."};
     const j=await r.json();
     const out=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("").trim();
-    if(!out)throw 0;
+    if(!out)throw {msg:"Résumé vide renvoyé par l'API — réessaie."};
     summaryText=out; renderSummary(); saveSession();
-  }catch(e){ showBanner("Résumé impossible pour l'instant — réessaie dans un instant.","warn"); }
+  }catch(e){ showBanner(e&&e.msg?e.msg:"Résumé impossible pour l'instant (connexion ?) — réessaie.","warn"); }
   summaryBtn.disabled=false; summaryBtn.textContent="📝 Résumé de la khutba";
   updateSummaryBtn();
 };
@@ -722,6 +726,11 @@ async function translate(entry){
     }
     if(r.status===400||r.status===403){ const j=await r.json().catch(()=>({}));
       throw {friendly:"Clé API refusée ("+r.status+"). Vérifie-la dans les réglages ⚙.",detail:j}; }
+    if(r.status===404&&MODELS[tier]!==MODELS.lite){ // modèle indisponible : repli sur le rapide
+      tier="lite"; persist(); applySettings();
+      showBanner("Le modèle « Soignée » n'est pas disponible pour ta clé — retour au modèle Rapide.","warn");
+      return translate(entry);
+    }
     if(!r.ok) throw {friendly:"Erreur de l'API ("+r.status+")."};
     const j=await r.json();
     let txt=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("");
