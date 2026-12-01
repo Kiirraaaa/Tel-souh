@@ -227,7 +227,26 @@ const feed=$("feed"),empty=$("empty"),micBtn=$("micBtn"),statusTxt=$("statusTxt"
       countEl=$("count"),timerEl=$("timer");
 
 const CHUNK_SECS=15, TARGET_HZ=16000, SILENCE_RMS=0.0045;
-const MODELS={lite:"gemini-2.5-flash-lite",full:"gemini-2.5-flash"};
+const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
+try{ const m=JSON.parse(localStorage.getItem("tk-models")||"null");
+  if(m&&m.lite&&m.full){MODELS.lite=m.lite;MODELS.full=m.full;} }catch(e){}
+// Découvre les modèles flash réellement disponibles pour cette clé
+// (les noms changent au fil des générations : 2.5 -> 3.5 -> ...)
+async function resolveModels(k){
+  try{
+    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key="+encodeURIComponent(k));
+    if(!r.ok)return;
+    const j=await r.json();
+    const names=(j.models||[])
+      .filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent"))
+      .map(m=>String(m.name||"").replace(/^models\//,""));
+    const pick=re=>names.filter(n=>re.test(n)&&!/preview|exp|image|tts|live|thinking|8b/i.test(n)).sort().reverse()[0];
+    const lite=pick(/^gemini-[\d.]+-flash-lite$/)||pick(/flash-lite/);
+    const full=pick(/^gemini-[\d.]+-flash$/)||pick(/flash(?!-lite)/);
+    if(lite)MODELS.lite=lite; if(full)MODELS.full=full;
+    try{localStorage.setItem("tk-models",JSON.stringify({lite:MODELS.lite,full:MODELS.full}))}catch(e){}
+  }catch(e){}
+}
 
 /* ---------- settings ---------- */
 let scale=1, showAr=false, tier="lite", apiKey="";
@@ -262,12 +281,14 @@ function boot(){
   const hasKey=!!apiKey;
   $("setup").hidden=hasKey; $("app").hidden=!hasKey;
   applySettings();
+  if(hasKey)resolveModels(apiKey);
 }
 $("keyGo").addEventListener("click",async()=>{
   const k=$("keyInput").value.trim();
   const err=$("keyErr"); err.textContent="";
   if(!/^[\w.-]{20,}$/.test(k)){ err.textContent="Cette clé semble incomplète. Copie-la entièrement (elle commence par AIza ou AQ.)."; return; }
   $("keyGo").disabled=true; $("keyGo").textContent="Vérification…";
+  await resolveModels(k);
   try{
     const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODELS.lite+":generateContent?key="+encodeURIComponent(k),{
       method:"POST",headers:{"Content-Type":"application/json"},
