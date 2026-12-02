@@ -698,7 +698,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=44; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=45; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -902,7 +902,7 @@ $("keyGo").addEventListener("click",async()=>{
    Affichées par le bouton de diagnostic des Réglages : elles disent où des mots se perdent
    (extraits écartés) et d'où vient l'attente (réponse de Google, file d'attente). */
 let stat={};
-function statReset(){ stat={mode:"",rot:0,recon:0,rescue:0,arChars:0,frChars:0,lag:[],carry:0,sent:0,secs:0,silent:0,flat:0,empty:0,err:0,lim:0,lastErr:"",lat:[],wait:[],gapDb:[]}; }
+function statReset(){ stat={mode:"",audioS:0,tokT:0,tokP:0,tokR:0,inc:[],rot:0,recon:0,rescue:0,arChars:0,frChars:0,lag:[],carry:0,sent:0,secs:0,silent:0,flat:0,empty:0,err:0,lim:0,lastErr:"",lat:[],wait:[],gapDb:[]}; }
 statReset();
 try{ const o=JSON.parse(localStorage.getItem("tk-stats")||"null"); if(o&&Array.isArray(o.lat))stat=Object.assign(stat,o); }catch(e){}
 function statSave(){ for(const k of ["lat","wait","gapDb","lag"])if(stat[k].length>300)stat[k].splice(0,stat[k].length-300);
@@ -921,6 +921,10 @@ function statLines(){
   if(stat.lag.length)L.push("Retard entre la parole et le début de sa traduction : moyenne "+sec(avg(stat.lag))+", maximum "+sec(mx(stat.lag)));
   if(stat.arChars)L.push("Texte entendu : "+stat.arChars+" caractères · texte traduit : "+stat.frChars+" (rapport "+(stat.frChars/stat.arChars).toFixed(2)+")");
   if(stat.rot||stat.recon||stat.rescue)L.push("Relais de session : "+(stat.rot||0)+" · reconnexions : "+(stat.recon||0)+" · passages traduits par la voie de secours : "+(stat.rescue||0));
+  if(stat.audioS)L.push("Son envoyé en continu : "+(stat.audioS/60).toFixed(1)+" min (environ "+Math.round(stat.audioS*25)+" jetons audio à l'entrée)");
+  if(stat.tokT)L.push("Jetons comptés par Google : "+stat.tokT+" au total (entrée "+(stat.tokP||0)+", sortie "+(stat.tokR||0)+")");
+  if(stat.inc&&stat.inc.length)L.push("Incidents ("+stat.inc.length+") :",...stat.inc.map(x=>"  "+x));
+  else if(stat.audioS)L.push("Incidents : aucun");
   if(stat.sumMs)L.push("Dernier résumé : "+sec(stat.sumMs)+" ("+stat.sumModel+")");
   if(stat.gapDb.length)L.push("Écart voix/creux dans les extraits : moyenne "+avg(stat.gapDb).toFixed(0)+" dB, minimum "+Math.min(...stat.gapDb)+" dB");
   return L;
@@ -1689,6 +1693,13 @@ function instConnect(asNext){
   c.ws.onclose=ev=>instClosed(c,ev.code,ev.reason);
 }
 function instMessage(c,m){
+  const u=m.usageMetadata;
+  if(u){ // jetons comptés par Google : cumul par session s'il croît, sinon valeur par tour
+    c.use=c.use||{t:0,p:0,r:0};
+    const add=(k,v)=>{ v=v|0; const d=v>=c.use[k]?v-c.use[k]:v; c.use[k]=v; return d; };
+    stat.tokT=(stat.tokT||0)+add("t",u.totalTokenCount); stat.tokP=(stat.tokP||0)+add("p",u.promptTokenCount);
+    stat.tokR=(stat.tokR||0)+add("r",u.responseTokenCount);
+  }
   if(m.setupComplete!==undefined){
     c.ready=true; c.readyAt=Date.now(); inst.everReady=true; instLog("session ouverte ("+instModel()+", forme "+(inst.variant+1)+")");
     // une session de relais reste en attente : elle prendra le son à la prochaine pause de l'imam
@@ -1725,6 +1736,7 @@ function instContent(m){
   // définitif : le segment de parole qui vient de se terminer
   if(ft&&typeof ft.text==="string"&&ft.text.trim())instPiece(ft.text);
 }
+function incident(t){ stat.inc=stat.inc||[]; stat.inc.push(fmt(elapsed)+" — "+String(t).slice(0,150)); if(stat.inc.length>14)stat.inc.splice(0,stat.inc.length-14); statSave(); }
 function instKeep(){ try{localStorage.setItem("tk-insttrace",JSON.stringify(inst.trace))}catch(e){} }
 function instOther(sig){ if(inst.seen[sig])return; inst.seen[sig]=1; instLog("autre : "+sig); }
 /* Un segment définitif s'ajoute au texte en attente. Si son début a déjà été traduit à
@@ -1871,6 +1883,7 @@ function instAudio(d,r,floor){
   for(let i=0;i<ds.length;i++){ const s=Math.max(-1,Math.min(1,ds[i]*g)); pcm[i]=s<0?s*0x8000:s*0x7FFF; }
   const msg='{"realtimeInput":{"audio":{"data":"'+b64(pcm.buffer)+'","mimeType":"audio/pcm;rate=16000"}}}';
   const now=Date.now(), n=inst.next;
+  stat.audioS=(stat.audioS||0)+d.length/ctx.sampleRate;
   if(n&&n.ready&&!n.dead&&(quietMs>=300||now>=inst.swapBy))instSwap(); // relais : de préférence dans un silence
   const c=inst.conn;
   inst.sent.push({t:now,msg}); while(inst.sent.length&&now-inst.sent[0].t>INST_REPLAY)inst.sent.shift();
@@ -1907,7 +1920,7 @@ function instTick(){
     if(e&&e.flow&&!e.closed&&e.fr&&now-e.outAt>FLOW_IDLE)flowClose();
     // la session entend l'imam mais ne rend aucun texte traduit : on passe à l'autre moteur
     if(c&&c.ready&&now-c.readyAt>25000&&inst.inLen>=80&&!inst.outLen&&MODELS.live){
-      instLog("aucun texte traduit reçu : passage à la transcription"); inst.trRefused=true; flowClose();
+      instLog("aucun texte traduit reçu : passage à la transcription"); incident("aucun texte traduit reçu, suite par transcription"); inst.trRefused=true; flowClose();
       inst.engine="tx"; inst.variant=0; inst.everReady=false; stat.mode="instantané, transcription puis traduction";
       instClose(c); instConnect(false); return; }
   }else instMaybeFlush(false);
@@ -1921,7 +1934,7 @@ function instClosed(c,code,reason){
   if(c.dead)return; c.dead=true; c.mute=true; try{c.ws.close()}catch(e){}
   if(c.retired)return;
   const why="code "+code+(reason?" : "+String(reason).slice(0,160):"");
-  instLog("connexion fermée ("+why+")");
+  instLog("connexion fermée ("+why+")"); incident("connexion fermée par Google ou le réseau ("+why+")");
   if(c===inst.next){ inst.next=null; return; }            // relais manqué : nouvel essai plus tard
   if(c!==inst.conn||!inst.active)return;
   if(c.ready)inst.interim="";       // son audio va être renvoyé à la nouvelle session, qui le retranscrira
@@ -1931,12 +1944,12 @@ function instClosed(c,code,reason){
     if(inst.variant<instSetups().length-1&&code!==1006){ inst.variant++; instConnect(false); return; }
     if(inst.engine==="tr"&&code!==1006&&MODELS.live){ // traduction directe refusée : repli sur la transcription
       inst.trRefused=true; inst.engine="tx"; inst.variant=0; stat.mode="instantané, transcription puis traduction";
-      instLog("repli sur la transcription"); instConnect(false); return; }
+      instLog("repli sur la transcription"); incident("traduction directe refusée ("+why+"), suite par transcription"); instConnect(false); return; }
     instFail(why,code!==1006); return;
   }
   if(++inst.fails>3){
     if(inst.engine==="tr"&&MODELS.live){ // le modèle interprète ne répond plus (quota, panne) : l'autre moteur prend la suite
-      instLog("traduction directe indisponible ("+why+") : passage à la transcription");
+      instLog("traduction directe indisponible ("+why+") : passage à la transcription"); incident("traduction directe indisponible, suite par transcription");
       inst.trRefused=true; flowClose(); inst.engine="tx"; inst.variant=0; inst.fails=0; inst.everReady=false;
       stat.mode="instantané, transcription puis traduction"; instConnect(false); return; }
     instFail("connexion perdue",false); return; }
@@ -1952,7 +1965,7 @@ function instClosed(c,code,reason){
 function instFail(reason,permanent){
   if(!inst.active)return;
   inst.active=false; clearInterval(inst.timer); if(permanent)inst.refused=true;
-  instLog("abandon : "+reason); instKeep();
+  instLog("abandon : "+reason); instKeep(); incident("mode instantané abandonné ("+reason+"), suite en mode par blocs");
   instTailEnd();
   instClose(inst.conn); instClose(inst.next); inst.conn=inst.next=null; inst.backlog=[];
   if(inst.engine==="tr")flowClose(); else instMaybeFlush(true);
