@@ -698,7 +698,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=41; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=42; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -713,6 +713,22 @@ function gfetch(path,k,body){
   if(body)headers["Content-Type"]="application/json";
   return fetch("https://generativelanguage.googleapis.com/v1beta/"+path,
     {method:body?"POST":"GET",headers,body:body?JSON.stringify(body):undefined});
+}
+/* Les modèles récents « réfléchissent » avant de répondre, ce qui rallonge l'attente sans
+   rien apporter à une traduction ou à un résumé. On demande le niveau le plus bas ; si un
+   modèle refuse ce réglage, on le retient et on ne le lui envoie plus. */
+let noThink={}; try{ noThink=JSON.parse(localStorage.getItem("tk-nothink")||"{}")||{}; }catch(e){}
+async function gen(model,body,level){
+  const path="models/"+model+":generateContent";
+  if(level&&!noThink[model]){
+    const b=Object.assign({},body,{generationConfig:Object.assign({},body.generationConfig,{thinkingConfig:{thinkingLevel:level}})});
+    const r=await gfetch(path,apiKey,b);
+    if(r.status!==400)return r;
+    const t=await r.clone().text().catch(()=>"");
+    if(!/thinking/i.test(t))return r;
+    noThink[model]=1; try{localStorage.setItem("tk-nothink",JSON.stringify(noThink))}catch(e){}
+  }
+  return gfetch(path,apiKey,body);
 }
 // Découvre les modèles flash réellement disponibles pour cette clé
 async function resolveModels(k){
@@ -903,6 +919,7 @@ function statLines(){
   if(stat.lat.length)L.push("Réponse de Google : moyenne "+sec(avg(stat.lat))+", maximum "+sec(mx(stat.lat)),
     "Attente totale après la fin d'un extrait : moyenne "+sec(avg(stat.wait))+", maximum "+sec(mx(stat.wait)));
   if(stat.lag.length)L.push("Retard entre la parole et le début de sa traduction : moyenne "+sec(avg(stat.lag))+", maximum "+sec(mx(stat.lag)));
+  if(stat.sumMs)L.push("Dernier résumé : "+sec(stat.sumMs)+" ("+stat.sumModel+")");
   if(stat.gapDb.length)L.push("Écart voix/creux dans les extraits : moyenne "+avg(stat.gapDb).toFixed(0)+" dB, minimum "+Math.min(...stat.gapDb)+" dB");
   return L;
 }
@@ -1380,21 +1397,24 @@ function summaryNode(text){
 async function genSummary(list,dl){
   const lang=langName(knownLang(dl)?dl:"fr").toLowerCase();
   const txt=list.filter(e=>e.fr).map(e=>"["+fmt(e.t||0)+"] "+e.fr).join("\n");
-  const call=m=>gfetch("models/"+m+":generateContent",apiKey,{contents:[{parts:[{text:
+  const t0=Date.now(); let used=MODELS.full;
+  const call=(m,level)=>gen(m,{contents:[{parts:[{text:
       "Voici la traduction, passage par passage, d'une khutba du vendredi. Rédige un résumé fidèle, sans rien inventer, entièrement en "+lang+" (titres des rubriques compris), avec ces trois rubriques :\n"
       +"Thème — une phrase.\nPoints essentiels — 3 à 6 puces.\nÀ retenir — 1 ou 2 conseils pratiques donnés par l'imam.\n\n"+txt}]}],
-      generationConfig:{temperature:0.3}});
+      generationConfig:{temperature:0.3}},level);
   let r;
   try{
-    r=await call(MODELS.full);
-    // modèle « Soignée » indisponible pour cette clé : repli sur le modèle rapide
-    if(!r.ok&&r.status!==429&&MODELS.full!==MODELS.lite) r=await call(MODELS.lite);
+    // au-delà de 20 s, ou si ce modèle est refusé, le modèle rapide prend le relais
+    r=await Promise.race([call(MODELS.full,"low"),sleep(20000).then(()=>null)]);
+    if((!r||(!r.ok&&r.status!==429))&&MODELS.full!==MODELS.lite){ used=MODELS.lite; r=await call(MODELS.lite,"minimal"); }
   }catch(e){ throw {msg:"Résumé impossible : pas de connexion."}; }
+  if(!r) throw {msg:"Résumé non généré : pas de réponse."};
   if(r.status===429) throw {msg:"Résumé non généré : limite de l'API atteinte. Réessaie dans une minute."};
   if(!r.ok) throw {msg:"Résumé non généré (erreur "+r.status+")."};
   const j=await r.json();
   const out=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("").trim();
   if(!out) throw {msg:"Résumé vide renvoyé par l'API."};
+  stat.sumMs=Date.now()-t0; stat.sumModel=used; statSave();
   return out;
 }
 
@@ -1406,25 +1426,34 @@ finishBtn.onclick=()=>{
     setTimeout(()=>{ if(finishArmed){finishArmed=false; finishBtn.textContent=FINISH_LABEL;} },4000); return; }
   finishArmed=false; finishKhutba();
 };
+/* Le résumé se rédige en arrière-plan : la khutba s'ouvre tout de suite dans l'Historique
+   et le résumé vient s'y placer dès qu'il est prêt. */
+const summarizing=new Set(); let histShown=null;
+async function summarizeLater(s){
+  const id=sid(s); if(summarizing.has(id))return; summarizing.add(id);
+  let note="";
+  try{ s.summary=await genSummary(s.entries,s.dst); }catch(e){ note=(e&&e.msg)||"Résumé non généré."; }
+  summarizing.delete(id);
+  if(s.summary){ const a=loadArchive(), k=a.findIndex(x=>sid(x)===id); if(k>=0){ a[k].summary=s.summary; saveArchive(a); } }
+  if(histShown===id&&!viewHist.hidden)showHistDetail(s,note);
+}
 async function finishKhutba(){
   finishing=true; finishBtn.disabled=true; finishBtn.textContent="Finalisation…";
   if(listening)stopListening();
   updateFinishBtn();
   const t0=Date.now();
-  while((pumping||queue.length||inst.draining||refBusy)&&Date.now()-t0<90000)await sleep(300);
+  while((pumping||queue.length||inst.draining)&&Date.now()-t0<90000)await sleep(200);
+  const t1=Date.now();
+  while(refBusy&&Date.now()-t1<6000)await sleep(200); // dernières références : quelques secondes au plus
   const s=sessionData(); s.id=s.d;
-  let note="";
-  if(s.entries.length){
-    if(!s.summary&&s.entries.filter(e=>e.fr).length>=2){
-      finishBtn.textContent="Résumé en cours…";
-      try{ s.summary=await genSummary(s.entries,s.dst); }catch(e){ note=(e&&e.msg)||"Résumé non généré."; }
-    }
-    const a=loadArchive(); a.push(s); saveArchive(a);
-  }
+  if(s.entries.length){ const a=loadArchive(); a.push(s); saveArchive(a); }
   try{localStorage.removeItem("tk-session")}catch(e){}
   finishing=false; finishBtn.disabled=false; finishBtn.textContent=FINISH_LABEL;
   resetLive();
-  if(s.entries.length){ setTab("hist"); showHistDetail(s,note); }
+  if(s.entries.length){
+    if(!s.summary&&s.entries.filter(e=>e.fr).length>=2)summarizeLater(s);
+    setTab("hist"); showHistDetail(s);
+  }
   else showBanner("Aucun passage traduit : rien à ranger dans l'Historique.","warn");
 }
 
@@ -1515,10 +1544,10 @@ async function translate(entry){
     const parts=entry.text?[{text:buildTextPrompt(entry)}]
       :[{text:buildPrompt(entry)},{inline_data:{mime_type:"audio/wav",data:b64(entry.wav)}}];
     const t0=Date.now(); if(!entry.cutAt)entry.cutAt=t0;
-    const r=await gfetch("models/"+MODELS.lite+":generateContent",apiKey,{
+    const r=await gen(MODELS.lite,{
       contents:[{parts}],
       generationConfig:{temperature:0.2,response_mime_type:"application/json"}
-    });
+    },"minimal");
     if(r.status===429){
       stat.lim++;
       if(entry.text)inst.gap=Math.min(15000,Math.round(inst.gap*1.5)); // espacer les demandes
@@ -1794,10 +1823,10 @@ async function translatePiece(job){
   const part=job.part, entry=job.entry; part.tries=(part.tries||0)+1;
   try{
     const t0=Date.now();
-    const r=await gfetch("models/"+MODELS.lite+":generateContent",apiKey,{
+    const r=await gen(MODELS.lite,{
       contents:[{parts:[{text:buildPiecePrompt(entry,part)}]}],
       generationConfig:{temperature:0.2,response_mime_type:"application/json"}
-    });
+    },"minimal");
     if(r.status===429){
       stat.lim++; inst.gap=Math.min(15000,Math.round(inst.gap*1.5)); // espacer les demandes
       if(part.tries<2){ showBanner("Limite de l'API atteinte — nouvel essai dans 20 s…","warn");
@@ -1947,16 +1976,16 @@ async function refPump(){
   if(refBusy)return; refBusy=true;
   while(refQ.length){
     const e=refQ.shift(); if(!entries.includes(e))continue;
-    const wait=5000-(Date.now()-refLast); if(wait>0)await sleep(wait);
+    const wait=5000-(Date.now()-refLast); if(wait>0&&!finishing)await sleep(wait); // à la fin, on ne fait pas attendre
     refLast=Date.now();
     try{
       const p=promptParts(e);
-      const r=await gfetch("models/"+MODELS.lite+":generateContent",apiKey,{contents:[{parts:[{text:
+      const r=await gen(MODELS.lite,{contents:[{parts:[{text:
         "Voici un passage d'un sermon du vendredi (khutba) : sa transcription automatique, qui peut contenir des erreurs, et sa traduction.\n"
         +(e.ar?"\nTranscription :\n"+e.ar+"\n":"")+"\nTraduction :\n"+e.fr+"\n"
         +'\nRéponds UNIQUEMENT avec un objet JSON : {"refs": []}. '+p.refs}]}],
-        generationConfig:{temperature:0,response_mime_type:"application/json"}});
-      if(r.status===429){ stat.lim++; await sleep(20000); continue; }
+        generationConfig:{temperature:0,response_mime_type:"application/json"}},"minimal");
+      if(r.status===429){ stat.lim++; if(!finishing)await sleep(20000); continue; }
       if(!r.ok)continue;
       const parsed=replyJSON(await r.json());
       const refs=Array.isArray(parsed.refs)?parsed.refs.map(normRef).filter(Boolean):[];
@@ -2016,7 +2045,7 @@ async function shareKhutba(s,btn){
 }
 function renderHist(){
   const list=$("histList"),det=$("histDetail");
-  det.innerHTML=""; $("histBack").classList.remove("show"); list.hidden=false;
+  det.innerHTML=""; $("histBack").classList.remove("show"); list.hidden=false; histShown=null;
   list.innerHTML=""; $("histHint").hidden=true;
   const items=[];
   if(entries.length)items.push({cur:true,s:sessionData()});
@@ -2115,6 +2144,7 @@ function swipeable(row,card,onTap){
 function showHistDetail(s,note){
   const list=$("histList"),det=$("histDetail");
   list.hidden=true; $("histHint").hidden=true; $("histBack").classList.add("show");
+  histShown=sid(s);
   det.innerHTML="";
   const n=s.entries.length;
   const head=document.createElement("div"); head.className="dhead";
@@ -2128,15 +2158,8 @@ function showHistDetail(s,note){
 
   const acts=document.createElement("div"); acts.className="dactions";
   const mk=(label,cls,fn)=>{const b=document.createElement("button");b.textContent=label;if(cls)b.className=cls;b.onclick=()=>fn(b);acts.append(b);return b;};
-  if(!s.summary&&s.entries.filter(e=>e.fr).length>=2){
-    mk("Générer le résumé","gold",async b=>{
-      b.disabled=true; b.textContent="Résumé en cours…";
-      try{ s.summary=await genSummary(s.entries,s.dst);
-        const a=loadArchive(); const i=a.findIndex(x=>sid(x)===sid(s)); if(i>=0){a[i]=s;saveArchive(a);}
-        showHistDetail(s);
-      }catch(e){ showHistDetail(s,(e&&e.msg)||"Résumé non généré."); }
-    });
-  }
+  if(!s.summary&&!summarizing.has(sid(s))&&s.entries.filter(e=>e.fr).length>=2)
+    mk("Générer le résumé","gold",()=>{ summarizeLater(s); showHistDetail(s); });
   mk("Partager","",b=>shareKhutba(s,b));
   mk("Exporter .txt","",()=>exportTxt(s));
   let armed=false;
@@ -2149,6 +2172,7 @@ function showHistDetail(s,note){
   det.append(acts);
 
   if(s.summary)det.append(summaryNode(s.summary));
+  else if(summarizing.has(sid(s))){ const c=summaryNode("Rédaction"); c.querySelector(".fr").className="fr pending"; det.append(c); }
   const gl=glossaryNode(s.entries,s.dst); if(gl)det.append(gl);
   for(const e of s.entries){
     const sh=makeCard(e.t||0,det,s.src,s.dst);
