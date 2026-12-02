@@ -173,6 +173,11 @@ body.showAr .entry .labar{display:flex}
   font-size:calc(1.2em * var(--scale,1));line-height:2;color:var(--fg);margin-bottom:6px}
 body.showAr .ayah .ayAr,.ayah.noTr .ayAr{display:block}
 .ayah .ayTr{font-size:calc(1em * var(--scale,1));line-height:1.55;color:var(--fg)}
+.ayah.clamp:not(.full) .ayTr,body.showAr .ayah.clamp:not(.full) .ayAr,.ayah.noTr.clamp:not(.full) .ayAr,
+body.showAr .ayah.hadith:not(.open) .ayAr,.ayah.hadith:not(.open) .ayTr{display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.ayah .ayMore{display:block;background:none;border:none;color:var(--gold);font:inherit;font-size:12px;font-weight:600;
+  padding:6px 0 0;margin:0;cursor:pointer}
 .ayah .aySrc{margin-top:6px;font-size:12px;color:var(--gold);letter-spacing:.2px}
 .ayah.hadith .aySrc:first-child,.ayah.hadith .ayAr+.aySrc{margin-top:0}
 body:not(.showAr) .ayah.hadith .ayAr+.aySrc{margin-top:0}
@@ -885,7 +890,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=62;
+const APP_VERSION=63;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -1501,8 +1506,11 @@ function glossaryNode(list,lang){
     }
     const sm2=document.createElement("small"); sm2.textContent="Cité à "+it.times.map(fmt).join(", "); row.append(sm2);
     const url=refLink(it.r);
-    if(url){ const a=document.createElement("a"); a.href=url; a.target="_blank"; a.rel="noopener";
-      a.textContent=it.r.type==="coran"?"Lire le verset":it.r.col?"Lire ce hadith":"Vérifier ce hadith"; row.append(a); }
+    if(it.r.type==="coran"&&it.r.num>=1&&it.r.num<=114){ // le verset s'ouvre dans l'onglet Coran de l'app, pas sur un site
+      const a=document.createElement("a"); a.href="#"; a.setAttribute("role","button"); a.textContent="Lire dans le Coran";
+      a.onclick=ev=>{ ev.preventDefault(); const g=qRange(it.r.v,286); quranGo(it.r.num,g?g[0]:1); }; row.append(a); }
+    else if(url){ const a=document.createElement("a"); a.href=url; a.target="_blank"; a.rel="noopener";
+      a.textContent=it.r.col?"Lire ce hadith":"Vérifier ce hadith"; row.append(a); }
     d.append(row);
   }
   if(items.some(it=>it.r.type==="hadith"&&!it.r.col)){
@@ -1777,6 +1785,9 @@ async function qVerify(entry,list){
   return changed;
 }
 const AR_DIGITS=n=>String(n).replace(/\d/g,c=>"٠١٢٣٤٥٦٧٨٩"[c]);
+/* Un imam cite souvent quelques mots d'un long verset : sous le passage, le verset tient en
+   trois lignes ; « Afficher en entier » le déplie (choix gardé tant que la khutba est ouverte). */
+const ayOpen=new WeakSet(), AY_LONG=190;
 function ayahNode(r,lang){
   const box=document.createElement("div"); box.className="ayah";
   const ar=document.createElement("div"); ar.className="ayAr";
@@ -1794,6 +1805,13 @@ function ayahNode(r,lang){
     ar.textContent=A.join(" ");
     if(t){ tr.textContent="« "+T.join(" ")+" »"; src.textContent="Coran, "+(r.name||d.t)+" "+r.num+":"+rg[0]+(many?"-"+rg[1]:"")+" · trad. "+Q_TR[lang]; }
     else{ tr.remove(); box.classList.add("noTr"); src.textContent="Coran, "+(r.name||d.t)+" "+r.num+":"+rg[0]+(many?"-"+rg[1]:""); }
+    if((t?T:A).join(" ").length>AY_LONG){
+      const more=document.createElement("button"); more.type="button"; more.className="ayMore";
+      const label=()=>{ more.textContent=box.classList.contains("full")?"Réduire ▴":"Afficher en entier ▾"; };
+      box.classList.add("clamp"); if(ayOpen.has(r))box.classList.add("full"); label();
+      more.onclick=()=>{ if(box.classList.toggle("full"))ayOpen.add(r); else ayOpen.delete(r); label(); };
+      box.insertBefore(more,src);
+    }
   });
   return box;
 }
