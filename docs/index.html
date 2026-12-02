@@ -601,10 +601,6 @@ details.more[open]>summary::after{transform:rotate(180deg)}
 :root.v2 #tabbar{background:var(--bg0)}
 :root.v2 #tabbar button{font-size:10px;letter-spacing:1.4px;text-transform:uppercase}
 :root.v2 #tabbar button.on{color:var(--gold)}
-/* la traduction, raison d'être de l'app : icône plus grande, toujours dorée */
-#tabbar #tabLive svg{width:27px;height:27px}
-#tabbar #tabLive{color:color-mix(in srgb,var(--gold) 70%,var(--faint))}
-#tabbar #tabLive.on{color:var(--gold)}
 :root.v2 #tabbar button .bar{width:4px;height:4px;border-radius:50%}
 :root.v2 #tabbar button.on .bar{background:var(--gold)}
 
@@ -887,7 +883,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=60;
+const APP_VERSION=61;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
