@@ -991,6 +991,8 @@ function boot(){
   $("setup").hidden=hasKey; $("app").hidden=!hasKey;
   applySettings();
   if(hasKey){ resolveModels(apiKey);
+    // Coran et hadiths préparés dès l'ouverture, en arrière-plan, pour ne rien calculer pendant l'écoute
+    setTimeout(()=>{ qxLoad().then(()=>hxLoad()); },1200);
     if(!restored){restored=true;restoreSession();} }
 }
 /* Vérifie une clé auprès de Google. Renvoie "" si elle est acceptée, sinon le motif. */
