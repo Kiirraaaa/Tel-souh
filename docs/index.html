@@ -725,6 +725,8 @@ details.more[open]>summary::after{transform:rotate(180deg)}
       <div class="actions"><button id="diagBtn">Lancer le diagnostic</button></div>
       <pre id="diagOut" hidden></pre>
       <div class="actions" id="diagCopyRow" hidden><button id="diagCopy">Copier le résultat</button></div>
+      <div class="actions"><button id="bigBtn">Essai : index Bukhari + Muslim</button></div>
+      <pre id="bigOut" hidden></pre>
       <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
       <details class="credits">
         <summary>Coran, hadiths et traductions</summary>
@@ -2800,6 +2802,49 @@ $("diagCopy").onclick=async function(){
     try{ const r=document.createRange(); r.selectNodeContents($("diagOut")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r);
       ok=document.execCommand("copy"); sel.removeAllRanges(); }catch(e2){} }
   this.textContent=ok?"Copié ✓":"Copie impossible : fais une capture d'écran"; setTimeout(()=>{ this.textContent="Copier le résultat"; },2500);
+};
+
+/* ---------- essai : ce téléphone supporte-t-il l'index de Sahih al-Bukhari et Sahih Muslim ? ----------
+   Ne change rien au fonctionnement de l'app : télécharge l'index (14 645 hadiths, un million de
+   mots déjà préparés), le construit par petites tranches comme le ferait l'app, mesure le temps
+   et la mémoire, puis y cherche un hadith cité dans une vraie khutba. */
+$("bigBtn").onclick=async function(){
+  const out=$("bigOut"); out.hidden=false; this.disabled=true; const L=[]; const say=(...t)=>{ L.push(...t); out.textContent=L.join("\n"); };
+  try{
+    say("Téléchargement de l'index…");
+    const t0=performance.now(); const r=await fetch("hadith/essai-bm.json"); if(!r.ok)throw new Error("fichier introuvable ("+r.status+")");
+    const txt=await r.text(); const t1=performance.now(); const d=JSON.parse(txt); const t2=performance.now();
+    say("Téléchargement : "+((t1-t0)/1000).toFixed(1)+" s ("+(txt.length/1048576).toFixed(1)+" Mo de texte) · lecture : "+Math.round(t2-t1)+" ms");
+    const units=[]; let total=0;
+    for(const k of Object.keys(d))for(let i=0;i<d[k].w.length;i++){ units.push([k,d[k].n[i],d[k].w[i]]); total+=d[k].w[i]?d[k].w[i].split(" ").length:0; }
+    const dict=new Map(), W=new Uint32Array(total), S=new Uint32Array(total); let p=0, worst=0, tb=performance.now();
+    for(let u=0;u<units.length;u++){
+      for(const w of (units[u][2]?units[u][2].split(" "):[])){ let id=dict.get(w); if(id===undefined){ id=dict.size; dict.set(w,id); } W[p]=id; S[p]=u; p++; }
+      if(u%250===249){ worst=Math.max(worst,performance.now()-tb); await sleep(0); tb=performance.now(); }   // l'app reste réactive
+    }
+    const B=1<<21, start=new Uint32Array(B+1), hk=(a,b,c)=>((Math.imul(a,73856093)^Math.imul(b,19349663)^Math.imul(c,83492791))>>>0)&(B-1);
+    tb=performance.now();
+    for(let i=0;i+2<total;i++)if(S[i]===S[i+2])start[hk(W[i],W[i+1],W[i+2])+1]++;
+    for(let b=0;b<B;b++)start[b+1]+=start[b];
+    const pos=new Uint32Array(start[B]), fill=start.slice(0,B);
+    for(let i=0;i+2<total;i++)if(S[i]===S[i+2])pos[fill[hk(W[i],W[i+1],W[i+2])]++]=i;
+    worst=Math.max(worst,performance.now()-tb); const t3=performance.now();
+    say("Construction : "+((t3-t2)/1000).toFixed(1)+" s pour "+units.length+" hadiths et "+total+" mots");
+    say("Plus long blocage de l'app pendant la construction : "+Math.round(worst)+" ms (au-delà de 80 ms, le son pourrait sauter)");
+    say("Mémoire occupée par l'index : "+((W.byteLength+S.byteLength+start.byteLength+pos.byteLength)/1048576).toFixed(0)+" Mo");
+    // recherche d'un hadith cité dans une vraie khutba, tel qu'il a été transcrit
+    const H=qWords("اخر من يدخل الجنه رجل وهو يمشي مرة ويكبو مرة وتسفعه النار مرة فإذا ما جاوزها التفت اليها وقال تبارك الذي نجاني منك").map(w=>{ const id=dict.get(w); return id===undefined?-1:id; });
+    const t4=performance.now(); let best=null;
+    for(let i=0;i+2<H.length;i++){ if(H[i]<0||H[i+1]<0||H[i+2]<0)continue; const b=hk(H[i],H[i+1],H[i+2]);
+      for(let k=start[b];k<start[b+1];k++){ let q=pos[k], h=i, n=0; const u=S[q]; if(W[q]!==H[i]||W[q+1]!==H[i+1]||W[q+2]!==H[i+2])continue;
+        while(h<H.length&&q<total&&S[q]===u&&W[q]===H[h]){ h++; q++; n++; }
+        if(!best||n>best.n)best={n,u}; } }
+    const t5=performance.now();
+    say("Recherche d'un hadith : "+(t5-t4).toFixed(1)+" ms");
+    say(best&&best.n>=5?"Hadith de ta khutba d'essai retrouvé : "+({bukhari:"Sahih al-Bukhari",muslim:"Sahih Muslim"}[units[best.u][0]])+", n° "+units[best.u][1]+" ("+best.n+" mots à la suite)":"Hadith de ta khutba d'essai non retrouvé");
+    say("","Verdict : "+(worst<=80&&t3-t2<4000?"ce téléphone supporte l'index sans difficulté.":t3-t2<10000?"faisable, à condition de construire l'index avant le début de l'écoute.":"trop lourd pour ce téléphone."));
+  }catch(e){ say("Essai interrompu : "+(e&&e.message||e)); }
+  say("","Version "+APP_VERSION+" "+APP_STAGE); this.disabled=false;
 };
 
 /* ---------- choix des langues ---------- */
