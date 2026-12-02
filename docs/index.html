@@ -17,6 +17,18 @@
 /* Mode sombre choisi dans les Réglages, appliqué avant le premier affichage.
    Sans ce choix, l'app suit le réglage clair ou sombre du téléphone. */
 document.documentElement.classList.add("v2");
+/* App installée sur l'écran d'accueil d'un iPhone : la page y est calculée trop courte (de la
+   hauteur de la barre d'état), ce qui laisse une bande vide en bas. On lui donne la vraie
+   hauteur de l'écran. Rien ne change dans Safari ni sur Android. */
+(function(){
+  if(navigator.standalone!==true)return;
+  function fit(){
+    var land=innerWidth>innerHeight, full=land?Math.min(screen.width,screen.height):Math.max(screen.width,screen.height);
+    document.documentElement.style.setProperty("--app-h",Math.max(innerHeight,full)+"px");
+    document.documentElement.classList.add("full");
+  }
+  fit(); addEventListener("resize",fit); addEventListener("orientationchange",function(){ setTimeout(fit,350); });
+})();
 try{ if(JSON.parse(localStorage.getItem("tk-settings")||"{}").dark)document.documentElement.setAttribute("data-theme","dark"); }catch(e){}
 </script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Amiri:wght@400;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&display=swap">
@@ -55,6 +67,9 @@ try{ if(JSON.parse(localStorage.getItem("tk-settings")||"{}").dark)document.docu
 }
 *{box-sizing:border-box}
 html,body{height:100%;overscroll-behavior:none}
+html{background:var(--bg0)} /* aucune zone de l'écran ne reste blanche */
+html.full,html.full body{height:var(--app-h);overflow:hidden}
+html.full #sheet,html.full #langSheet{bottom:auto;height:var(--app-h)}
 body{margin:0;color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.5;
   background:linear-gradient(180deg,var(--bg1),var(--bg0) 55%);background-attachment:fixed;
   padding-top:env(safe-area-inset-top,0px)}
@@ -754,7 +769,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=51;
+const APP_VERSION=52;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
