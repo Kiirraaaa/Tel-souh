@@ -265,6 +265,47 @@ details.credits a{color:var(--gold)}
 #histBack{display:none;margin-bottom:12px;background:var(--card);border:1px solid var(--line2);color:var(--fg);
   border-radius:999px;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
 #histBack.show{display:inline-block}
+/* Onglet Prières : horaires du jour et direction de la qibla */
+#prayView{flex:1;overflow-y:auto;overflow-x:hidden;min-height:0;padding-block:4px 14px;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior-x:none}
+#prayView h2{font-size:21px;margin:4px 0 14px}
+:root.v2 #prayView h2{font-family:var(--font-d);font-weight:600;font-size:27px}
+#pAsk{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:16px;font-size:14.5px;line-height:1.55;color:var(--muted)}
+#pAsk p{margin:0 0 14px}
+.pBtn{display:block;width:100%;background:var(--card);border:1px solid var(--line2);color:var(--fg);border-radius:14px;
+  padding:12px 14px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;margin-top:10px;text-align:center}
+.pBtn.gold{border-color:color-mix(in srgb,var(--gold) 55%,transparent);color:var(--gold)}
+.pBtn:disabled{opacity:.6}
+.pMsg{font-size:13px;color:var(--warn,#e0a23c);margin-top:10px;line-height:1.5}
+.pMsg:empty{display:none}
+#pNext{border-radius:16px;padding:14px 16px;margin-bottom:10px;
+  background:color-mix(in srgb,var(--gold) 12%,var(--card));border:1.5px solid color-mix(in srgb,var(--gold) 45%,transparent)}
+#pNext small{display:block;font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--gold)}
+#pNext b{display:block;font-size:26px;margin:2px 0;font-variant-numeric:tabular-nums}
+:root.v2 #pNext b{font-family:var(--font-d);font-weight:600}
+#pNext span{font-size:13.5px;color:var(--muted)}
+#pDate{font-size:12.5px;color:var(--muted);margin:0 2px 10px}
+.pRow{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line);font-size:15.5px}
+.pRow:last-child{border-bottom:none}
+.pRow b{font-weight:600;font-variant-numeric:tabular-nums}
+.pRow.minor{color:var(--muted);font-size:14px}
+.pRow.minor b{font-weight:500}
+.pRow.now{color:var(--gold)}
+.pRow.now span::after{content:"  ·  en cours";font-size:11.5px;letter-spacing:.3px;opacity:.85}
+#pList{background:var(--card);border:1.5px solid var(--line);border-radius:16px;overflow:hidden}
+#pQibla{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:14px 16px 16px;margin-top:12px;text-align:center}
+#pQibla h3{margin:0 0 6px;font-size:16px;text-align:left}
+#pDial{width:min(64vw,250px);margin:6px auto 4px}
+#pDial svg{display:block;width:100%;height:auto;overflow:visible}
+#pRose{transform-origin:100px 100px;transition:transform .18s linear}
+#pDial.ok .ring{stroke:var(--gold);stroke-width:3}
+#pQTxt{font-size:14.5px;line-height:1.5;margin-top:4px}
+#pQTxt.ok{color:var(--gold);font-weight:600}
+#pQSub{font-size:12px;color:var(--faint);margin-top:6px;line-height:1.5}
+.pOpt{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;background:var(--card);border:1.5px solid var(--line);
+  border-radius:14px;padding:11px 14px;margin-top:10px;color:var(--fg);font:inherit;font-size:14px;cursor:pointer;text-align:left}
+.pOpt small{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+.pOpt i{font-style:normal;color:var(--gold);flex:none}
+#pNote{font-size:12px;color:var(--faint);line-height:1.5;margin:12px 2px 0}
 /* Onglet Coran : liste des sourates, puis lecture arabe + traduction */
 #quranView{flex:1;overflow-y:auto;overflow-x:hidden;min-height:0;padding-block:4px 10px;-webkit-overflow-scrolling:touch;
   touch-action:pan-y;overscroll-behavior-x:none} /* défilement vertical seulement : rien ne glisse sur les côtés */
@@ -599,7 +640,12 @@ details.more[open]>summary::after{transform:rotate(180deg)}
 :root.v2 .dactions button{background:none;font-size:11.5px;letter-spacing:1.2px;text-transform:uppercase}
 
 :root.v2 #tabbar{background:var(--bg0)}
-:root.v2 #tabbar button{font-size:10px;letter-spacing:1.4px;text-transform:uppercase}
+:root.v2 #tabbar button{font-size:9.5px;letter-spacing:.9px;text-transform:uppercase;min-width:0}
+#tabbar button{min-width:0}
+/* la traduction, raison d'être de l'app, tient la place centrale */
+#tabbar #tabLive svg{width:27px;height:27px}
+#tabbar #tabLive{color:color-mix(in srgb,var(--gold) 70%,var(--faint))}
+#tabbar #tabLive.on{color:var(--gold)}
 :root.v2 #tabbar button.on{color:var(--gold)}
 :root.v2 #tabbar button .bar{width:4px;height:4px;border-radius:50%}
 :root.v2 #tabbar button.on .bar{background:var(--gold)}
@@ -633,6 +679,9 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     </g>
     <g id="g-book" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 6.6C10.3 5.2 7.6 4.6 4 4.8v13c3.6-.2 6.3.4 8 1.8 1.7-1.4 4.4-2 8-1.8v-13c-3.6-.2-6.3.4-8 1.8Zm0 0v13"/>
+    </g>
+    <g id="g-dome" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.5 20v-6.5a6.5 6.5 0 0 1 13 0V20M3 20h18M12 4.2v2.6M9.5 20v-3.2a2.5 2.5 0 0 1 5 0V20"/>
     </g>
     <g id="g-gear">
       <path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.3 2.5a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" fill="currentColor" transform="translate(-1 -1.5)"/>
@@ -733,10 +782,41 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     </div>
   </div>
 
+  <div id="viewPray" class="pad" hidden>
+    <div id="prayView">
+      <h2>Prières</h2>
+      <div id="pAsk" hidden>
+        <p>Pour calculer les horaires et la direction de la qibla, l'app a besoin de savoir où tu es. Ta position reste sur ton téléphone : elle n'est envoyée nulle part.</p>
+        <button id="pLocate" class="pBtn gold">Utiliser ma position</button>
+        <button id="pCity" class="pBtn">Choisir une ville</button>
+        <div id="pAskMsg" class="pMsg"></div>
+      </div>
+      <div id="pBody" hidden>
+        <div id="pNext"><small></small><b></b><span></span></div>
+        <div id="pDate"></div>
+        <div id="pList"></div>
+        <div id="pQibla">
+          <h3>Qibla</h3>
+          <div id="pDial"></div>
+          <div id="pQTxt"></div>
+          <button id="pCompass" class="pBtn gold">Activer la boussole</button>
+          <div id="pQMsg" class="pMsg"></div>
+          <div id="pQSub"></div>
+        </div>
+        <button id="pMethod" class="pOpt"></button>
+        <button id="pAsr" class="pOpt"></button>
+        <button id="pPlace" class="pOpt"></button>
+        <div id="pPlaceMsg" class="pMsg"></div>
+        <p id="pNote">Horaires calculés par l'app à partir de la position du soleil. Ceux affichés par ta mosquée peuvent différer de quelques minutes : en cas de doute, ce sont eux qui font foi.</p>
+      </div>
+    </div>
+  </div>
+
   <div id="tabbar">
-    <button id="tabLive" class="on"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg>Traduction<span class="bar"></span></button>
     <button id="tabHist"><svg viewBox="0 0 24 24"><use href="#g-clock"/></svg>Historique<span class="bar"></span></button>
     <button id="tabQuran"><svg viewBox="0 0 24 24"><use href="#g-book"/></svg>Coran<span class="bar"></span></button>
+    <button id="tabLive" class="on"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg>Traduction<span class="bar"></span></button>
+    <button id="tabPray"><svg viewBox="0 0 24 24"><use href="#g-dome"/></svg>Prières<span class="bar"></span></button>
     <button id="tabSet"><svg viewBox="0 0 24 24"><use href="#g-gear"/></svg>Réglages<span class="bar"></span></button>
   </div>
 </div>
@@ -883,7 +963,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=58;
+const APP_VERSION=59;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -2665,25 +2745,219 @@ async function refPump(){
 const viewLive=$("viewLive"),viewHist=$("viewHist");
 let curTab="live", histScroll=0;
 function setTab(t,keep){
-  if(t!=="hist"&&t!=="quran")t="live";
+  if(t!=="hist"&&t!=="quran"&&t!=="pray")t="live";
   const show=(el,on)=>{ el.hidden=!on; el.style.display=on?"flex":"none";
     if(on){ el.style.flexDirection="column"; el.style.flex="1"; el.style.minHeight="0"; } };
   if(curTab==="live"&&t!=="live")followSaved=follow;       // le direct sera retrouvé là où on l'a laissé
   if(curTab==="hist"&&t!=="hist")histScroll=$("histView").scrollTop;
   if(curTab==="quran"&&t!=="quran")quranMark();
-  show(viewLive,t==="live"); show(viewHist,t==="hist"); show($("viewQuran"),t==="quran");
+  if(curTab==="pray"&&t!=="pray")prayHide();
+  show(viewLive,t==="live"); show(viewHist,t==="hist"); show($("viewQuran"),t==="quran"); show($("viewPray"),t==="pray");
+  // l'état « Prêt / Écoute » concerne la traduction : ailleurs il n'apparaît que si une écoute est en cours
+  $("statusChip").style.visibility=(t==="live"||listening)?"":"hidden";
   $("tabLive").classList.toggle("on",t==="live");
   $("tabHist").classList.toggle("on",t==="hist");
   $("tabQuran").classList.toggle("on",t==="quran");
+  $("tabPray").classList.toggle("on",t==="pray");
   const from=curTab; curTab=t;
   if(t==="hist"){ // de retour d'un verset ouvert depuis une khutba : on la retrouve au même endroit
     if(keep&&histShown)requestAnimationFrame(()=>{ $("histView").scrollTop=histScroll; }); else renderHist(); }
   else if(t==="quran"){ if(from!=="quran"&&!keep)quranShow(); }
+  else if(t==="pray")prayShow();
   else{ follow=followSaved; requestAnimationFrame(()=>{ autoscroll(); updateBrowsing(); }); }
 }
 $("tabLive").onclick=()=>setTab("live");
 $("tabHist").onclick=()=>setTab("hist");
 $("tabQuran").onclick=()=>{ if(curTab==="quran"&&!$("qRead").hidden)quranBack(true); else setTab("quran"); };
+$("tabPray").onclick=()=>setTab("pray");
+
+/* ---------- horaires de prière et qibla : calcul sur le téléphone ----------
+   Position du soleil (formules de l'almanach astronomique, précises à la minute), puis les
+   heures où il atteint les hauteurs voulues. Rien n'est demandé à un serveur. */
+const P_RAD=Math.PI/180;
+const P_METHODS={
+  mf:{name:"Musulmans de France",sub:"12° · 12°",fajr:12,isha:12},
+  na:{name:"Amérique du Nord (ISNA)",sub:"15° · 15°",fajr:15,isha:15},
+  lim:{name:"Ligue islamique mondiale",sub:"18° · 17°",fajr:18,isha:17},
+  gmp:{name:"Grande Mosquée de Paris",sub:"18° · 18°",fajr:18,isha:18},
+  uq:{name:"Umm al-Qura (La Mecque)",sub:"18,5° · 90 min après le maghrib",fajr:18.5,ishaMin:90}
+};
+function pSun(jd){ // déclinaison (degrés) et équation du temps (heures)
+  const D=jd-2451545, fix=a=>((a%360)+360)%360;
+  const g=fix(357.529+0.98560028*D)*P_RAD, q=fix(280.459+0.98564736*D);
+  const L=fix(q+1.915*Math.sin(g)+0.020*Math.sin(2*g))*P_RAD, e=(23.439-0.00000036*D)*P_RAD;
+  let ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L))/P_RAD/15; ra=((ra%24)+24)%24;
+  let eq=q/15-ra; eq-=24*Math.round(eq/24);
+  return {decl:Math.asin(Math.sin(e)*Math.sin(L)),eq};
+}
+/* Horaires du jour civil (y, m 1-12, d) au lieu (lat, lon) : dates JS, ou null si le soleil
+   n'atteint pas la hauteur voulue. « est » : fajr ou isha estimés (nuits d'été sous hautes latitudes). */
+function prayTimes(y,m,d,lat,lon,method,hanafi){
+  const M=P_METHODS[method]||P_METHODS.lim, day0=Date.UTC(y,m-1,d), jd0=day0/86400000+2440587.5-lon/360;
+  const phi=lat*P_RAD;
+  const noon=h=>{ const s=pSun(jd0+h/24); return 12-s.eq; };             // midi solaire, en heure locale moyenne du lieu
+  const arc=(alt,h,dir)=>{ const s=pSun(jd0+h/24);                       // heure où le soleil est à la hauteur « alt »
+    const c=(Math.sin(alt*P_RAD)-Math.sin(phi)*Math.sin(s.decl))/(Math.cos(phi)*Math.cos(s.decl));
+    if(c<-1||c>1)return NaN; return 12-s.eq+dir*Math.acos(c)/P_RAD/15; };
+  const asrAlt=h=>{ const s=pSun(jd0+h/24); return Math.atan(1/((hanafi?2:1)+Math.tan(Math.abs(phi-s.decl))))/P_RAD; };
+  const it=(f,h)=>{ for(let k=0;k<3&&!isNaN(h);k++)h=f(h); return h; };  // la position du soleil dépend de l'heure cherchée
+  const T={};
+  T.dhuhr=it(noon,12);
+  T.sunrise=it(h=>arc(-0.833,h,-1),6); T.maghrib=it(h=>arc(-0.833,h,1),18);
+  T.fajr=it(h=>arc(-M.fajr,h,-1),5);
+  T.asr=it(h=>arc(asrAlt(h),h,1),15);
+  T.isha=M.ishaMin?T.maghrib+M.ishaMin/60:it(h=>arc(-M.isha,h,1),19);
+  let est=false;
+  if(!isNaN(T.sunrise)&&!isNaN(T.maghrib)){ // crépuscule sans fin : part de la nuit proportionnelle à l'angle
+    const night=24-(T.maghrib-T.sunrise);
+    const fMax=M.fajr/60*night, iMax=(M.isha||18)/60*night;
+    if(isNaN(T.fajr)||T.sunrise-T.fajr>fMax){ T.fajr=T.sunrise-fMax; est=true; }
+    if(!M.ishaMin&&(isNaN(T.isha)||T.isha-T.maghrib>iMax)){ T.isha=T.maghrib+iMax; est=true; }
+  }
+  const out={est};
+  for(const k in T)out[k]=isNaN(T[k])?null:new Date(Math.round((day0+(T[k]-lon/15)*3600000)/60000)*60000);
+  return out;
+}
+/* Direction de La Mecque depuis (lat, lon), en degrés depuis le nord géographique. */
+function qiblaBearing(lat,lon){
+  const k=21.4225*P_RAD, dl=(39.8262-lon)*P_RAD, phi=lat*P_RAD;
+  return (Math.atan2(Math.sin(dl),Math.cos(phi)*Math.tan(k)-Math.sin(phi)*Math.cos(dl))/P_RAD+360)%360;
+}
+/* Méthode proposée d'office selon le lieu ; elle se change dans l'onglet. */
+function prayDefault(lat,lon){ return lon<-30?"na":(lat>41&&lat<51.6&&lon>-5.6&&lon<9.9)?"mf":"lim"; }
+
+const P_LIST=[["fajr","Fajr"],["sunrise","Lever du soleil"],["dhuhr","Dhuhr"],["asr","Asr"],["maghrib","Maghrib"],["isha","Isha"]];
+const P_CITIES=[["Paris",48.857,2.352],["Marseille",43.296,5.37],["Lyon",45.764,4.836],["Toulouse",43.605,1.444],["Nice",43.71,7.262],
+  ["Nantes",47.218,-1.554],["Strasbourg",48.573,7.752],["Montpellier",43.611,3.877],["Bordeaux",44.838,-0.579],["Lille",50.629,3.057],
+  ["Rennes",48.117,-1.678],["Bruxelles",50.85,4.352],["Genève",46.204,6.143],["Montréal",45.502,-73.567],["Casablanca",33.573,-7.59],
+  ["Alger",36.754,3.059],["Tunis",36.807,10.182]];
+let pray=null, pTick=null, pHead=null, pRot=0, pOri=false, pAllowed=false;
+try{ const v=JSON.parse(localStorage.getItem("tk-pray")||"null"); if(v&&isFinite(v.lat)&&isFinite(v.lon))pray=v; }catch(e){}
+const praySave=()=>{ try{localStorage.setItem("tk-pray",JSON.stringify(pray))}catch(e){} };
+const pMeth=()=>P_METHODS[pray.method]?pray.method:prayDefault(pray.lat,pray.lon);
+const pHM=d=>d?d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}):"—";
+function prayShow(){
+  const has=!!pray; $("pAsk").hidden=has; $("pBody").hidden=!has; clearInterval(pTick);
+  if(!has)return;
+  if(!$("pDial").firstChild)$("pDial").innerHTML='<svg viewBox="0 0 200 200" aria-hidden="true">'
+    +'<path d="M100 2l7 12h-14z" fill="var(--gold)"/>'
+    +'<circle class="ring" cx="100" cy="100" r="82" fill="none" stroke="var(--line2)" stroke-width="1.5"/>'
+    +'<g id="pRose"><g fill="var(--muted)" font-size="13" font-weight="600" text-anchor="middle">'
+    +'<text x="100" y="38" fill="var(--fg)">N</text><text x="168" y="105">E</text><text x="100" y="172">S</text><text x="32" y="105">O</text></g>'
+    +'<g id="pTicks" stroke="var(--line2)" stroke-width="1.5"></g>'
+    +'<g id="pKaaba"><path d="M100 100V34" stroke="var(--gold)" stroke-width="2.5" stroke-linecap="round"/>'
+    +'<rect x="90" y="12" width="20" height="20" rx="3" fill="#15130f" stroke="var(--gold)" stroke-width="1.6"/><path d="M90 19h20" stroke="var(--gold)" stroke-width="2"/></g>'
+    +'<circle cx="100" cy="100" r="4" fill="var(--gold)"/></g></svg>';
+  const tk=$("pTicks"); if(tk&&!tk.firstChild){ let h=""; for(let a=0;a<360;a+=30)h+='<path d="M100 20v'+(a%90?5:8)+'" transform="rotate('+a+' 100 100)"/>'; tk.innerHTML=h; }
+  prayRender(); pTick=setInterval(prayRender,20000);
+  if(pAllowed&&!pOri)compassStart(); // déjà autorisée dans cette session : pas de nouvelle demande
+  $("pCompass").hidden=pOri;
+}
+function prayHide(){ clearInterval(pTick); pTick=null; compassOff(); }
+function prayRender(){
+  if(!pray)return;
+  const now=new Date(), M=pMeth();
+  const day=off=>{ const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()+off); return prayTimes(d.getFullYear(),d.getMonth()+1,d.getDate(),pray.lat,pray.lon,M,!!pray.hanafi); };
+  const t=day(0), five=P_LIST.filter(x=>x[0]!=="sunrise");
+  let next=five.find(x=>t[x[0]]&&t[x[0]]>now), nextAt=next&&t[next[0]], tomorrow=false;
+  if(!next){ const tm=day(1); next=five[0]; nextAt=tm.fajr; tomorrow=true; }
+  // prière en cours : la dernière commencée ; le fajr s'arrête au lever du soleil
+  let cur=""; for(const x of five)if(t[x[0]]&&t[x[0]]<=now)cur=x[0];
+  if(cur==="fajr"&&t.sunrise&&now>=t.sunrise)cur="";
+  const box=$("pNext"), mins=nextAt?Math.max(0,Math.round((nextAt-now)/60000)):null;
+  box.children[0].textContent="Prochaine prière"+(tomorrow?" · demain":"");
+  box.children[1].textContent=next[1]+" · "+pHM(nextAt);
+  box.children[2].textContent=mins==null?"":mins<1?"c'est l'heure":"dans "+(mins>=60?Math.floor(mins/60)+" h "+String(mins%60).padStart(2,"0"):mins+" min");
+  let date=now.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
+  try{ date+=" · "+new Intl.DateTimeFormat("fr-FR-u-ca-islamic-umalqura",{day:"numeric",month:"long",year:"numeric"}).format(now).replace(/\s*(AH|ap\. H\.?)$/i,"")+" H"; }catch(e){}
+  $("pDate").textContent=date.charAt(0).toUpperCase()+date.slice(1);
+  const list=$("pList"); list.textContent="";
+  for(const [k,name] of P_LIST){
+    const r=document.createElement("div"); r.className="pRow"+(k==="sunrise"?" minor":"")+(k===cur?" now":"");
+    const a=document.createElement("span"); a.textContent=name;
+    const b=document.createElement("b"); b.textContent=(t.est&&(k==="fajr"||k==="isha")?"≈ ":"")+pHM(t[k]);
+    r.append(a,b); list.append(r);
+  }
+  const opt=(el,title,sub)=>{ el.textContent=""; const w=document.createElement("span"); w.textContent=title;
+    const sm=document.createElement("small"); sm.textContent=sub; w.append(sm); const i=document.createElement("i"); i.textContent="›"; el.append(w,i); };
+  opt($("pMethod"),"Méthode de calcul",P_METHODS[M].name+" · "+P_METHODS[M].sub+(t.est?" · ≈ horaire estimé (nuits sans obscurité complète)":""));
+  opt($("pAsr"),"Heure de l'asr",pray.hanafi?"Hanafite (ombre double)":"Standard : malikite, chafiite, hanbalite");
+  opt($("pPlace"),"Lieu",pray.city||("Ma position, relevée le "+new Date(pray.at||Date.now()).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})));
+  qiblaDraw();
+}
+const P_DIRS=["le nord","le nord-est","l'est","le sud-est","le sud","le sud-ouest","l'ouest","le nord-ouest"];
+function qiblaDraw(){
+  if(!pray||!$("pRose"))return;
+  const b=qiblaBearing(pray.lat,pray.lon), txt=$("pQTxt"), dial=$("pDial");
+  $("pKaaba").setAttribute("transform","rotate("+b.toFixed(1)+" 100 100)");
+  if(pHead==null){ // sans boussole : le nord en haut
+    pRot=0; $("pRose").style.transform="rotate(0deg)"; dial.classList.remove("ok"); txt.classList.remove("ok");
+    txt.textContent="À "+Math.round(b)+"° du nord, vers "+P_DIRS[Math.round(b/45)%8]+".";
+    $("pQSub").textContent="Sans boussole, le haut du cadran représente le nord."; return; }
+  const target=-pHead, d=((target-pRot)%360+540)%360-180; pRot+=d;     // rotation par le plus court chemin
+  $("pRose").style.transform="rotate("+pRot.toFixed(1)+"deg)";
+  const off=((b-pHead)%360+540)%360-180, ok=Math.abs(off)<5;
+  dial.classList.toggle("ok",ok); txt.classList.toggle("ok",ok);
+  txt.textContent=ok?"Tu es face à la qibla.":"Tourne-toi vers la "+(off>0?"droite":"gauche")+" ("+Math.round(Math.abs(off))+"°).";
+  $("pQSub").textContent="Téléphone à plat, loin des objets métalliques. La boussole d'un téléphone peut s'écarter de plusieurs degrés : c'est une indication.";
+}
+function onOri(e){
+  let h=null;
+  if(typeof e.webkitCompassHeading==="number"&&e.webkitCompassHeading>=0)h=e.webkitCompassHeading;              // iPhone
+  else if((e.absolute||e.type==="deviceorientationabsolute")&&typeof e.alpha==="number")h=(360-e.alpha)%360;       // Android
+  if(h==null||isNaN(h))return; pHead=h; qiblaDraw();
+}
+function compassStart(){
+  pAllowed=pOri=true; $("pCompass").hidden=true;
+  window.addEventListener("deviceorientationabsolute",onOri); window.addEventListener("deviceorientation",onOri);
+  setTimeout(()=>{ if(pOri&&pHead==null)$("pQMsg").textContent="Cet appareil ne donne pas son orientation : fie-toi à l'angle indiqué."; },3000);
+}
+function compassOn(){
+  const msg=$("pQMsg"), D=window.DeviceOrientationEvent, start=compassStart; msg.textContent="";
+  if(!D){ msg.textContent="Cet appareil n'a pas de boussole : fie-toi à l'angle indiqué."; return; }
+  if(typeof D.requestPermission==="function") // iPhone : l'accès se demande sur un appui
+    D.requestPermission().then(r=>{ if(r==="granted")start(); else msg.textContent="Accès à la boussole refusé. Ferme puis rouvre l'app pour que l'iPhone te le redemande."; })
+      .catch(()=>{ msg.textContent="La boussole n'a pas pu être activée."; });
+  else start();
+}
+function compassOff(){
+  if(!pOri)return; pOri=false; pHead=null;
+  window.removeEventListener("deviceorientationabsolute",onOri); window.removeEventListener("deviceorientation",onOri);
+}
+function prayPlace(lat,lon,city){
+  pray=Object.assign(pray||{}, {lat:+lat.toFixed(3),lon:+lon.toFixed(3),at:Date.now(),city:city||""}); praySave(); prayShow();
+}
+function prayLocate(btn,msg){
+  msg.textContent="";
+  if(!navigator.geolocation){ msg.textContent="Ce navigateur ne donne pas la position : choisis une ville."; return; }
+  const label=btn?btn.textContent:"", busy=on=>{ if(btn){ btn.disabled=on; btn.textContent=on?"Recherche de la position…":label; } else if(on)msg.textContent="Recherche de la position…"; };
+  busy(true);
+  navigator.geolocation.getCurrentPosition(p=>{ busy(false); msg.textContent=""; prayPlace(p.coords.latitude,p.coords.longitude,""); },
+    e=>{ busy(false);
+      msg.textContent=e&&e.code===1?"Position refusée. Autorise la localisation pour l'app dans les réglages du téléphone, ou choisis une ville."
+        :"Position introuvable pour l'instant. Réessaie près d'une fenêtre, ou choisis une ville."; },
+    {enableHighAccuracy:false,timeout:15000,maximumAge:600000});
+}
+function praySheet(title,items,cur,pick){ // feuille de choix, la même que pour les langues
+  $("langTitle").textContent=title; const list=$("langList"); list.innerHTML="";
+  for(const [id,name,sub] of items){
+    const b=document.createElement("button"); if(id===cur)b.className="on";
+    const n=document.createElement("span"); n.textContent=name; b.append(n);
+    if(sub){ const sm=document.createElement("small"); sm.textContent=sub; sm.style.cssText="font-size:12px;opacity:.7;font-weight:400"; b.append(sm); }
+    b.onclick=()=>{ langSheet.classList.remove("open"); pick(id); };
+    list.append(b);
+  }
+  langSheet.classList.add("open");
+}
+const prayCities=()=>praySheet("Choisir une ville",P_CITIES.map(c=>[c[0],c[0],""]),pray&&pray.city||"",id=>{ const c=P_CITIES.find(x=>x[0]===id); prayPlace(c[1],c[2],c[0]); });
+$("pLocate").onclick=function(){ prayLocate(this,$("pAskMsg")); };
+$("pCity").onclick=prayCities;
+$("pCompass").onclick=compassOn;
+$("pMethod").onclick=()=>praySheet("Méthode de calcul",Object.keys(P_METHODS).map(k=>[k,P_METHODS[k].name,P_METHODS[k].sub]),pMeth(),id=>{ pray.method=id; praySave(); prayRender(); });
+$("pAsr").onclick=()=>praySheet("Heure de l'asr",[["s","Standard","malikite, chafiite, hanbalite"],["h","Hanafite","ombre double"]],pray.hanafi?"h":"s",id=>{ pray.hanafi=id==="h"; praySave(); prayRender(); });
+$("pPlace").onclick=()=>praySheet("Lieu",[["gps","Utiliser ma position",""],["city","Choisir une ville",""]],"",id=>{
+  if(id==="city"){ setTimeout(prayCities,250); return; }
+  prayLocate(null,$("pPlaceMsg")); });
 
 /* ---------- onglet Coran ----------
    Les textes sont ceux qui servent déjà à reconnaître les versets : rien de plus à télécharger
