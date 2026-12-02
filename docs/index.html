@@ -131,6 +131,18 @@ body.showAr .entry .labar{display:flex}
 @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 .entry .fr.errline{color:var(--danger);font-size:calc(1em * var(--scale,1))}
 .entry .refs{margin-top:9px;font-size:13px;font-style:italic;color:var(--cta);line-height:1.5}
+/* Verset reconnu et vérifié : texte officiel et traduction publiée, pas celle de l'IA. */
+.ayah{margin-top:10px;padding:10px 12px;border-left:3px solid var(--gold);border-radius:0 10px 10px 0;
+  background:rgba(176,137,48,.09);background:color-mix(in srgb,var(--gold) 9%,transparent)}
+.ayah .ayAr{display:none;direction:rtl;text-align:right;font-family:var(--font-ar);
+  font-size:calc(1.2em * var(--scale,1));line-height:2;color:var(--fg);margin-bottom:6px}
+body.showAr .ayah .ayAr,.ayah.noTr .ayAr{display:block}
+.ayah .ayTr{font-size:calc(1em * var(--scale,1));line-height:1.55;color:var(--fg)}
+.ayah .aySrc{margin-top:6px;font-size:12px;color:var(--gold);letter-spacing:.2px}
+.gloss .gi .gtr{font-size:13.5px;line-height:1.5;color:var(--fg);margin:3px 0 2px}
+details.credits{margin:6px 0 10px;font-size:12.5px;color:var(--muted);line-height:1.6}
+details.credits summary{cursor:pointer;color:var(--gold);font-weight:600;padding:6px 0}
+details.credits a{color:var(--gold)}
 .entry .refs::before{content:"— "}
 .entry .retry{margin-top:8px;background:none;border:1px solid var(--line2);color:var(--muted);
   border-radius:10px;padding:5px 12px;font-size:12.5px;cursor:pointer}
@@ -396,6 +408,7 @@ body.showAr .entry .labar{display:flex}
   font-weight:400;color:var(--fg)}
 :root.v2 .entry .fr.pending{font-family:var(--font);font-size:14px;color:var(--faint)}
 :root.v2 .entry .fr.errline{font-family:var(--font);font-size:14px;color:var(--danger)}
+:root.v2 .entry .ayah{order:3}
 :root.v2 .entry .refs{order:3;font-style:normal;font-size:12.5px;letter-spacing:.3px;color:var(--gold);margin-top:8px}
 :root.v2 .entry .refs::before{content:"۞  "}
 :root.v2 .entry .retry{order:4;align-self:flex-start}
@@ -614,6 +627,20 @@ body.showAr .entry .labar{display:flex}
       </div>
     </div>
     <p class="note">L'audio est envoyé à l'API Gemini de Google par courts extraits, coupés aux pauses de l'imam (en continu en mode instantané). Les silences sont ignorés. Le palier gratuit suffit largement pour une khutba par semaine.</p>
+    <details class="credits">
+      <summary>Texte du Coran et traductions</summary>
+      Quand un verset cité est reconnu et vérifié, l'app affiche son texte officiel et une traduction publiée, pas celle de l'IA.<br>
+      Texte arabe : The Noble Qur'an Encyclopedia (quranenc.com).<br>
+      Français — Muhammad Hamidullah<br>
+      Anglais — Saheeh International<br>
+      Espagnol — Muhammad Isa García<br>
+      Turc — Diyanet İşleri<br>
+      Ourdou — Abul A'la Maududi<br>
+      Indonésien — ministère des Affaires religieuses<br>
+      Russe — Elmir Kuliev<br>
+      Bengali — Muhiuddin Khan<br>
+      Données réunies par le projet quran-json (CC BY-SA 4.0), traductions issues de tanzil.net et quranenc.com.
+    </details>
     <div class="actions"><button id="diagBtn">Tester le mode instantané (diagnostic)</button></div>
     <pre id="diagOut" hidden></pre>
     <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
@@ -669,7 +696,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=36; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=37; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -1086,12 +1113,13 @@ function glossary(list){
     const key=r.type==="coran"?"c"+r.num+"|"+(r.name||"").toLowerCase()+"|"+r.v
       :r.type==="hadith"?"h"+(r.debut||r.source):"t"+refLabel(r);
     if(!map.has(key))map.set(key,{r,times:[]});
+    else if(r.ok&&!map.get(key).r.ok)map.get(key).r=r; // garder la version confirmée
     const g=map.get(key); if(!g.times.includes(e.t||0))g.times.push(e.t||0);
   }
   const rank={coran:0,hadith:1,txt:2};
   return [...map.values()].sort((a,b)=>(rank[a.r.type]-rank[b.r.type])||((a.r.num||0)-(b.r.num||0))||(a.times[0]-b.times[0]));
 }
-function glossaryNode(list){
+function glossaryNode(list,lang){
   const items=glossary(list); if(!items.length)return null;
   const d=document.createElement("details"); d.className="gloss";
   const sm=document.createElement("summary"); sm.textContent="Références citées ("+items.length+")"; d.append(sm);
@@ -1102,6 +1130,12 @@ function glossaryNode(list){
     const row=document.createElement("div"); row.className="gi";
     const b=document.createElement("b"); b.textContent=refLabel(it.r); row.append(b);
     if(it.r.type==="hadith"&&it.r.debut){ const a=document.createElement("div"); a.className="gar"; a.textContent=it.r.debut+"…"; row.append(a); }
+    if(it.r.type==="coran"&&it.r.ok&&Q_TR[lang]){ // traduction publiée du verset confirmé
+      const g=document.createElement("div"); g.className="gtr"; row.append(g);
+      Promise.all([qLoad("ar",it.r.num),qLoad(lang,it.r.num)]).then(([d,t])=>{
+        const rg=d&&t&&qRange(it.r.v,d.v.length); if(!rg){ g.remove(); return; }
+        g.textContent="« "+t.slice(rg[0]-1,rg[1]).join(" ")+" » — trad. "+Q_TR[lang]; });
+    }
     const sm2=document.createElement("small"); sm2.textContent="Cité à "+it.times.map(fmt).join(", "); row.append(sm2);
     const url=refLink(it.r);
     if(url){ const a=document.createElement("a"); a.href=url; a.target="_blank"; a.rel="noopener";
@@ -1115,11 +1149,86 @@ function glossaryNode(list){
   }
   return d;
 }
-function addRefs(div,refs){
+/* ---------- texte officiel des versets ----------
+   Les fichiers de quran/ (un par sourate et par langue) sont servis par l'app elle-même.
+   L'IA propose une référence ; on ne montre le verset que si ses mots se retrouvent bien
+   dans ce qui a été entendu. Sinon la référence reste une simple mention. */
+const Q_TR={fr:"Muhammad Hamidullah",en:"Saheeh International",es:"Muhammad Isa García",tr:"Diyanet İşleri",
+  ur:"Abul A'la Maududi",id:"Kemenag RI",ru:"Elmir Kuliev",bn:"Muhiuddin Khan"};
+const qCache={};
+function qLoad(kind,num){
+  const k=kind+"/"+num;
+  return qCache[k]||(qCache[k]=fetch("quran/"+k+".json").then(r=>{ if(!r.ok)throw 0; return r.json(); })
+    .catch(()=>{ delete qCache[k]; return null; }));
+}
+/* "5" ou "5-6" → [5,6], borné à la sourate et à 6 versets. */
+function qRange(v,total){
+  const m=String(v||"").replace(/\s/g,"").replace(/[–—]/g,"-").match(/^(\d+)(?:-(\d+))?$/); if(!m)return null;
+  const a=+m[1]; let b=m[2]?+m[2]:a;
+  if(a<1||a>total||b<a)return null;
+  return [a,Math.min(b,total,a+5)];
+}
+/* Mots arabes ramenés à leur squelette : sans voyelles ni signes coraniques, sans hamza ni
+   alif (la graphie othmanienne les note autrement que l'écriture courante). */
+function qWords(t){
+  return String(t||"").replace(/\u0648\u0670/g,"") // « الصلوٰة » : le waw surmonté d'un alif se lit « ā »
+    .replace(/[ؐ-ًؚ-ٰٟۖ-ۭ࣓-ࣿـ]/g,"")
+    .replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/[ءاأإآٱ]/g,"")
+    .replace(/[^ؠ-ي]+/g," ").split(" ").filter(w=>w.length>1);
+}
+/* Le verset a-t-il été entendu ? Oui si 4 de ses mots se suivent dans la transcription
+   (ou tout le verset s'il est plus court), ou si la plupart de ses mots s'y trouvent. */
+function qHeard(verse,heard){
+  if(!verse.length||!heard.length)return false;
+  let best=0, prev=new Array(heard.length+1).fill(0);
+  for(let i=1;i<=verse.length;i++){ const cur=new Array(heard.length+1).fill(0);
+    for(let k=1;k<=heard.length;k++)if(verse[i-1]===heard[k-1]){ cur[k]=prev[k-1]+1; if(cur[k]>best)best=cur[k]; }
+    prev=cur; }
+  if(best>=Math.min(4,verse.length))return true;
+  const set=new Set(heard), hit=verse.filter(w=>set.has(w)).length;
+  return hit>=3&&hit/verse.length>=0.6;
+}
+/* Vérifie les versets proposés pour un passage ; marque ceux qui sont confirmés. */
+async function qVerify(entry,list){
+  let changed=false;
+  for(const r of entry.refs||[]){
+    if(!r||r.type!=="coran"||r.ok||!(r.num>=1&&r.num<=114))continue;
+    const d=await qLoad("ar",r.num); if(!d)continue;
+    const rg=qRange(r.v,d.v.length); if(!rg)continue;
+    const i=list.indexOf(entry), heard=qWords((i>0?list[i-1].ar+" ":"")+entry.ar);
+    if(qHeard(qWords(d.v.slice(rg[0]-1,rg[1]).join(" ")),heard)){ r.ok=true; changed=true; }
+  }
+  return changed;
+}
+const AR_DIGITS=n=>String(n).replace(/\d/g,c=>"٠١٢٣٤٥٦٧٨٩"[c]);
+function ayahNode(r,lang){
+  const box=document.createElement("div"); box.className="ayah";
+  const ar=document.createElement("div"); ar.className="ayAr";
+  const tr=document.createElement("div"); tr.className="ayTr";
+  const src=document.createElement("div"); src.className="aySrc";
+  src.textContent="Coran, "+(r.name||"sourate")+" "+r.num+":"+r.v;
+  box.append(ar,tr,src);
+  const hasTr=!!Q_TR[lang]; if(!hasTr)box.classList.add("noTr");
+  Promise.all([qLoad("ar",r.num),hasTr?qLoad(lang,r.num):null]).then(([d,t])=>{
+    if(!d){ box.remove(); return; }
+    const rg=qRange(r.v,d.v.length); if(!rg){ box.remove(); return; }
+    const many=rg[1]>rg[0], A=[], T=[];
+    for(let n=rg[0];n<=rg[1];n++){ A.push(d.v[n-1]+" ﴿"+AR_DIGITS(n)+"﴾"); if(t)T.push((many?"("+n+") ":"")+t[n-1]); }
+    ar.textContent=A.join(" ");
+    if(t){ tr.textContent="« "+T.join(" ")+" »"; src.textContent="Coran, "+(r.name||d.t)+" "+r.num+":"+rg[0]+(many?"-"+rg[1]:"")+" · trad. "+Q_TR[lang]; }
+    else{ tr.remove(); box.classList.add("noTr"); src.textContent="Coran, "+(r.name||d.t)+" "+r.num+":"+rg[0]+(many?"-"+rg[1]:""); }
+  });
+  return box;
+}
+/* Sous un passage : les versets confirmés avec leur texte, le reste en simple mention. */
+function addRefs(div,refs,lang){
+  div.querySelectorAll(".refs,.ayah").forEach(n=>n.remove());
   if(!refs||!refs.length)return;
-  const w=document.createElement("div"); w.className="refs";
-  w.textContent=refs.map(refLabel).join(" · ");
-  div.append(w);
+  const isAyah=r=>r&&typeof r==="object"&&r.type==="coran"&&r.ok;
+  const plain=refs.filter(r=>!isAyah(r));
+  for(const r of refs)if(isAyah(r))div.append(ayahNode(r,lang||dstLang));
+  if(plain.length){ const w=document.createElement("div"); w.className="refs";
+    w.textContent=plain.map(refLabel).join(" · "); div.append(w); }
 }
 function markLatest(){
   feed.querySelectorAll(".entry.latest").forEach(n=>n.classList.remove("latest"));
@@ -1170,9 +1279,11 @@ function restoreSession(){
     const entry={t:e.t||0,ar:e.ar||"",fr:e.fr||"",refs:e.refs||[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0};
     setOrig(entry.arEl,entry.ar);
     entry.frEl.textContent=entry.fr||"(inaudible)"; entry.frEl.className="fr";
-    addRefs(entry.div,entry.refs); entries.push(entry);
+    addRefs(entry.div,entry.refs,s.dst); entries.push(entry);
   }
   countEl.textContent=String(entries.length); markLatest();
+  Promise.all(entries.map(e=>qVerify(e,entries).then(ok=>{ if(ok)addRefs(e.div,e.refs); return ok; })))
+    .then(res=>{ if(res.some(Boolean))saveSession(); });
   summaryText=s.summary||"";
   if(summaryText){ summaryCard=summaryNode(summaryText); feed.append(summaryCard); }
   setStatus("En pause");
@@ -1326,6 +1437,8 @@ async function translate(entry){
     entry.frEl.textContent=entry.fr||"(inaudible)";
     entry.frEl.className="fr";
     addRefs(entry.div,entry.refs);
+    // versets proposés : vérification auprès du texte officiel, sans appel à l'IA
+    qVerify(entry,entries).then(ok=>{ if(ok&&entries.includes(entry)){ addRefs(entry.div,entry.refs); saveSession(); } });
     delete entry.wav; // libère la mémoire
     lastGoodAt=Date.now();
     saveSession();
@@ -1727,14 +1840,20 @@ function showHistDetail(s,note){
   det.append(acts);
 
   if(s.summary)det.append(summaryNode(s.summary));
-  const gl=glossaryNode(s.entries); if(gl)det.append(gl);
+  const gl=glossaryNode(s.entries,s.dst); if(gl)det.append(gl);
   for(const e of s.entries){
     const sh=makeCard(e.t||0,det,s.src,s.dst);
     setOrig(sh.arEl,e.ar);
     sh.frEl.textContent=e.fr||"(inaudible)"; sh.frEl.className="fr";
-    addRefs(sh.div,e.refs);
+    addRefs(sh.div,e.refs,s.dst);
   }
   $("histView").scrollTop=0;
+  // khutbas enregistrées avant cette fonction : on vérifie leurs versets à l'ouverture
+  Promise.all(s.entries.map(e=>qVerify(e,s.entries))).then(res=>{
+    if(!res.some(Boolean))return;
+    const a=loadArchive(), k=a.findIndex(x=>sid(x)===sid(s)); if(k>=0){ a[k]=s; saveArchive(a); }
+    if(!det.hidden&&det.contains(head))showHistDetail(s,note);
+  });
 }
 $("histBack").onclick=()=>renderHist();
 
