@@ -669,7 +669,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=34; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=35; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -1346,18 +1346,27 @@ async function translate(entry){
    texte seul, avec les mêmes consignes (termes arabes, références).
    Tout échec ramène au mode habituel sans interrompre l'écoute. */
 const LIVE_URL="wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=";
-/* Deux formes d'ouverture, essayées dans l'ordre : celle de la documentation, puis la plus simple. */
+/* Transcription « VERBATIM » (le réglage par défaut) : chaque texte définitif est un segment
+   de parole à ajouter aux précédents. Le mode « SMART » est à éviter ici : il renvoie tout
+   le texte de la session à chaque fois et obéit aux consignes dictées (« efface tout »).
+   Langue : on indique celle de l'imam quand Google la reconnaît (codes de sa documentation),
+   sinon détection automatique. Deux formes essayées dans l'ordre : avec, puis sans indication. */
+const LIVE_LANG={ar:"ar-EG",fr:"fr-FR",en:"en-US",tr:"tr-TR",bn:"bn-BD",id:"id-ID",ms:"ms-MY",es:"es-419",
+  de:"de-DE",it:"it-IT",pt:"pt-PT",nl:"nl-NL",ru:"ru-RU"};
+function liveLangs(){ return LIVE_LANG[srcLang]?[LIVE_LANG[srcLang]]:[]; }
 const LIVE_SETUPS=[
-  m=>({model:"models/"+m,generationConfig:{responseModalities:["TEXT"],speechConfig:{voiceConfig:{}}},inputAudioTranscription:{mode:"smart"}}),
+  m=>({model:"models/"+m,generationConfig:{responseModalities:["TEXT"]},inputAudioTranscription:{languageCodes:liveLangs()}}),
   m=>({model:"models/"+m,generationConfig:{responseModalities:["TEXT"]},inputAudioTranscription:{}})
 ];
 const INST_GAP=4500;          // délai minimal entre deux traductions (quota gratuit par minute)
-const INST_PAUSE=1800;        // silence du texte qui clôt une phrase sans ponctuation
+const INST_PAUSE=1800;        // sans nouveau texte pendant ce délai, un court segment part quand même
+const INST_MIN=25;            // en dessous, un segment attend la suite pour ne pas gaspiller une demande
+const INST_LONG=160;          // texte provisoire jamais confirmé (imam sans pause) : traduit au-delà
 const INST_ROTATE=9*60*1000;  // Google ferme une session au bout de 10 minutes : on la renouvelle avant
 const INST_BACKLOG=240;       // environ 20 s de son gardées pendant une reconnexion
 const inst={active:false,refused:false,conn:null,next:null,variant:0,fails:0,everReady:false,backlog:[],
   pending:"",interim:"",eaten:0,card:null,lastPieceAt:0,lastInterimAt:0,lastReqAt:0,gap:INST_GAP,
-  peak:0,timer:null,draining:null,rotateAt:0,srcKind:"",trace:[],t0:0};
+  peak:0,timer:null,draining:null,rotateAt:0,seen:{},trace:[],t0:0};
 function instWanted(){ return instant&&!inst.refused&&!!MODELS.live&&("WebSocket" in window); }
 function listenLabel(){ return inst.active&&inst.conn&&inst.conn.ready?"Écoute · direct":"Écoute…"; }
 /* Journal des échanges avec Google, affiché par le bouton de diagnostic des Réglages. */
@@ -1367,7 +1376,7 @@ function instLog(t){ const l=((Date.now()-inst.t0)/1000).toFixed(1)+" s  "+Strin
 function instStart(){
   if(inst.draining)instDrainNow();
   inst.active=true; inst.fails=0; inst.backlog=[]; inst.peak=0; inst.gap=INST_GAP; inst.everReady=false;
-  inst.pending=""; inst.interim=""; inst.eaten=0; inst.card=null; inst.srcKind=""; inst.trace=[]; inst.t0=Date.now();
+  inst.pending=""; inst.interim=""; inst.eaten=0; inst.card=null; inst.seen={}; inst.trace=[]; inst.t0=Date.now();
   inst.lastPieceAt=inst.lastInterimAt=Date.now();
   instConnect(false);
   clearInterval(inst.timer); inst.timer=setInterval(instTick,400);
@@ -1399,31 +1408,26 @@ function instMessage(c,m){
   }
   if(m.goAway!==undefined){ instLog("fin de session annoncée"); instRotate(); return; }
   const sc=m.serverContent;
-  if(!sc){ if(inst.trace.length<8)instLog("autre : "+Object.keys(m).join(", ")); return; }
+  if(!sc){ instOther(Object.keys(m).join(", ")); return; }
   const it=sc.interimInputTranscription, ft=sc.inputTranscription;
+  // provisoire : hypothèse sur le segment en cours, remplacée à chaque mise à jour
   if(it&&typeof it.text==="string"){
     if(it.text.length<inst.eaten)inst.eaten=0;
     inst.interim=it.text.slice(inst.eaten); inst.lastInterimAt=Date.now(); instShow();
   }
-  let piece="";
-  if(ft&&typeof ft.text==="string"&&ft.text){ piece=ft.text; inst.srcKind="tx"; }
-  else if(inst.srcKind!=="tx"&&sc.modelTurn&&Array.isArray(sc.modelTurn.parts)){
-    piece=sc.modelTurn.parts.map(p=>(p&&!p.thought&&typeof p.text==="string")?p.text:"").join("");
-    if(piece)inst.srcKind="turn";
-  }
-  if(piece||it)instLog(JSON.stringify(sc));
-  else if(inst.trace.length<8)instLog("autre : "+Object.keys(sc).join(", "));
-  if(piece)instPiece(piece);
-  if(sc.turnComplete||sc.generationComplete)inst.eaten=0;
+  if(it||ft)instLog(JSON.stringify(sc)); else instOther(Object.keys(sc).join(", "));
+  // définitif : le segment de parole qui vient de se terminer
+  if(ft&&typeof ft.text==="string"&&ft.text.trim())instPiece(ft.text);
 }
-/* Un morceau de texte définitif. Selon les cas l'API envoie des fragments à mettre bout à
-   bout, ou le texte cumulé depuis le début de la phrase : les deux sont acceptés. */
+function instOther(sig){ if(inst.seen[sig])return; inst.seen[sig]=1; instLog("autre : "+sig); }
+/* Un segment définitif s'ajoute au texte en attente. Si son début a déjà été traduit à
+   partir du provisoire (imam sans pause), on saute cette partie, au mot entier près. */
 function instPiece(text){
   inst.fails=0; inst.lastPieceAt=Date.now(); inst.interim="";
-  if(inst.eaten){ const k=Math.min(inst.eaten,text.length); text=text.slice(k); inst.eaten-=k; if(!text)return; }
+  if(inst.eaten){ const k=text.indexOf(" ",Math.max(0,inst.eaten-1)); inst.eaten=0;
+    text=k<0?"":text.slice(k); if(!text.trim())return; }
   const p=inst.pending;
-  if(p&&text.length>p.length&&text.startsWith(p))inst.pending=text;
-  else inst.pending=p+((p&&/[.!?؟…،,;؛:]$/.test(p)&&/^[^\s.,!?؟،؛:;]/.test(text))?" ":"")+text;
+  inst.pending=p+((p&&!/\s$/.test(p)&&!/^\s/.test(text))?" ":"")+text;
   instShow(); instMaybeFlush(false);
 }
 function instCard(){
@@ -1447,39 +1451,30 @@ function instDropCard(){
   if(!entries.length)empty.hidden=false;
   updateFinishBtn();
 }
-/* Où couper le texte en attente ? Renvoie la longueur du passage prêt, 0 s'il faut attendre. */
-function instCut(txt){
-  const last=(re)=>{ let i=0,m; while((m=re.exec(txt)))i=m.index+m[0].length; return i; };
-  let i=last(/[.!?؟۔…]+["»”)]?(?=\s|$)/g); if(i>=40)return i;      // fin de phrase
-  if(txt.length>=90){ i=last(/[،,;؛:](?=\s|$)/g); if(i>=45)return i; }  // à défaut, une virgule
-  if(txt.length>=170){ i=txt.lastIndexOf(" "); return i>=60?i:txt.length; } // à défaut, un mot entier
-  return 0;
-}
 function instMaybeFlush(force){
   const now=Date.now(), fin=inst.pending.replace(/^\s+/,""), tail=inst.interim.trim();
-  let seg="", rest="";
+  let seg="";
   if(force){ seg=(fin+(tail?" "+tail:"")).trim(); inst.interim=""; inst.eaten=0; }
   else{
     if(pumping||queue.length||now-inst.lastReqAt<inst.gap)return; // une traduction à la fois, espacées
     const quiet=now-Math.max(inst.lastPieceAt,inst.lastInterimAt)>=INST_PAUSE;
-    let i=0;
-    if(quiet&&!tail&&fin.trim().length>=8)i=fin.length;
-    else i=instCut(fin);
-    if(i){ seg=fin.slice(0,i).trim(); rest=fin.slice(i); }
-    else if(tail&&((quiet&&now-inst.lastInterimAt>=INST_PAUSE*2&&(fin+tail).length>=8)||(fin.length+tail.length>=260))){
+    const n=fin.trim().length;
+    // les segments définitifs partent dès que possible ; un tout petit attend la suite
+    if(n>=INST_MIN||(n>=2&&quiet&&!tail))seg=fin.trim();
+    else if(tail&&((quiet&&now-inst.lastInterimAt>=INST_PAUSE*2&&n+tail.length>=8)||(n+tail.length>=INST_LONG))){
       // le texte provisoire tarde à être confirmé : on le traduit tel quel, et on sautera
       // ces caractères quand leur version définitive arrivera
       seg=(fin+" "+tail).trim(); inst.eaten+=inst.interim.length; inst.interim="";
     }
     else return;
   }
-  inst.pending=rest;
+  inst.pending="";
   if(!seg){ if(force)instDropCard(); return; }
   const entry=inst.card||instCard(); inst.card=null;
   entry.text=seg; entry.ar=seg; setOrig(entry.arEl,seg);
   entry.frEl.className="fr pending"; entry.frEl.textContent="Traduction";
   inst.lastReqAt=now; queue.push(entry); pump();
-  if(rest.trim())instShow();
+  instShow(); // la phrase suivante, déjà en cours, ouvre le passage suivant
 }
 /* Le son d'un bloc : amplifié comme en mode habituel (voix lointaine), ramené à 16 kHz,
    codé en PCM 16 bits puis envoyé. Pendant une reconnexion il attend dans une file. */
@@ -1877,7 +1872,7 @@ $("diagBtn").onclick=async function(){
       const tx=live.filter(n=>/transcribe/i.test(n)).sort().reverse()[0];
       if(!tx)lines.push("","Aucun modèle de transcription en direct : le mode instantané n'est pas possible avec cette clé.");
       else for(let v=0;v<LIVE_SETUPS.length;v++){
-        lines.push("","Mode instantané, "+tx+", forme "+(v+1)+" :");
+        lines.push("","Mode instantané, "+tx+", forme "+(v+1)+(v?"":" (langue annoncée : "+(liveLangs().join(", ")||"automatique")+")")+" :");
         out.textContent=lines.join("\n")+"\n…";
         const res=await tryLive(tx,LIVE_SETUPS[v](tx)); lines.push(res);
         if(/^OK/.test(res))break;
