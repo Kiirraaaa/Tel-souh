@@ -14,10 +14,10 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <script>
-/* Apparence choisie, appliquée avant le premier affichage (« Nouvelle » par défaut) */
-try{var _s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
-  if(_s.skin!=="classic")document.documentElement.classList.add("v2")}
-catch(e){document.documentElement.classList.add("v2")}
+/* Mode sombre choisi dans les Réglages, appliqué avant le premier affichage.
+   Sans ce choix, l'app suit le réglage clair ou sombre du téléphone. */
+document.documentElement.classList.add("v2");
+try{ if(JSON.parse(localStorage.getItem("tk-settings")||"{}").dark)document.documentElement.setAttribute("data-theme","dark"); }catch(e){}
 </script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Amiri:wght@400;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&display=swap">
 <style>
@@ -586,10 +586,8 @@ details.credits a{color:var(--gold)}
       <h2>Réglages</h2>
     </div>
     <div class="row">
-      <span class="lab2">Apparence<small>Tu peux revenir à l'ancienne à tout moment</small></span>
-      <span class="seg" id="skinSeg">
-        <button data-k="v2" class="on">Nouvelle</button><button data-k="classic">Classique</button>
-      </span>
+      <span class="lab2">Mode sombre<small>Éteint, l'app suit le réglage clair ou sombre de ton téléphone.</small></span>
+      <button class="switch" id="darkSwitch" role="switch" aria-checked="false" aria-label="Mode sombre"></button>
     </div>
     <div class="row">
       <span class="lab2">Taille du texte</span>
@@ -698,7 +696,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=46; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=47; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -771,11 +769,11 @@ const LANGS=[["ar","Arabe"],["fr","Français"],["en","Anglais"],["tr","Turc"],["
 function langName(c){ if(c==="auto")return "Détection auto"; const l=LANGS.find(x=>x[0]===c); return l?l[1]:"Arabe"; }
 const knownLang=c=>LANGS.some(x=>x[0]===c);
 
-let scale=1, showAr=false, skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, micInfo=true, instant=true, apiKey="";
+let scale=1, showAr=false, dark=false, srcLang="ar", dstLang="fr", keepTerms=true, micInfo=true, instant=true, apiKey="";
 try{
   const s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
   if(s.scale)scale=s.scale; if(s.showAr)showAr=true;
-  if(s.skin==="classic")skin="classic";
+  if(s.dark===true)dark=true;
   if(s.keepTerms===false)keepTerms=false;
   if(s.micInfo===false)micInfo=false;
   if(s.instant===false&&s.instDef)instant=false; // éteint volontairement depuis qu'il est le réglage par défaut
@@ -783,10 +781,17 @@ try{
   if(knownLang(s.dst))dstLang=s.dst;
   apiKey=localStorage.getItem("tk-key")||"";
 }catch(e){}
-function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,skin,src:srcLang,dst:dstLang,keepTerms,micInfo,instant,instDef:1}));
+function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,dark,src:srcLang,dst:dstLang,keepTerms,micInfo,instant,instDef:1}));
   localStorage.setItem("tk-key",apiKey)}catch(e){}}
+/* La barre du navigateur prend la couleur du fond affiché, clair ou sombre. */
+function themeBar(){ try{ const m=document.querySelector('meta[name="theme-color"]'),
+  c=getComputedStyle(document.documentElement).getPropertyValue("--bg1").trim(); // haut du dégradé de fond
+  if(m&&c)m.setAttribute("content",c); }catch(e){} }
+try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change",themeBar); }catch(e){}
 function applySettings(){
-  document.documentElement.classList.toggle("v2",skin==="v2");
+  if(dark)document.documentElement.setAttribute("data-theme","dark"); else document.documentElement.removeAttribute("data-theme");
+  const dk=$("darkSwitch"); dk.classList.toggle("on",dark); dk.setAttribute("aria-checked",String(dark));
+  themeBar();
   document.documentElement.style.setProperty("--scale",scale);
   document.body.classList.toggle("showAr",showAr);
   const sw=$("arSwitch"); sw.classList.toggle("on",showAr); sw.setAttribute("aria-checked",String(showAr));
@@ -794,7 +799,6 @@ function applySettings(){
   const ds=$("dbgSwitch"); ds.classList.toggle("on",micInfo); ds.setAttribute("aria-checked",String(micInfo));
   const is=$("instSwitch"); is.classList.toggle("on",instant); is.setAttribute("aria-checked",String(instant));
   for(const b of $("sizeSeg").children) b.classList.toggle("on",Number(b.dataset.s)===scale);
-  for(const b of $("skinSeg").children) b.classList.toggle("on",b.dataset.k===skin);
   $("srcName").textContent=srcLang==="auto"?"Auto":langName(srcLang);
   $("dstName").textContent=langName(dstLang);
   $("keyInfo").textContent=apiKey?"Enregistrée sur ce téléphone · se termine par "+apiKey.slice(-4):"Aucune clé enregistrée";
@@ -2383,8 +2387,7 @@ function dismissable(card,head,onClose){
 }
 dismissable($("sheetCard"),$("sheetHead"),closeSettings);
 dismissable($("langCard"),$("langHead"),()=>$("langSheet").classList.remove("open"));
-$("skinSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
-  skin=b.dataset.k; persist(); applySettings(); });
+$("darkSwitch").onclick=()=>{ dark=!dark; persist(); applySettings(); };
 $("sizeSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b)return;
   scale=Number(b.dataset.s); persist(); applySettings(); });
 $("arSwitch").onclick=()=>{ showAr=!showAr; persist(); applySettings(); };
