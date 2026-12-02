@@ -992,7 +992,7 @@ function boot(){
   applySettings();
   if(hasKey){ resolveModels(apiKey);
     // Coran et hadiths préparés dès l'ouverture, en arrière-plan, pour ne rien calculer pendant l'écoute
-    setTimeout(()=>{ qxLoad().then(()=>hxLoad()); },1200);
+    setTimeout(prepIndexes,1200);
     if(!restored){restored=true;restoreSession();} }
 }
 /* Vérifie une clé auprès de Google. Renvoie "" si elle est acceptée, sinon le motif. */
@@ -1086,6 +1086,9 @@ document.addEventListener("visibilitychange",()=>{
 /* ---------- prise de son ---------- */
 async function startListening(){
   hideBanner(true);
+  // une préparation des textes commencée juste avant l'appui se termine d'abord (moins d'une
+  // seconde), pour que rien ne tourne en même temps que la prise de son
+  if((qxWait&&!QX)||(hxWait&&!HX)){ try{ await Promise.all([qxWait,hxWait].filter(Boolean)); }catch(e){} }
   // nouvelle jumu'a ? on range d'abord la séance d'un autre jour
   if(entries.length&&sessionDateMs&&dayOf(sessionDateMs)!==dayOf(Date.now())){
     archiveCurrent(); resetLive();
@@ -1132,7 +1135,6 @@ async function startListening(){
   srcNode.connect(hpNode); hpNode.connect(procNode); procNode.connect(ctx.destination);
   listening=true; micBtn.classList.add("stop"); micBtn.setAttribute("aria-label","Mettre l'écoute en pause");
   if(!entries.length)statReset();
-  qxLoad(); hxLoad();
   stat.mode=instWanted()?"instantané":"habituel";
   if(instWanted())instStart();
   setStatus(listenLabel(),"on"); startTimer(); grabWake();
@@ -1160,6 +1162,7 @@ function stopListening(){
   if(bufSamples>TARGET_HZ) flushChunkFinal();
   buf=[]; bufSamples=0;
   pump(); refPump();
+  setTimeout(prepIndexes,400); // pause : c'est le moment de préparer ce qui ne l'était pas
   stopTimer(); dropWake(); clearInterval(progTick); clearInterval(watchdog);
   progressWrap.hidden=true; micCaption.hidden=false;
   micCaption.textContent=entries.length?"En pause · appuie sur le micro pour reprendre":"Appuie sur le micro pour démarrer la traduction en direct";
@@ -1425,8 +1428,14 @@ function qHeard(verse,heard){
    permet de retrouver aussitôt où se situe ce que l'imam récite : pas d'appel à l'IA, donc
    pas d'attente ni de quota. */
 let QX=null, qxWait=null;
+/* Règle absolue : la traduction passe avant tout. Les textes ne sont jamais chargés ni rangés
+   pendant l'écoute ; s'ils ne sont pas prêts, l'écoute commence sans eux et ils seront
+   préparés à la prochaine pause. Les références viennent alors de l'IA, comme avant. */
+function prepIndexes(){ if(listening)return; qxLoad().then(()=>{ if(!listening)hxLoad(); }); }
 function qxLoad(){
   if(QX)return Promise.resolve(QX);
+  if(qxWait)return qxWait;
+  if(listening)return Promise.resolve(null);
   return qxWait||(qxWait=fetch("quran/all.json").then(r=>{ if(!r.ok)throw 0; return r.json(); }).then(all=>{
     const W=[], S=[], A=[], cnt=new Map(), tri=new Map();
     for(let s=0;s<all.length;s++)for(let a=0;a<all[s].length;a++){
@@ -1499,6 +1508,8 @@ const HX_FILL=new Set(qWords("عن رضي الله عنه عنها عنهما ع
 let HX=null, hxWait=null, hxEn=null;
 function hxLoad(){
   if(HX)return Promise.resolve(HX);
+  if(hxWait)return hxWait;
+  if(listening)return Promise.resolve(null);
   return hxWait||(hxWait=fetch("hadith/ar.json").then(r=>{ if(!r.ok)throw 0; return r.json(); }).then(d=>{
     const W=[], S=[], unit=[], tri=new Map(), cols={};
     for(const c of d.c){ cols[c.id]=c;
