@@ -1076,7 +1076,7 @@ function boot(){
   applySettings();
   if(hasKey){ resolveModels(apiKey);
     // Coran et hadiths préparés dès l'ouverture, en arrière-plan, pour ne rien calculer pendant l'écoute
-    setTimeout(prepIndexes,250);
+    setTimeout(prepIndexes,250); setTimeout(keepAll,2500);
     if(!restored){restored=true;restoreSession();} }
 }
 /* Vérifie une clé auprès de Google. Renvoie "" si elle est acceptée, sinon le motif. */
@@ -1552,6 +1552,42 @@ function xStart(){
 function prepIndexes(){ xStart(); }
 function qxLoad(){ xStart(); return qxDone||Promise.resolve(null); }
 function hxLoad(){ xStart(); return hxDone||Promise.resolve(null); }
+/* ---------- textes gardés sur le téléphone ----------
+   Après la première ouverture, tout le Coran (arabe et langue de traduction) et les textes des
+   recueils de hadiths sont téléchargés une fois pour toutes, en arrière-plan (6 Mo environ),
+   puis lus sans réseau. Trois fichiers à la fois au plus, et tout s'interrompt dès qu'une
+   écoute commence : la traduction passe avant. Repris à l'ouverture suivante si inachevé. */
+const TEXT_CACHE="tarjama-textes-1"; // le même nom que DATA dans sw.js
+let keepState="", keepRun=false;
+async function keepAll(){
+  if(keepRun||!("caches" in window))return;
+  keepRun=true;
+  try{
+    const X=await hxLoad(); if(!X){ keepState="en attente des index"; return; }
+    const lang=qLang(), tag=TEXT_CACHE+"|"+lang;
+    try{ if(localStorage.getItem("tk-keep")===tag){ keepState="complets"; return; } }catch(e){}
+    if(navigator.connection&&navigator.connection.saveData){ keepState="en attente (économie de données activée)"; return; }
+    const urls=[];
+    for(let n=1;n<=114;n++)urls.push("quran/ar/"+n+".json","quran/"+lang+"/"+n+".json");
+    for(const c of X.cols){ const k=Math.ceil(c.n.length/X.chunk);
+      for(let i=0;i<k;i++)urls.push("hadith/"+c.id+"/ar-"+i+".json","hadith/"+c.id+"/en-"+i+".json"); }
+    const cache=await caches.open(TEXT_CACHE); let done=0, failed=0, next=0, shown=false;
+    const one=async()=>{
+      while(next<urls.length&&failed<3){
+        if(listening||pumping||finishing){ if(shown){ shown=false; $("prep").hidden=true; } await sleep(3000); continue; }
+        const u=new URL(urls[next++],location.href).href;
+        try{ if(!(await cache.match(u))){ const r=await fetch(u); if(!r.ok)throw 0; await cache.put(u,r); } done++; }
+        catch(e){ failed++; }
+        keepState=done+" fichiers sur "+urls.length;
+        if(done%6===0&&!listening&&failed<3){ shown=true; prep("Coran et hadiths gardés sur le téléphone",Math.min(99,done/urls.length*100)); }
+      } };
+    await Promise.all([one(),one(),one()]);
+    if(done===urls.length){ keepState="complets"; try{localStorage.setItem("tk-keep",tag)}catch(e){}
+      if(shown&&!listening)prep("Coran et hadiths gardés sur le téléphone",100); }
+    else{ keepState+=" (suite à la prochaine ouverture)"; if(shown)$("prep").hidden=true; }
+  }catch(e){ keepState="interrompu"; }
+  finally{ keepRun=false; }
+}
 /* Jauge affichée pendant la préparation : ce qui est en cours et le pourcentage accompli. */
 let prepHide=null;
 function prep(txt,pct){
@@ -2692,7 +2728,7 @@ async function quranRead(n,verse,mark){
   view.scrollTop=0;
   const lang=qLang(), [d,t]=await Promise.all([qLoad("ar",n),qLoad(lang,n)]);
   if(qOpen!==n)return;            // une autre sourate a été ouverte entre-temps
-  if(!d){ wait.textContent="Sourate indisponible hors connexion : elle sera gardée sur le téléphone après une première ouverture avec du réseau."; return; }
+  if(!d){ wait.textContent="Sourate pas encore gardée sur le téléphone : il faut du réseau pour l'ouvrir cette fois-ci."; return; }
   const frag=document.createDocumentFragment();
   if(n!==1&&n!==9){ const bs=document.createElement("div"); bs.className="qBasm"; bs.textContent="بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ"; frag.append(bs); }
   let target=null;
@@ -3072,6 +3108,7 @@ $("diagBtn").onclick=async function(){
       const j=await r.json();
       const live=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).some(x=>/bidi/i.test(x)))
         .map(m=>String(m.name||"").replace(/^models\//,""));
+      lines.push("Textes gardés sur le téléphone : "+(keepState||"pas encore commencé"));
       lines.push("Modèles en flux continu visibles avec ta clé ("+live.length+") :");
       lines.push(live.length?live.join("\n"):"aucun");
       const trm=live.filter(n=>/translate/i.test(n)).sort().reverse()[0];
@@ -3117,7 +3154,7 @@ function openLangs(which){
   for(const [c,n] of opts){
     const b=document.createElement("button"); b.textContent=n; if(c===cur)b.className="on";
     b.onclick=()=>{ if(which==="src")srcLang=c; else dstLang=c;
-      persist(); applySettings(); langSheet.classList.remove("open"); };
+      persist(); applySettings(); langSheet.classList.remove("open"); keepAll(); }; // le Coran dans la nouvelle langue, s'il manque
     list.append(b);
   }
   langSheet.classList.add("open");
