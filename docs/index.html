@@ -332,6 +332,13 @@ details.credits a{color:var(--gold)}
 .prem .switch.on::after{background:#2a1e06}
 .prem .perks{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
 .prem .perks span{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--line2);color:var(--gold)}
+/* Préparation des textes à l'ouverture : discrète, sous les langues, puis elle s'efface. */
+#prep{display:flex;align-items:center;gap:10px;margin:0 0 8px;font-size:11.5px;color:var(--muted);transition:opacity .5s}
+#prep[hidden]{display:none}
+#prep.done{opacity:0}
+#prep span{flex:none;white-space:nowrap}
+#prep i{flex:1;height:3px;border-radius:2px;background:var(--line);overflow:hidden}
+#prep b{display:block;height:100%;width:0;border-radius:2px;background:var(--gold);transition:width .25s}
 .sec{font-size:10.5px;letter-spacing:1.8px;text-transform:uppercase;font-weight:600;color:var(--gold);margin:18px 0 2px}
 .sec+.row{border-top:none}
 .plan{font-size:12px;font-weight:600;letter-spacing:.3px;padding:5px 12px;border-radius:999px;border:1px solid var(--line2);color:var(--muted)}
@@ -603,6 +610,7 @@ details.more[open]>summary::after{transform:rotate(180deg)}
       <button class="langBtn" id="dstBtn" aria-label="Choisir la langue de traduction"><span class="k">Vers</span><span class="v" id="dstName">Français</span></button>
     </div>
 
+    <div id="prep" hidden><span id="prepTxt"></span><i><b id="prepFill"></b></i></div>
     <div id="banner" role="status"></div>
 
     <div id="feedWrap">
@@ -1432,21 +1440,36 @@ let QX=null, qxWait=null;
    pendant l'écoute ; s'ils ne sont pas prêts, l'écoute commence sans eux et ils seront
    préparés à la prochaine pause. Les références viennent alors de l'IA, comme avant. */
 function prepIndexes(){ if(listening)return; qxLoad().then(()=>{ if(!listening)hxLoad(); }); }
+/* Jauge affichée pendant la préparation : ce qui est en cours et le pourcentage accompli. */
+let prepHide=null;
+function prep(txt,pct){
+  const box=$("prep"); clearTimeout(prepHide);
+  box.hidden=false; box.classList.remove("done");
+  $("prepTxt").textContent=txt+(pct<100?" · "+Math.round(pct)+" %":""); $("prepFill").style.width=Math.round(pct)+"%";
+  if(pct>=100)prepHide=setTimeout(()=>{ box.classList.add("done"); prepHide=setTimeout(()=>{ box.hidden=true; },600); },1400);
+}
 function qxLoad(){
   if(QX)return Promise.resolve(QX);
   if(qxWait)return qxWait;
   if(listening)return Promise.resolve(null);
-  return qxWait||(qxWait=fetch("quran/all.json").then(r=>{ if(!r.ok)throw 0; return r.json(); }).then(all=>{
+  return qxWait=(async()=>{
+    prep("Chargement du Coran",4);
+    const r=await fetch("quran/all.json"); if(!r.ok)throw 0; const all=await r.json();
     const W=[], S=[], A=[], cnt=new Map(), tri=new Map();
-    for(let s=0;s<all.length;s++)for(let a=0;a<all[s].length;a++){
-      const ws=qWords(all[s][a]); cnt.set((s+1)*1000+a+1,ws.length);
-      for(const w of ws){ W.push(w); S.push(s+1); A.push(a+1); }
+    for(let s=0;s<all.length;s++){
+      for(let a=0;a<all[s].length;a++){
+        const ws=qWords(all[s][a]); cnt.set((s+1)*1000+a+1,ws.length);
+        for(const w of ws){ W.push(w); S.push(s+1); A.push(a+1); }
+      }
+      if(s%10===9){ prep("Préparation du Coran",18+20*s/all.length); await sleep(0); } // par tranches : l'écran reste fluide
     }
-    for(let i=0;i+2<W.length;i++){ if(S[i]!==S[i+2])continue;
+    for(let i=0;i+2<W.length;i++){ if(S[i]===S[i+2]){
       const k=W[i]+" "+W[i+1]+" "+W[i+2], v=tri.get(k);
       if(v===undefined)tri.set(k,i); else if(typeof v==="number")tri.set(k,[v,i]); else v.push(i); }
+      if(i%12000===11999){ prep("Préparation du Coran",38+12*i/W.length); await sleep(0); } }
+    prep("Coran prêt",50);
     return QX={W,S,A,cnt,tri};
-  }).catch(()=>{ qxWait=null; return null; }));
+  })().catch(()=>{ qxWait=null; prep("Coran indisponible hors connexion",100); return null; });
 }
 /* Cherche dans les mots entendus les passages du Coran récités. Une suite de 5 mots au moins
    est exigée ; une formule courte présente dans plusieurs sourates est ignorée, faute de
@@ -1510,16 +1533,22 @@ function hxLoad(){
   if(HX)return Promise.resolve(HX);
   if(hxWait)return hxWait;
   if(listening)return Promise.resolve(null);
-  return hxWait||(hxWait=fetch("hadith/ar.json").then(r=>{ if(!r.ok)throw 0; return r.json(); }).then(d=>{
-    const W=[], S=[], unit=[], tri=new Map(), cols={};
+  return hxWait=(async()=>{
+    prep("Chargement des hadiths",54);
+    const r=await fetch("hadith/ar.json"); if(!r.ok)throw 0; const d=await r.json();
+    const W=[], S=[], unit=[], tri=new Map(), cols={}; let tot=0, done=0;
+    for(const c of d.c)tot+=c.h.length;
     for(const c of d.c){ cols[c.id]=c;
       for(let k=0;k<c.h.length;k++){ const id=unit.length; unit.push([c.id,k]);
-        for(const w of qWords(c.h[k][1])){ W.push(w); S.push(id); } } }
-    for(let i=0;i+2<W.length;i++){ if(S[i]!==S[i+2])continue;
+        for(const w of qWords(c.h[k][1])){ W.push(w); S.push(id); }
+        if(++done%150===0){ prep("Préparation des hadiths",62+24*done/tot); await sleep(0); } } }
+    for(let i=0;i+2<W.length;i++){ if(S[i]===S[i+2]){
       const key=W[i]+" "+W[i+1]+" "+W[i+2], v=tri.get(key);
       if(v===undefined)tri.set(key,i); else if(typeof v==="number")tri.set(key,[v,i]); else v.push(i); }
+      if(i%12000===11999){ prep("Préparation des hadiths",86+13*i/W.length); await sleep(0); } }
+    prep("Coran et hadiths prêts",100);
     return HX={W,S,unit,tri,cols};
-  }).catch(()=>{ hxWait=null; return null; }));
+  })().catch(()=>{ hxWait=null; prep("Hadiths indisponibles hors connexion",100); return null; });
 }
 function hxEnLoad(){ return hxEn||(hxEn=fetch("hadith/en.json").then(r=>{ if(!r.ok)throw 0; return r.json(); }).catch(()=>{ hxEn=null; return null; })); }
 function hxFind(H,from){
