@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#0f2e1f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Tarjama">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -17,6 +17,30 @@
 /* Mode sombre choisi dans les Réglages, appliqué avant le premier affichage.
    Sans ce choix, l'app suit le réglage clair ou sombre du téléphone. */
 document.documentElement.classList.add("v2");
+/* App installée sur l'écran d'accueil d'un iPhone. Deux cas, selon la date d'installation :
+   - installée avec l'ancienne barre d'état « translucide » (la page passe sous l'heure et la
+     batterie) : la page est calculée trop courte, ce qui laissait une bande vide en bas, et
+     les iPhone récents floutent le haut de l'écran. On donne à l'app la vraie hauteur de
+     l'écran et on descend l'en-tête sous la zone floutée ;
+   - installée depuis cette version : la page commence sous la barre d'état, rien à corriger,
+     et la bandelette #topStrip permet à iOS de remplacer son flou par une couleur unie.
+   iOS retient le style de barre d'état au moment de l'installation : on reconnaît l'ancien
+   cas au fait que la marge haute de sécurité n'est pas nulle. */
+(function(){
+  if(navigator.standalone!==true)return;
+  var root=document.documentElement, probe=document.createElement("div"), under=0;
+  probe.style.cssText="position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top,0px);visibility:hidden";
+  try{ root.appendChild(probe); under=probe.offsetHeight; root.removeChild(probe); }catch(e){}
+  if(under<=0)return;
+  function fit(){
+    var land=innerWidth>innerHeight, full=land?Math.min(screen.width,screen.height):Math.max(screen.width,screen.height);
+    root.style.setProperty("--app-h",Math.max(innerHeight,full)+"px");
+    root.classList.add("full");
+  }
+  fit(); addEventListener("resize",fit); addEventListener("orientationchange",function(){ setTimeout(fit,350); });
+  /* le flou n'existe que depuis iOS 26, repéré par une fonction CSS arrivée avec lui */
+  try{ if(window.CSS&&CSS.supports&&CSS.supports("anchor-name","--a"))root.classList.add("edge"); }catch(e){}
+})();
 try{ if(JSON.parse(localStorage.getItem("tk-settings")||"{}").dark)document.documentElement.setAttribute("data-theme","dark"); }catch(e){}
 </script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Amiri:wght@400;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&display=swap">
@@ -55,6 +79,16 @@ try{ if(JSON.parse(localStorage.getItem("tk-settings")||"{}").dark)document.docu
 }
 *{box-sizing:border-box}
 html,body{height:100%;overscroll-behavior:none}
+html{background:var(--bg0)} /* aucune zone de l'écran ne reste blanche */
+html.full,html.full body{height:var(--app-h);overflow:hidden}
+html.full #sheet,html.full #langSheet{bottom:auto;height:var(--app-h)}
+html.edge header{padding-top:48px !important}
+/* Bandelette fixe en haut de page : elle ne dessine rien (son fond est « rogné au texte »),
+   mais iOS 26 et suivants y lisent la couleur à peindre derrière l'heure et la batterie, et
+   renoncent alors à flouter le haut de l'écran. Doit faire plus de 10 px de haut et toute la
+   largeur. Sans effet ailleurs. */
+#topStrip{position:fixed;top:0;left:0;right:0;height:11px;z-index:2147483647;pointer-events:none;
+  background-color:var(--bg1);-webkit-background-clip:text;background-clip:text}
 body{margin:0;color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.5;
   background:linear-gradient(180deg,var(--bg1),var(--bg0) 55%);background-attachment:fixed;
   padding-top:env(safe-area-inset-top,0px)}
@@ -510,6 +544,7 @@ details.more[open]>summary::after{transform:rotate(180deg)}
 </style>
 </head>
 <body>
+<div id="topStrip" aria-hidden="true"></div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
@@ -754,7 +789,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=51;
+const APP_VERSION=52;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
