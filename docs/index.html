@@ -128,6 +128,7 @@ body.showAr .entry .labar{display:flex}
 @media (prefers-color-scheme: light){:root:not([data-theme="dark"]) .entry .fr{color:#1d3a27}}
 .entry .fr.pending{color:var(--muted);font-weight:400}
 .entry .fr.pending::after{content:"";display:inline-block;width:.9em;text-align:left;animation:dots 1.4s steps(4) infinite}
+.entry .fr.more::after{content:"";display:inline-block;width:1.2em;margin-left:.25em;text-align:left;color:var(--muted);animation:dots 1.4s steps(4) infinite}
 @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 .entry .fr.errline{color:var(--danger);font-size:calc(1em * var(--scale,1))}
 .entry .refs{margin-top:9px;font-size:13px;font-style:italic;color:var(--cta);line-height:1.5}
@@ -697,7 +698,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=39; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=40; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -1104,19 +1105,60 @@ function makeCard(t,root,sl,dl){
 /* ---------- références (versets, hadiths) ----------
    L'IA renvoie des objets : {type:"coran",sourate,num,versets} ou {type:"hadith",source,debut}.
    Les anciennes séances contiennent de simples chaînes : elles restent lisibles. */
+const Q_NAMES=["Al-Fatihah","Al-Baqarah","Ali 'Imran","An-Nisa","Al-Ma'idah","Al-An'am","Al-A'raf","Al-Anfal","At-Tawbah","Yunus","Hud","Yusuf","Ar-Ra'd","Ibrahim","Al-Hijr","An-Nahl","Al-Isra","Al-Kahf","Maryam","Taha","Al-Anbya","Al-Hajj","Al-Mu'minun","An-Nur","Al-Furqan","Ash-Shu'ara","An-Naml","Al-Qasas","Al-'Ankabut","Ar-Rum","Luqman","As-Sajdah","Al-Ahzab","Saba","Fatir","Ya-Sin","As-Saffat","Sad","Az-Zumar","Ghafir","Fussilat","Ash-Shuraa","Az-Zukhruf","Ad-Dukhan","Al-Jathiyah","Al-Ahqaf","Muhammad","Al-Fath","Al-Hujurat","Qaf","Adh-Dhariyat","At-Tur","An-Najm","Al-Qamar","Ar-Rahman","Al-Waqi'ah","Al-Hadid","Al-Mujadila","Al-Hashr","Al-Mumtahanah","As-Saf","Al-Jumu'ah","Al-Munafiqun","At-Taghabun","At-Talaq","At-Tahrim","Al-Mulk","Al-Qalam","Al-Haqqah","Al-Ma'arij","Nuh","Al-Jinn","Al-Muzzammil","Al-Muddaththir","Al-Qiyamah","Al-Insan","Al-Mursalat","An-Naba","An-Nazi'at","'Abasa","At-Takwir","Al-Infitar","Al-Mutaffifin","Al-Inshiqaq","Al-Buruj","At-Tariq","Al-A'la","Al-Ghashiyah","Al-Fajr","Al-Balad","Ash-Shams","Al-Layl","Ad-Duhaa","Ash-Sharh","At-Tin","Al-'Alaq","Al-Qadr","Al-Bayyinah","Az-Zalzalah","Al-'Adiyat","Al-Qari'ah","At-Takathur","Al-'Asr","Al-Humazah","Al-Fil","Quraysh","Al-Ma'un","Al-Kawthar","Al-Kafirun","An-Nasr","Al-Masad","Al-Ikhlas","Al-Falaq","An-Nas"];
+const qKey=n=>String(n||"").normalize("NFD").toLowerCase().replace(/[^a-z]/g,"").replace(/^ali?imran/,"imran")
+  .replace(/^a[lnrstzd]h?(?=[a-z]{3})/,"").replace(/(.)\1+/g,"$1").replace(/h$/,"");
 function normRef(r){
   if(typeof r==="string"){ const t=r.trim(); return t?{type:"txt",label:t}:null; }
   if(!r||typeof r!=="object")return null;
   const type=String(r.type||"").toLowerCase();
   if(type.startsWith("cor")||type.startsWith("qur")){
-    const num=parseInt(r.num,10)||0, name=String(r.sourate||r.name||"").trim(), v=String(r.versets||r.v||"").trim();
-    return (name||num)?{type:"coran",num,name,v}:null;
+    // L'IA se trompe parfois de numéro (elle y met celui du verset) : le nom fait foi quand il est reconnu.
+    let num=parseInt(r.num,10)||0;
+    const k=qKey(r.sourate||r.name), byName=k?Q_NAMES.findIndex(n=>qKey(n)===k)+1:0;
+    if(byName)num=byName;
+    if(!(num>=1&&num<=114))return null;
+    const v=String(r.versets||r.v||"").replace(/[–—]/g,"-").replace(/[^\d-]/g,"");
+    return {type:"coran",num,name:Q_NAMES[num-1],v};
   }
   if(type.startsWith("had")){
     const source=String(r.source||"").trim(), debut=String(r.debut||"").trim();
     return (source||debut)?{type:"hadith",source,debut}:null;
   }
   const l=String(r.label||"").trim(); return l?{type:"txt",label:l}:null;
+}
+function vRange(v){ const m=String(v||"").match(/^(\d+)(?:-(\d+))?$/); return m?[+m[1],m[2]?Math.max(+m[2],+m[1]):+m[1]]:null; }
+/* Deux mentions du même passage du Coran (mêmes versets ou versets qui se recoupent). */
+function sameAyah(a,b){
+  if(!a||!b||a.type!=="coran"||b.type!=="coran"||a.num!==b.num)return false;
+  const x=vRange(a.v), y=vRange(b.v); if(!x||!y)return a.v===b.v;
+  return x[0]<=y[1]&&y[0]<=x[1];
+}
+/* Ajoute des références à un passage sans répéter celles qu'il porte déjà. */
+function mergeRefs(list,add){
+  for(const r of add){
+    if(r.type==="coran"){
+      const i=list.findIndex(e=>sameAyah(e,r));
+      if(i>=0){ const x=vRange(list[i].v), y=vRange(r.v);
+        if(x&&y&&(y[0]<x[0]||y[1]>x[1]))list[i]={type:"coran",num:r.num,name:r.name,v:Math.min(x[0],y[0])+"-"+Math.max(x[1],y[1])};
+        continue; }
+    }else if(r.type==="hadith"){
+      if(list.some(e=>e.type==="hadith"&&(e.debut||e.source)===(r.debut||r.source)))continue;
+    }
+    list.push(r);
+  }
+  if(list.length>8)list.length=8;
+}
+/* Un verset déjà annoncé sous l'un des deux passages précédents n'est pas réaffiché. */
+function markDup(entry,list){
+  const i=list.indexOf(entry); let changed=false;
+  for(const r of entry.refs||[]){
+    if(!r||r.type!=="coran")continue;
+    let dup=false;
+    for(let k=i-1;k>=0&&k>=i-2&&!dup;k--)dup=(list[k].refs||[]).some(p=>sameAyah(p,r)&&(p.ok||!r.ok));
+    if(!!r.dup!==dup){ if(dup)r.dup=true; else delete r.dup; changed=true; }
+  }
+  return changed;
 }
 function refLabel(r){
   if(typeof r==="string")return r;
@@ -1140,7 +1182,7 @@ function glossary(list){
   const map=new Map();
   for(const e of list)for(const raw of (e.refs||[])){
     const r=typeof raw==="string"?{type:"txt",label:raw}:raw; if(!r)continue;
-    const key=r.type==="coran"?"c"+r.num+"|"+(r.name||"").toLowerCase()+"|"+r.v
+    const key=r.type==="coran"?"c"+(r.num||(r.name||"").toLowerCase())+"|"+r.v
       :r.type==="hadith"?"h"+(r.debut||r.source):"t"+refLabel(r);
     if(!map.has(key))map.set(key,{r,times:[]});
     else if(r.ok&&!map.get(key).r.ok)map.get(key).r=r; // garder la version confirmée
@@ -1228,6 +1270,7 @@ async function qVerify(entry,list){
     const i=list.indexOf(entry), heard=qWords((i>0?list[i-1].ar+" ":"")+entry.ar);
     if(qHeard(qWords(d.v.slice(rg[0]-1,rg[1]).join(" ")),heard)){ r.ok=true; changed=true; }
   }
+  if(markDup(entry,list))changed=true;
   return changed;
 }
 const AR_DIGITS=n=>String(n).replace(/\d/g,c=>"٠١٢٣٤٥٦٧٨٩"[c]);
@@ -1254,6 +1297,7 @@ function ayahNode(r,lang){
 function addRefs(div,refs,lang){
   div.querySelectorAll(".refs,.ayah").forEach(n=>n.remove());
   if(!refs||!refs.length)return;
+  refs=refs.filter(r=>!(r&&r.dup)); // déjà affiché juste au-dessus
   const isAyah=r=>r&&typeof r==="object"&&r.type==="coran"&&r.ok;
   const plain=refs.filter(r=>!isAyah(r));
   for(const r of refs)if(isAyah(r))div.append(ayahNode(r,lang||dstLang));
@@ -1434,9 +1478,9 @@ async function pump(){
   if(pumping)return; pumping=true;
   for(;;){
     while(queue.length){
-      const entry=queue.shift();
+      const job=queue.shift();
       setStatus("Traduction…",listening?"on":"");
-      await translate(entry);
+      if(job.part)await translatePiece(job); else await translate(job);
       autoscroll();
     }
     // écoute arrêtée, ou plus rien depuis longtemps : la phrase en suspens est traduite seule
@@ -1448,6 +1492,18 @@ async function pump(){
   updateFinishBtn();
 }
 
+function replyJSON(j){
+  let txt=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("");
+  txt=txt.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
+  let parsed=null;
+  try{ parsed=JSON.parse(txt); }catch(e){
+    const m=txt.match(/\{[\s\S]*\}/);
+    try{ parsed=m?JSON.parse(m[0]):null; }catch(e2){}
+  }
+  if(Array.isArray(parsed))parsed=parsed[0];
+  if(!parsed||typeof parsed!=="object")parsed={orig:"",trad:txt.trim()};
+  return parsed;
+}
 async function translate(entry){
   entry.tries++;
   try{
@@ -1469,16 +1525,7 @@ async function translate(entry){
     if(r.status===400||r.status===403){ const j=await r.json().catch(()=>({}));
       throw {friendly:"Clé API refusée ("+r.status+"). Vérifie-la dans les Réglages.",detail:j}; }
     if(!r.ok) throw {friendly:"Erreur de l'API ("+r.status+")."};
-    const j=await r.json();
-    let txt=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("");
-    txt=txt.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
-    let parsed=null;
-    try{ parsed=JSON.parse(txt); }catch(e){
-      const m=txt.match(/\{[\s\S]*\}/);
-      try{ parsed=m?JSON.parse(m[0]):null; }catch(e2){}
-    }
-    if(Array.isArray(parsed))parsed=parsed[0];
-    if(!parsed||typeof parsed!=="object")parsed={orig:"",trad:txt.trim()};
+    const parsed=replyJSON(await r.json());
     if(!entry.text)entry.ar=String(parsed.orig||parsed.ar||"").trim();
     entry.fr=String(parsed.trad||parsed.fr||"").trim();
     entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(normRef).filter(Boolean).slice(0,6):[];
@@ -1499,7 +1546,7 @@ async function translate(entry){
     setOrig(entry.arEl,entry.ar);
     entry.frEl.textContent=entry.fr||"(inaudible)";
     entry.frEl.className="fr";
-    addRefs(entry.div,entry.refs);
+    markDup(entry,entries); addRefs(entry.div,entry.refs);
     // versets proposés : vérification auprès du texte officiel, sans appel à l'IA
     qVerify(entry,entries).then(ok=>{ if(ok&&entries.includes(entry)){ addRefs(entry.div,entry.refs); saveSession(); } });
     delete entry.wav; // libère la mémoire
@@ -1538,11 +1585,15 @@ const LIVE_SETUPS=[
 const INST_GAP=4500;          // délai minimal entre deux traductions (quota gratuit par minute)
 const INST_PAUSE=1800;        // sans nouveau texte pendant ce délai, un court segment part quand même
 const INST_MIN=25;            // en dessous, un segment attend la suite pour ne pas gaspiller une demande
+/* Un paragraphe réunit plusieurs segments de parole : la phrase n'est plus hachée en lignes
+   séparées. Il se ferme sur une vraie pause de l'imam, à la fin d'une phrase quand il est
+   déjà assez long, ou quand il atteint sa taille maximale. */
+const PARA_MAX=280, PARA_PARTS=6, PARA_PAUSE=2500, PARA_SENT=130;
 const INST_LONG=160;          // texte provisoire jamais confirmé (imam sans pause) : traduit au-delà
 const INST_ROTATE=9*60*1000;  // Google ferme une session au bout de 10 minutes : on la renouvelle avant
 const INST_BACKLOG=240;       // environ 20 s de son gardées pendant une reconnexion
 const inst={active:false,refused:false,conn:null,next:null,variant:0,fails:0,everReady:false,backlog:[],
-  pending:"",interim:"",eaten:0,card:null,lastPieceAt:0,lastInterimAt:0,lastReqAt:0,gap:INST_GAP,
+  pending:"",interim:"",eaten:0,card:null,para:null,lastPieceAt:0,lastInterimAt:0,lastReqAt:0,gap:INST_GAP,
   peak:0,timer:null,draining:null,rotateAt:0,seen:{},trace:[],t0:0};
 function instWanted(){ return instant&&!inst.refused&&!!MODELS.live&&("WebSocket" in window); }
 function listenLabel(){ return inst.active&&inst.conn&&inst.conn.ready?"Écoute · direct":"Écoute…"; }
@@ -1553,7 +1604,7 @@ function instLog(t){ const l=((Date.now()-inst.t0)/1000).toFixed(1)+" s  "+Strin
 function instStart(){
   if(inst.draining)instDrainNow();
   inst.active=true; inst.fails=0; inst.backlog=[]; inst.peak=0; inst.gap=INST_GAP; inst.everReady=false;
-  inst.pending=""; inst.interim=""; inst.eaten=0; inst.card=null; inst.seen={}; inst.trace=[]; inst.t0=Date.now();
+  inst.pending=""; inst.interim=""; inst.eaten=0; inst.card=null; inst.para=null; inst.seen={}; inst.trace=[]; inst.t0=Date.now();
   inst.lastPieceAt=inst.lastInterimAt=Date.now();
   instConnect(false);
   clearInterval(inst.timer); inst.timer=setInterval(instTick,400);
@@ -1611,23 +1662,56 @@ function instPiece(text){
 function instCard(){
   empty.hidden=true;
   const t=elapsed, sh=makeCard(t);
-  const entry={text:"",t,ar:"",fr:"",refs:[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0};
+  const entry={parts:[],lastAt:0,t,ar:"",fr:"",refs:[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0};
   sh.frEl.textContent="Écoute";
   entries.push(entry); countEl.textContent=String(entries.length);
   markLatest(); autoscroll(); updateFinishBtn();
   return entry;
 }
-function instShow(){
-  const txt=(inst.pending+" "+inst.interim).trim(); if(!txt)return;
-  if(!inst.card)inst.card=instCard();
-  setOrig(inst.card.arEl,txt);
+/* Le passage qui reçoit le texte en cours : le paragraphe ouvert, ou un nouveau. */
+function instTarget(){
+  if(inst.card)return inst.card;
+  const p=inst.para; let open=!!p&&entries.includes(p)&&p.parts.length>0;
+  if(open){
+    const len=p.parts.reduce((n,x)=>n+x.text.length,0), last=p.parts[p.parts.length-1];
+    if(len>=PARA_MAX||p.parts.length>=PARA_PARTS)open=false;
+    else if(Date.now()-p.lastAt>PARA_PAUSE)open=false;                           // l'imam a marqué une pause
+    else if(len>=PARA_SENT&&/[.!?؟…]["»”)]?\s*$/.test(last.text))open=false;      // fin de phrase
+  }
+  return inst.card=open?p:(inst.para=instCard());
 }
-function instDropCard(){
-  const e=inst.card; inst.card=null; if(!e)return;
+/* Affiche un paragraphe : ce qui est traduit, puis des points tant que la suite arrive. */
+function instRender(e){
+  const live=inst.card===e?(inst.pending+" "+inst.interim).trim():"";
+  e.ar=e.parts.map(x=>x.text).join(" ");
+  e.fr=e.parts.filter(x=>x.fr).map(x=>x.fr).join(" ");
+  setOrig(e.arEl,(e.ar+" "+live).trim());
+  const failed=e.parts.filter(x=>x.failed), waiting=e.parts.some(x=>!x.done&&!x.failed);
+  if(e.fr){ e.frEl.className="fr"+(waiting||live?" more":""); e.frEl.textContent=e.fr; }
+  else if(failed.length&&!waiting&&!live){ e.frEl.className="fr errline"; e.frEl.textContent="⚠ "+(e.errMsg||"Connexion interrompue."); }
+  else{ e.frEl.className="fr pending"; e.frEl.textContent=waiting?"Traduction":"Écoute"; }
+  let b=e.div.querySelector(".retry");
+  if(failed.length&&!b){
+    b=document.createElement("button"); b.className="retry"; b.textContent="Réessayer";
+    b.onclick=()=>{ for(const x of e.parts)if(x.failed){ x.failed=false; x.tries=0; queue.push({part:x,entry:e}); } instRender(e); pump(); };
+    e.div.append(b);
+  }else if(!failed.length&&b)b.remove();
+}
+function instShow(){
+  const txt=(inst.pending+" "+inst.interim).trim();
+  if(!txt){ if(inst.card)instRender(inst.card); return; }
+  instRender(instTarget());
+}
+function instRemove(e){
   e.div.remove(); const i=entries.indexOf(e); if(i>=0)entries.splice(i,1);
+  if(inst.para===e)inst.para=null; if(inst.card===e)inst.card=null;
   countEl.textContent=String(entries.length); markLatest();
   if(!entries.length)empty.hidden=false;
   updateFinishBtn();
+}
+function instDropCard(){
+  const e=inst.card; inst.card=null; if(!e)return;
+  if(e.parts.length)instRender(e); else instRemove(e);
 }
 function instMaybeFlush(force){
   const now=Date.now(), fin=inst.pending.replace(/^\s+/,""), tail=inst.interim.trim();
@@ -1642,17 +1726,63 @@ function instMaybeFlush(force){
     else if(tail&&((quiet&&now-inst.lastInterimAt>=INST_PAUSE*2&&n+tail.length>=8)||(n+tail.length>=INST_LONG))){
       // le texte provisoire tarde à être confirmé : on le traduit tel quel, et on sautera
       // ces caractères quand leur version définitive arrivera
-      seg=(fin+" "+tail).trim(); inst.eaten+=inst.interim.length; inst.interim="";
+      seg=(fin+" "+tail).trim(); inst.eaten+=inst.interim.length; inst.interim=""; inst.lastPieceAt=now;
     }
     else return;
   }
   inst.pending="";
   if(!seg){ if(force)instDropCard(); return; }
-  const entry=inst.card||instCard(); inst.card=null;
-  entry.text=seg; entry.ar=seg; setOrig(entry.arEl,seg);
-  entry.frEl.className="fr pending"; entry.frEl.textContent="Traduction";
-  entry.cutAt=now; stat.sent++; inst.lastReqAt=now; queue.push(entry); pump();
-  instShow(); // la phrase suivante, déjà en cours, ouvre le passage suivant
+  const entry=instTarget(); inst.card=null;
+  const part={text:seg,fr:"",done:false,failed:false,cutAt:now};
+  entry.parts.push(part); entry.lastAt=force?now:(inst.lastPieceAt||now);
+  instRender(entry);
+  stat.sent++; inst.lastReqAt=now; queue.push({part,entry}); pump();
+  instShow(); // la suite, déjà en cours, rejoint ce paragraphe ou ouvre le suivant
+}
+/* Traduit un segment en tenant compte du début de son paragraphe, pour que le texte s'enchaîne. */
+function buildPiecePrompt(entry,part){
+  const p=promptParts(entry);
+  const before=entry.parts.slice(0,entry.parts.indexOf(part)).filter(x=>x.fr);
+  const head=before.length?"\nDébut du paragraphe en cours, déjà traduit (à ne pas retraduire) :\nOriginal : "+before.map(x=>x.text).join(" ")+"\nTraduction : "+before.map(x=>x.fr).join(" ")+"\n":"";
+  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). Voici la transcription automatique, prise en direct, de la parole de l'imam, "+srcDesc()+". Elle peut contenir des erreurs de reconnaissance et manquer de ponctuation : rétablis le sens le plus probable. Si tu reconnais un verset du Coran ou un hadith connu dont un mot est mal transcrit, traduis le texte authentique.\n"
+    +p.terms+p.ctx+(head||p.tail)
+    +"\n"+(before.length?"Suite à traduire maintenant":"Passage à traduire")+" :\n"+part.text+"\n"
+    +"\nTraduis "+(before.length?"uniquement cette suite":"ce passage")+" en "+p.dst+", sans rien inventer, résumer ni omettre"
+    +(before.length?", de façon qu'elle s'enchaîne naturellement à la traduction déjà faite (pas de majuscule si la phrase continue)":"")+"."
+    +' Réponds UNIQUEMENT avec un objet JSON : {"trad": "traduction en '+p.dst+'", "refs": []}. '+p.refs+' Si le passage n\'a aucun sens (bruit transcrit par erreur, mots isolés sans suite), réponds {"trad": "", "refs": []}.';
+}
+async function translatePiece(job){
+  const part=job.part, entry=job.entry; part.tries=(part.tries||0)+1;
+  try{
+    const t0=Date.now();
+    const r=await gfetch("models/"+MODELS.lite+":generateContent",apiKey,{
+      contents:[{parts:[{text:buildPiecePrompt(entry,part)}]}],
+      generationConfig:{temperature:0.2,response_mime_type:"application/json"}
+    });
+    if(r.status===429){
+      stat.lim++; inst.gap=Math.min(15000,Math.round(inst.gap*1.5)); // espacer les demandes
+      if(part.tries<2){ showBanner("Limite de l'API atteinte — nouvel essai dans 20 s…","warn");
+        await sleep(20000); hideBanner(); return translatePiece(job); }
+      throw {friendly:"Limite de l'API Gemini atteinte. Attends une minute puis réessaie."};
+    }
+    if(r.status===400||r.status===403)throw {friendly:"Clé API refusée ("+r.status+"). Vérifie-la dans les Réglages."};
+    if(!r.ok)throw {friendly:"Erreur de l'API ("+r.status+")."};
+    const parsed=replyJSON(await r.json());
+    part.fr=String(parsed.trad||parsed.fr||"").trim(); part.done=true;
+    stat.lat.push(Date.now()-t0); stat.wait.push(Date.now()-part.cutAt); statSave();
+    if(!entries.includes(entry))return;
+    if(!part.fr){ // bruit transcrit par erreur : le segment disparaît
+      stat.empty++; entry.parts.splice(entry.parts.indexOf(part),1);
+      if(!entry.parts.length&&inst.card!==entry){ instRemove(entry); return; }
+    }else if(Array.isArray(parsed.refs))mergeRefs(entry.refs,parsed.refs.map(normRef).filter(Boolean));
+    instRender(entry); markDup(entry,entries); addRefs(entry.div,entry.refs);
+    qVerify(entry,entries).then(ok=>{ if(ok&&entries.includes(entry)){ addRefs(entry.div,entry.refs); saveSession(); } });
+    lastGoodAt=Date.now(); saveSession();
+  }catch(e){
+    stat.err++; stat.lastErr=String((e&&e.friendly)||(e&&e.message)||"réseau").slice(0,90); statSave();
+    part.failed=true; entry.errMsg=(e&&e.friendly)||"Connexion interrompue.";
+    if(entries.includes(entry))instRender(entry);
+  }
 }
 /* Le son d'un bloc : amplifié comme en mode habituel (voix lointaine), ramené à 16 kHz,
    codé en PCM 16 bits puis envoyé. Pendant une reconnexion il attend dans une file. */
@@ -1751,7 +1881,7 @@ function khutbaText(s){
   return "Khutba du "+frDate(s.d)+"\n\n"
     +(s.summary?"════ Résumé ════\n"+s.summary+"\n\n════ Texte ════\n":"")
     +s.entries.map(e=>"["+fmt(e.t||0)+"]\n"+(e.ar?e.ar+"\n":"")+(e.fr||"")
-      +(e.refs&&e.refs.length?"\n→ "+e.refs.map(refLabel).join(" · "):"")).join("\n\n")
+      +((e.refs||[]).some(r=>!(r&&r.dup))?"\n→ "+e.refs.filter(r=>!(r&&r.dup)).map(refLabel).join(" · "):"")).join("\n\n")
     +(g=>g.length?"\n\n════ Références citées ════\n"+g.map(it=>"• "+refLabel(it.r)
         +(it.r.type==="hadith"&&it.r.debut?" : "+it.r.debut+"…":"")+" ("+it.times.map(fmt).join(", ")+")").join("\n"):"")(glossary(s.entries));
 }
