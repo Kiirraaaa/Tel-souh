@@ -643,6 +643,7 @@ details.credits a{color:var(--gold)}
     </details>
     <div class="actions"><button id="diagBtn">Tester le mode instantané (diagnostic)</button></div>
     <pre id="diagOut" hidden></pre>
+    <div class="actions" id="diagCopyRow" hidden><button id="diagCopy">Copier le résultat</button></div>
     <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
     <p class="note" id="verNote"></p>
     <button id="closeSheet">Fermer</button>
@@ -696,7 +697,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=37; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=38; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -877,6 +878,29 @@ $("keyGo").addEventListener("click",async()=>{
   $("keyGo").disabled=false; $("keyGo").textContent="Vérifier et commencer";
 });
 
+/* ---------- mesures de la dernière écoute ----------
+   Affichées par le bouton de diagnostic des Réglages : elles disent où des mots se perdent
+   (extraits écartés) et d'où vient l'attente (réponse de Google, file d'attente). */
+let stat={};
+function statReset(){ stat={mode:"",sent:0,secs:0,silent:0,flat:0,empty:0,err:0,lim:0,lastErr:"",lat:[],wait:[],gapDb:[]}; }
+statReset();
+try{ const o=JSON.parse(localStorage.getItem("tk-stats")||"null"); if(o&&Array.isArray(o.lat))stat=Object.assign(stat,o); }catch(e){}
+function statSave(){ for(const k of ["lat","wait","gapDb"])if(stat[k].length>300)stat[k].splice(0,stat[k].length-300);
+  try{localStorage.setItem("tk-stats",JSON.stringify(stat))}catch(e){} }
+function statLines(){
+  if(!stat.sent&&!stat.silent&&!stat.flat)return [];
+  const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0, mx=a=>a.length?Math.max(...a):0, sec=ms=>(ms/1000).toFixed(1)+" s";
+  const L=["Mode : "+(stat.mode||"habituel"),
+    "Passages envoyés : "+stat.sent+(stat.secs?" (durée moyenne "+(stat.secs/Math.max(1,stat.sent)).toFixed(1)+" s)":""),
+    "Extraits écartés avant envoi : "+stat.silent+" silence, "+stat.flat+" bruit régulier",
+    "Réponses : "+stat.lat.length+" reçues, dont "+stat.empty+" vides · "+stat.err+" erreurs · "+stat.lim+" limites atteintes"];
+  if(stat.lastErr)L.push("Dernière erreur : "+stat.lastErr);
+  if(stat.lat.length)L.push("Réponse de Google : moyenne "+sec(avg(stat.lat))+", maximum "+sec(mx(stat.lat)),
+    "Attente totale après la fin d'un extrait : moyenne "+sec(avg(stat.wait))+", maximum "+sec(mx(stat.wait)));
+  if(stat.gapDb.length)L.push("Écart voix/creux dans les extraits : moyenne "+avg(stat.gapDb).toFixed(0)+" dB, minimum "+Math.min(...stat.gapDb)+" dB");
+  return L;
+}
+
 /* ---------- état de la séance ---------- */
 let listening=false, elapsed=0, startedAt=null, tick=null, wakeLock=null;
 let stream=null, ctx=null, srcNode=null, hpNode=null, procNode=null;
@@ -958,6 +982,8 @@ async function startListening(){
   };
   srcNode.connect(hpNode); hpNode.connect(procNode); procNode.connect(ctx.destination);
   listening=true; micBtn.classList.add("stop"); micBtn.setAttribute("aria-label","Mettre l'écoute en pause");
+  if(!entries.length)statReset();
+  stat.mode=instWanted()?"instantané":"habituel";
   if(instWanted())instStart();
   setStatus(listenLabel(),"on"); startTimer(); grabWake();
   lastAudioAt=Date.now(); clearInterval(watchdog); watchdog=setInterval(checkAudio,2000);
@@ -1004,8 +1030,9 @@ function processChunk(snap){
   let n=0; for(const p of snap.parts)n+=p.length;
   if(!n)return;
   const st=levelStats(snap.lv||[]);
-  if(st.p95<FLOOR_MIN*1.5)return;                               // signal nul
-  if(st.p95/Math.max(st.p10,FLOOR_MIN)<FLAT_RATIO)return;       // bruit régulier, sans voix
+  if(st.p95<FLOOR_MIN*1.5){ stat.silent++; statSave(); return; }                               // signal nul
+  if(st.p95/Math.max(st.p10,FLOOR_MIN)<FLAT_RATIO){ stat.flat++; statSave(); return; }       // bruit régulier, sans voix
+  stat.sent++; stat.secs+=n/snap.rate; stat.gapDb.push(Math.round(20*Math.log10(st.p95/Math.max(st.p10,FLOOR_MIN))));
   const all=new Float32Array(n); let o=0;
   for(const p of snap.parts){all.set(p,o);o+=p.length}
   const ds=downsample(all,snap.rate,TARGET_HZ);
@@ -1237,7 +1264,7 @@ function markLatest(){
 function addEntry(wav,t){
   empty.hidden=true;
   const sh=makeCard(t);
-  const entry={wav,t,ar:"",fr:"",refs:[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0};
+  const entry={wav,t,ar:"",fr:"",refs:[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0,cutAt:Date.now()};
   entries.push(entry); countEl.textContent=String(entries.length);
   markLatest(); autoscroll(); queue.push(entry); pump(); updateFinishBtn();
 }
@@ -1369,14 +1396,14 @@ function promptParts(entry){
 }
 function buildPrompt(entry){
   const p=promptParts(entry);
-  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam, "+srcDesc()+". L'extrait peut commencer ou finir au milieu d'une phrase : transcris-le dans la langue parlée, puis traduis-le en "+p.dst+", sans rien inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
+  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam, "+srcDesc()+". L'extrait peut commencer ou finir au milieu d'une phrase : transcris-le en entier dans la langue parlée, puis traduis-le en "+p.dst+" phrase après phrase, sans rien inventer, sans résumer et sans sauter de mots : tout ce qui est dit doit se retrouver dans la traduction. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
     +p.terms+p.ctx+p.tail
     +'\nRéponds UNIQUEMENT avec un objet JSON : {"orig": "transcription dans la langue parlée", "trad": "traduction en '+p.dst+'", "refs": []}. '+p.refs+' Si rien d\'intelligible n\'est audible, réponds {"orig": "", "trad": "", "refs": []}.';
 }
 /* Mode instantané : la parole est déjà transcrite, il ne reste qu'à traduire du texte. */
 function buildTextPrompt(entry){
   const p=promptParts(entry);
-  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). Voici la transcription automatique, prise en direct, d'un court passage de la parole de l'imam, "+srcDesc()+". Elle peut contenir des erreurs de reconnaissance, manquer de ponctuation, et commencer ou finir au milieu d'une phrase : rétablis le sens le plus probable, puis traduis en "+p.dst+", sans rien inventer ni compléter. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
+  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). Voici la transcription automatique, prise en direct, d'un court passage de la parole de l'imam, "+srcDesc()+". Elle peut contenir des erreurs de reconnaissance, manquer de ponctuation, et commencer ou finir au milieu d'une phrase : rétablis le sens le plus probable, puis traduis en "+p.dst+" phrase après phrase, sans rien inventer ni compléter, sans résumer et sans rien omettre. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
     +p.terms+p.ctx+p.tail
     +"\nPassage à traduire :\n"+entry.text+"\n"
     +'\nRéponds UNIQUEMENT avec un objet JSON : {"trad": "traduction en '+p.dst+'", "refs": []}. '+p.refs+' Si le passage n\'a aucun sens (bruit transcrit par erreur, mots isolés sans suite), réponds {"trad": "", "refs": []}.';
@@ -1400,11 +1427,13 @@ async function translate(entry){
   try{
     const parts=entry.text?[{text:buildTextPrompt(entry)}]
       :[{text:buildPrompt(entry)},{inline_data:{mime_type:"audio/wav",data:b64(entry.wav)}}];
+    const t0=Date.now(); if(!entry.cutAt)entry.cutAt=t0;
     const r=await gfetch("models/"+MODELS.lite+":generateContent",apiKey,{
       contents:[{parts}],
       generationConfig:{temperature:0.2,response_mime_type:"application/json"}
     });
     if(r.status===429){
+      stat.lim++;
       if(entry.text)inst.gap=Math.min(15000,Math.round(inst.gap*1.5)); // espacer les demandes
       if(entry.tries<2){ showBanner("Limite de l'API atteinte — nouvel essai dans 20 s…","warn");
         await sleep(20000); hideBanner(); return translate(entry); }
@@ -1426,7 +1455,9 @@ async function translate(entry){
     if(!entry.text)entry.ar=String(parsed.orig||parsed.ar||"").trim();
     entry.fr=String(parsed.trad||parsed.fr||"").trim();
     entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(normRef).filter(Boolean).slice(0,6):[];
+    stat.lat.push(Date.now()-t0); stat.wait.push(Date.now()-entry.cutAt); statSave();
     if(!entry.fr&&(entry.text||!entry.ar)){ // rien d'intelligible : retirer le passage
+      stat.empty++;
       entry.div.remove();
       const i=entries.indexOf(entry); if(i>=0)entries.splice(i,1);
       countEl.textContent=String(entries.length); markLatest();
@@ -1443,6 +1474,7 @@ async function translate(entry){
     lastGoodAt=Date.now();
     saveSession();
   }catch(e){
+    stat.err++; stat.lastErr=String((e&&e.friendly)||(e&&e.message)||"réseau").slice(0,90); statSave();
     entry.frEl.className="fr errline";
     entry.frEl.textContent="⚠ "+(e&&e.friendly?e.friendly:"Connexion interrompue.");
     const b=document.createElement("button"); b.className="retry"; b.textContent="Réessayer";
@@ -1532,6 +1564,7 @@ function instMessage(c,m){
   // définitif : le segment de parole qui vient de se terminer
   if(ft&&typeof ft.text==="string"&&ft.text.trim())instPiece(ft.text);
 }
+function instKeep(){ try{localStorage.setItem("tk-insttrace",JSON.stringify(inst.trace))}catch(e){} }
 function instOther(sig){ if(inst.seen[sig])return; inst.seen[sig]=1; instLog("autre : "+sig); }
 /* Un segment définitif s'ajoute au texte en attente. Si son début a déjà été traduit à
    partir du provisoire (imam sans pause), on saute cette partie, au mot entier près. */
@@ -1586,7 +1619,7 @@ function instMaybeFlush(force){
   const entry=inst.card||instCard(); inst.card=null;
   entry.text=seg; entry.ar=seg; setOrig(entry.arEl,seg);
   entry.frEl.className="fr pending"; entry.frEl.textContent="Traduction";
-  inst.lastReqAt=now; queue.push(entry); pump();
+  entry.cutAt=now; stat.sent++; inst.lastReqAt=now; queue.push(entry); pump();
   instShow(); // la phrase suivante, déjà en cours, ouvre le passage suivant
 }
 /* Le son d'un bloc : amplifié comme en mode habituel (voix lointaine), ramené à 16 kHz,
@@ -1635,6 +1668,7 @@ function instClosed(c,code,reason){
 function instFail(reason,permanent){
   if(!inst.active)return;
   inst.active=false; clearInterval(inst.timer); if(permanent)inst.refused=true;
+  instLog("abandon : "+reason); instKeep();
   instClose(inst.conn); instClose(inst.next); inst.conn=inst.next=null; inst.backlog=[];
   instMaybeFlush(true);
   buf=[]; bufSamples=0; chunkStartT=elapsed; quietMs=0; speechSeen=false; chunkLv=[];
@@ -1654,6 +1688,7 @@ function instStop(){
 }
 function instDrainNow(){
   clearTimeout(inst.draining); inst.draining=null;
+  instKeep();
   instMaybeFlush(true);
   instClose(inst.conn); inst.conn=null;
   saveSession();
@@ -2024,11 +2059,21 @@ $("diagBtn").onclick=async function(){
         const res=await tryLive(tx,LIVE_SETUPS[v](tx)); lines.push(res);
         if(/^OK/.test(res))break;
       }
-      if(inst.trace.length)lines.push("","Dernière écoute en mode instantané :",...inst.trace);
+      let tr=inst.trace; if(!tr.length){ try{ tr=JSON.parse(localStorage.getItem("tk-insttrace")||"[]"); }catch(e){ tr=[]; } }
+      if(tr.length)lines.push("","Journal du mode instantané :",...tr);
+      const sl=statLines(); if(sl.length)lines.push("","Dernière écoute :",...sl);
       lines.push("","Traduction en direct : "+MODELS.lite,"Résumé : "+MODELS.full+" (repli sur le modèle de traduction s'il est refusé)");
     }
   }catch(e){ lines.push("Erreur réseau pendant le test."); }
-  out.textContent=lines.join("\n"); this.disabled=false;
+  lines.push("","Version "+APP_VERSION);
+  out.textContent=lines.join("\n"); this.disabled=false; $("diagCopyRow").hidden=false;
+};
+$("diagCopy").onclick=async function(){
+  const t=$("diagOut").textContent; let ok=false;
+  try{ await navigator.clipboard.writeText(t); ok=true; }catch(e){
+    try{ const r=document.createRange(); r.selectNodeContents($("diagOut")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      ok=document.execCommand("copy"); sel.removeAllRanges(); }catch(e2){} }
+  this.textContent=ok?"Copié ✓":"Copie impossible : fais une capture d'écran"; setTimeout(()=>{ this.textContent="Copier le résultat"; },2500);
 };
 
 /* ---------- choix des langues ---------- */
