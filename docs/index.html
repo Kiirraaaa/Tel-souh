@@ -28,6 +28,10 @@ document.documentElement.classList.add("v2");
     document.documentElement.classList.add("full");
   }
   fit(); addEventListener("resize",fit); addEventListener("orientationchange",function(){ setTimeout(fit,350); });
+  /* Les iPhone récents (iOS 26 et suivants) floutent le haut de l'écran, sous l'heure et la
+     batterie : l'en-tête s'y trouvait à moitié. On le descend juste sous cette zone.
+     (Repéré par une fonction CSS arrivée avec cette version du système.) */
+  try{ if(window.CSS&&CSS.supports&&CSS.supports("anchor-name","--a"))document.documentElement.classList.add("edge"); }catch(e){}
 })();
 try{ if(JSON.parse(localStorage.getItem("tk-settings")||"{}").dark)document.documentElement.setAttribute("data-theme","dark"); }catch(e){}
 </script>
@@ -70,6 +74,7 @@ html,body{height:100%;overscroll-behavior:none}
 html{background:var(--bg0)} /* aucune zone de l'écran ne reste blanche */
 html.full,html.full body{height:var(--app-h);overflow:hidden}
 html.full #sheet,html.full #langSheet{bottom:auto;height:var(--app-h)}
+html.edge header{padding-top:48px !important}
 body{margin:0;color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.5;
   background:linear-gradient(180deg,var(--bg1),var(--bg0) 55%);background-attachment:fixed;
   padding-top:env(safe-area-inset-top,0px)}
