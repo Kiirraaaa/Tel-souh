@@ -697,7 +697,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=38; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=39; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -828,6 +828,7 @@ let listenStartAt=0, lastGoodAt=0;
    disponibles à la demande dans Réglages, « Tester le micro ». */
 function quietCheck(){
   const now=Date.now(), checking=now-listenStartAt<CHECK_MS;
+  if(carry&&!pumping&&!queue.length&&now-carryAt>CARRY_MAX_WAIT)pump();
   meterRow.classList.toggle("fade",!checking&&!micInfo);
   const stuck=!checking&&now-lastGoodAt>STUCK_MS;
   progress.classList.toggle("warn",stuck);
@@ -882,7 +883,7 @@ $("keyGo").addEventListener("click",async()=>{
    Affichées par le bouton de diagnostic des Réglages : elles disent où des mots se perdent
    (extraits écartés) et d'où vient l'attente (réponse de Google, file d'attente). */
 let stat={};
-function statReset(){ stat={mode:"",sent:0,secs:0,silent:0,flat:0,empty:0,err:0,lim:0,lastErr:"",lat:[],wait:[],gapDb:[]}; }
+function statReset(){ stat={mode:"",carry:0,sent:0,secs:0,silent:0,flat:0,empty:0,err:0,lim:0,lastErr:"",lat:[],wait:[],gapDb:[]}; }
 statReset();
 try{ const o=JSON.parse(localStorage.getItem("tk-stats")||"null"); if(o&&Array.isArray(o.lat))stat=Object.assign(stat,o); }catch(e){}
 function statSave(){ for(const k of ["lat","wait","gapDb"])if(stat[k].length>300)stat[k].splice(0,stat[k].length-300);
@@ -893,7 +894,8 @@ function statLines(){
   const L=["Mode : "+(stat.mode||"habituel"),
     "Passages envoyés : "+stat.sent+(stat.secs?" (durée moyenne "+(stat.secs/Math.max(1,stat.sent)).toFixed(1)+" s)":""),
     "Extraits écartés avant envoi : "+stat.silent+" silence, "+stat.flat+" bruit régulier",
-    "Réponses : "+stat.lat.length+" reçues, dont "+stat.empty+" vides · "+stat.err+" erreurs · "+stat.lim+" limites atteintes"];
+    "Réponses : "+stat.lat.length+" reçues, dont "+stat.empty+" vides · "+stat.err+" erreurs · "+stat.lim+" limites atteintes",
+    "Phrases en suspens reportées sur le passage suivant : "+(stat.carry||0)];
   if(stat.lastErr)L.push("Dernière erreur : "+stat.lastErr);
   if(stat.lat.length)L.push("Réponse de Google : moyenne "+sec(avg(stat.lat))+", maximum "+sec(mx(stat.lat)),
     "Attente totale après la fin d'un extrait : moyenne "+sec(avg(stat.wait))+", maximum "+sec(mx(stat.wait)));
@@ -1009,6 +1011,7 @@ function stopListening(){
   if(inst.active)instStop();
   if(bufSamples>TARGET_HZ) flushChunkFinal();
   buf=[]; bufSamples=0;
+  pump();
   stopTimer(); dropWake(); clearInterval(progTick); clearInterval(watchdog);
   progressWrap.hidden=true; micCaption.hidden=false;
   micCaption.textContent=entries.length?"En pause · appuie sur le micro pour reprendre":"Appuie sur le micro pour démarrer la traduction en direct";
@@ -1023,7 +1026,7 @@ function takeBuffer(){ const parts=buf, lv=chunkLv; const rate=ctx?ctx.sampleRat
   chunkDeadline=Date.now()+MAX_SECS*1000;
   return {parts,rate,t,lv}; }
 function flushChunk(){ processChunk(takeBuffer()); }
-function flushChunkFinal(){ const snap={parts:buf,rate:lastRate,t:chunkStartT,lv:chunkLv};
+function flushChunkFinal(){ const snap={parts:buf,rate:lastRate,t:chunkStartT,lv:chunkLv,last:true};
   buf=[]; bufSamples=0; chunkLv=[]; processChunk(snap); }
 
 function processChunk(snap){
@@ -1040,7 +1043,7 @@ function processChunk(snap){
   // de très loin. Les rares crêtes qui dépassent sont écrêtées à l'encodage.
   const g=Math.min(GAIN_MAX,TARGET_LEVEL/Math.max(st.p95,1e-6));
   if(g>1.15){ for(let i=0;i<ds.length;i++)ds[i]*=g; }
-  addEntry(encodeWav(ds,TARGET_HZ),snap.t);
+  addEntry(encodeWav(ds,TARGET_HZ),snap.t,!!snap.last);
 }
 function downsample(data,from,to){
   if(from===to)return data;
@@ -1261,10 +1264,10 @@ function markLatest(){
   feed.querySelectorAll(".entry.latest").forEach(n=>n.classList.remove("latest"));
   const last=entries[entries.length-1]; if(last)last.div.classList.add("latest");
 }
-function addEntry(wav,t){
+function addEntry(wav,t,last){
   empty.hidden=true;
   const sh=makeCard(t);
-  const entry={wav,t,ar:"",fr:"",refs:[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0,cutAt:Date.now()};
+  const entry={wav,t,ar:"",fr:"",refs:[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0,cutAt:Date.now(),last:!!last};
   entries.push(entry); countEl.textContent=String(entries.length);
   markLatest(); autoscroll(); queue.push(entry); pump(); updateFinishBtn();
 }
@@ -1291,7 +1294,7 @@ function archiveCurrent(){
 function resetLive(){
   entries=[]; queue.length=0; elapsed=0; sessionDateMs=null;
   timerEl.textContent="00:00"; countEl.textContent="0";
-  summaryText=""; summaryCard=null;
+  summaryText=""; summaryCard=null; carry="";
   feed.querySelectorAll(".entry").forEach(n=>n.remove()); empty.hidden=false;
   micCaption.textContent="Appuie sur le micro pour démarrer la traduction en direct";
   setStatus("Prêt"); hideBanner(true); updateFinishBtn(); follow=true; feed.scrollTop=0; updateBrowsing();
@@ -1394,11 +1397,19 @@ function promptParts(entry){
     tail:tail?"\nFin de la transcription précédente (pour raccorder une phrase coupée) : "+tail+"\n":"",
     refs:'Dans "refs", liste les citations que tu reconnais avec certitude dans ce passage, sous forme d\'objets. Pour un verset du Coran : {"type":"coran","sourate":"nom translittéré","num":numéro de la sourate,"versets":"numéro ou plage, ex. 5-6"}. Pour un hadith : {"type":"hadith","source":"recueil(s) qui le rapportent, écrit en '+dst+', ou chaîne vide si tu n\'en es pas certain","debut":"les premiers mots du hadith, en arabe"}. N\'indique jamais de numéro de hadith. Mets [] si aucune citation reconnue.'};
 }
+/* Phrase en suspens : un extrait qui s'arrête au milieu d'une phrase ne la traduit pas à
+   moitié. Le fragment est mis de côté (« reste ») et traduit en tête de l'extrait suivant,
+   pour que chaque passage affiché se termine sur une phrase complète. */
+let carry="", carryAt=0;
+const CARRY_MAX_WAIT=25000; // sans extrait suivant (long silence), le fragment est traduit seul
 function buildPrompt(entry){
   const p=promptParts(entry);
-  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam, "+srcDesc()+". L'extrait peut commencer ou finir au milieu d'une phrase : transcris-le en entier dans la langue parlée, puis traduis-le en "+p.dst+" phrase après phrase, sans rien inventer, sans résumer et sans sauter de mots : tout ce qui est dit doit se retrouver dans la traduction. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
+  const held=entry.carried||"";
+  if(held)p.tail="\nFin de l'extrait précédent, restée en suspens et pas encore traduite : « "+held+" ». L'audio en est la suite directe : commence ta transcription et ta traduction par ces mots, puis enchaîne avec ce que tu entends.\n";
+  const rest=entry.last?"":' Si l\'extrait s\'arrête au milieu d\'une phrase, ne traduis pas ce dernier fragment : recopie-le tel quel, dans la langue parlée, dans "reste" (seulement les derniers mots inachevés, une quinzaine au plus) ; il sera traduit avec la suite, et "orig" comme "trad" s\'arrêtent alors à la dernière phrase complète. Si l\'extrait finit sur une phrase complète, "reste" est une chaîne vide.';
+  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam, "+srcDesc()+". L'extrait peut commencer ou finir au milieu d'une phrase : transcris-le en entier dans la langue parlée, puis traduis-le en "+p.dst+" phrase après phrase, sans rien inventer, sans résumer et sans sauter de mots : tout ce qui est dit doit se retrouver dans la traduction"+(entry.last?"":" (ou dans \"reste\" pour une dernière phrase inachevée)")+". Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
     +p.terms+p.ctx+p.tail
-    +'\nRéponds UNIQUEMENT avec un objet JSON : {"orig": "transcription dans la langue parlée", "trad": "traduction en '+p.dst+'", "refs": []}. '+p.refs+' Si rien d\'intelligible n\'est audible, réponds {"orig": "", "trad": "", "refs": []}.';
+    +'\nRéponds UNIQUEMENT avec un objet JSON : {"orig": "transcription dans la langue parlée", "trad": "traduction en '+p.dst+'", '+(entry.last?'':'"reste": "", ')+'"refs": []}.'+rest+' '+p.refs+' Si rien d\'intelligible n\'est audible, réponds {"orig": "", "trad": "", "refs": []}.';
 }
 /* Mode instantané : la parole est déjà transcrite, il ne reste qu'à traduire du texte. */
 function buildTextPrompt(entry){
@@ -1409,13 +1420,28 @@ function buildTextPrompt(entry){
     +'\nRéponds UNIQUEMENT avec un objet JSON : {"trad": "traduction en '+p.dst+'", "refs": []}. '+p.refs+' Si le passage n\'a aucun sens (bruit transcrit par erreur, mots isolés sans suite), réponds {"trad": "", "refs": []}.';
 }
 
+/* Le fragment en suspens devient un petit passage à part quand aucune suite ne viendra. */
+function carryFlush(){
+  const txt=carry.trim(); carry=""; if(!txt)return false;
+  empty.hidden=true;
+  const sh=makeCard(elapsed);
+  const entry={text:txt,t:elapsed,ar:txt,fr:"",refs:[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0,cutAt:Date.now()};
+  setOrig(entry.arEl,txt);
+  entries.push(entry); countEl.textContent=String(entries.length); markLatest(); autoscroll(); updateFinishBtn();
+  queue.push(entry); return true;
+}
 async function pump(){
   if(pumping)return; pumping=true;
-  while(queue.length){
-    const entry=queue.shift();
-    setStatus("Traduction…",listening?"on":"");
-    await translate(entry);
-    autoscroll();
+  for(;;){
+    while(queue.length){
+      const entry=queue.shift();
+      setStatus("Traduction…",listening?"on":"");
+      await translate(entry);
+      autoscroll();
+    }
+    // écoute arrêtée, ou plus rien depuis longtemps : la phrase en suspens est traduite seule
+    if(carry&&(!listening||Date.now()-carryAt>CARRY_MAX_WAIT)&&carryFlush())continue;
+    break;
   }
   pumping=false;
   if(!finishing)setStatus(listening?listenLabel():(entries.length?"En pause":"Prêt"),listening?"on":"");
@@ -1425,6 +1451,7 @@ async function pump(){
 async function translate(entry){
   entry.tries++;
   try{
+    if(!entry.text&&entry.carried===undefined){ entry.carried=carry; carry=""; } // repris par cet extrait
     const parts=entry.text?[{text:buildTextPrompt(entry)}]
       :[{text:buildPrompt(entry)},{inline_data:{mime_type:"audio/wav",data:b64(entry.wav)}}];
     const t0=Date.now(); if(!entry.cutAt)entry.cutAt=t0;
@@ -1455,6 +1482,11 @@ async function translate(entry){
     if(!entry.text)entry.ar=String(parsed.orig||parsed.ar||"").trim();
     entry.fr=String(parsed.trad||parsed.fr||"").trim();
     entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(normRef).filter(Boolean).slice(0,6):[];
+    if(!entry.text){
+      let rest=entry.last?"":String(parsed.reste||parsed.rest||"").trim();
+      if(!entry.fr&&entry.carried)rest=(entry.carried+" "+rest).trim(); // rien traduit : l'ancien fragment reste dû
+      if(rest){ carry=(carry?carry+" ":"")+rest; carryAt=Date.now(); stat.carry=(stat.carry||0)+1; }
+    }
     stat.lat.push(Date.now()-t0); stat.wait.push(Date.now()-entry.cutAt); statSave();
     if(!entry.fr&&(entry.text||!entry.ar)){ // rien d'intelligible : retirer le passage
       stat.empty++;
