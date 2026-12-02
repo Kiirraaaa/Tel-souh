@@ -802,7 +802,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=54;
+const APP_VERSION=55;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -813,11 +813,18 @@ const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash",live:"gemini-
 try{ const m=JSON.parse(localStorage.getItem("tk-models")||"null");
   if(m&&m.lite&&m.full){MODELS.lite=m.lite;MODELS.full=m.full; if(typeof m.live==="string")MODELS.live=m.live; if(typeof m.liveTr==="string")MODELS.liveTr=m.liveTr;} }catch(e){}
 // Appel à l'API Gemini : la clé voyage dans un en-tête, jamais dans l'URL
+/* Délai maximal : sur un réseau qui se fige (passage du Wi-Fi à la 4G…), une demande peut
+   rester en suspens une minute et retenir toutes les suivantes. Au-delà de 25 s (60 s pour un
+   envoi volumineux : extrait sonore, khutba entière à résumer) elle est abandonnée et relancée. */
 function gfetch(path,k,body){
   const headers={"x-goog-api-key":k};
   if(body)headers["Content-Type"]="application/json";
+  const data=body?JSON.stringify(body):undefined;
+  let signal;
+  if(typeof AbortController!=="undefined"){ const ac=new AbortController(); signal=ac.signal;
+    setTimeout(()=>ac.abort(),data&&data.length>15000?60000:25000); }
   return fetch("https://generativelanguage.googleapis.com/v1beta/"+path,
-    {method:body?"POST":"GET",headers,body:body?JSON.stringify(body):undefined});
+    {method:body?"POST":"GET",headers,body:data,signal});
 }
 /* Les modèles récents « réfléchissent » avant de répondre, ce qui rallonge l'attente sans
    rien apporter à une traduction ou à un résumé. On demande le niveau le plus bas ; si un
@@ -1090,11 +1097,17 @@ document.addEventListener("visibilitychange",()=>{
 });
 
 /* ---------- prise de son ---------- */
+let starting=false;
 async function startListening(){
+  if(starting||listening)return; // second appui pendant la demande d'accès au micro
+  starting=true;
+  try{ await startMic(); } finally{ starting=false; }
+}
+async function startMic(){
   hideBanner(true);
   // nouvelle jumu'a ? on range d'abord la séance d'un autre jour
   if(entries.length&&sessionDateMs&&dayOf(sessionDateMs)!==dayOf(Date.now())){
-    archiveCurrent(); resetLive();
+    if(archiveCurrent())resetLive();
   }
   const AC=window.AudioContext||window.webkitAudioContext;
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!AC){
@@ -1110,6 +1123,7 @@ async function startListening(){
     return;
   }
   await ctx.resume().catch(()=>{});
+  lastRate=ctx.sampleRate;
   srcNode=ctx.createMediaStreamSource(stream);
   // coupe les grondements graves (ventilation, souffle) qui faussent la mesure du niveau
   hpNode=ctx.createBiquadFilter(); hpNode.type="highpass"; hpNode.frequency.value=120;
@@ -1165,7 +1179,7 @@ function stopListening(){
   if(bufSamples>TARGET_HZ) flushChunkFinal();
   buf=[]; bufSamples=0;
   pump(); refPump();
-  if(!QX||!HX)xWait=null,prepIndexes(); // nouvel essai si les textes n'avaient pas pu être chargés
+  if((!QX||!HX)&&!xBusy)xWait=null,prepIndexes(); // nouvel essai si les textes n'avaient pas pu être chargés
   stopTimer(); dropWake(); clearInterval(progTick); clearInterval(watchdog);
   progressWrap.hidden=true; micCaption.hidden=false;
   micCaption.textContent=entries.length?"En pause · appuie sur le micro pour reprendre":"Appuie sur le micro pour démarrer la traduction en direct";
@@ -1231,7 +1245,7 @@ function b64(buf){
 }
 
 /* ---------- passages ---------- */
-micBtn.addEventListener("click",()=>{ if(finishing)return; listening?stopListening():startListening(); });
+micBtn.addEventListener("click",()=>{ if(finishing||starting)return; listening?stopListening():startListening(); });
 
 /* Texte original : écriture arabe de droite à gauche en Amiri, le reste de gauche à droite. */
 function setOrig(el,text){
@@ -1293,7 +1307,8 @@ function mergeRefs(list,add){
     if(r.type==="coran"){
       const i=list.findIndex(e=>sameAyah(e,r));
       if(i>=0){ const x=vRange(list[i].v), y=vRange(r.v);
-        if(x&&y&&(y[0]<x[0]||y[1]>x[1])){ const a=Math.min(x[0],y[0]), b=Math.max(x[1],y[1]);
+        if(x&&y&&(y[0]<x[0]||y[1]>x[1])){ if(list[i].ok&&!r.ok)continue; // confirmé : on ne l'échange pas contre une plage plus large non vérifiée
+          const a=Math.min(x[0],y[0]), b=Math.max(x[1],y[1]);
           list[i]={type:"coran",num:r.num,name:r.name,v:a===b?String(a):a+"-"+b};
           if(r.ok&&r.local)list[i].ok=list[i].local=true; }   // plage reconnue par l'app : déjà confirmée
         else if(r.ok&&!list[i].ok){ list[i].ok=true; if(r.local)list[i].local=true; }
@@ -1435,7 +1450,7 @@ function qHeard(verse,heard){
    par hx-worker.js, dans un fil séparé de celui de l'app : ni l'écran ni la prise de son ne
    peuvent en être ralentis, que l'écoute ait commencé ou non. Tant qu'ils ne sont pas prêts,
    les références viennent de l'IA, comme avant. */
-let QX=null, HX=null, xWait=null, qxDone=null, hxDone=null;
+let QX=null, HX=null, xWait=null, qxDone=null, hxDone=null, xBusy=false;
 function xStart(){
   if(xWait)return xWait;
   const mk=()=>{ let f; const p=new Promise(r=>{ f=r; }); p.set=f; return p; };
@@ -1445,6 +1460,7 @@ function xStart(){
     return {dict,W:new Uint32Array(d.W),S:new Uint32Array(d.S),start:new Uint32Array(d.start),pos:new Uint32Array(d.pos),mask:(1<<d.bits)-1,fill:new Set()}; };
   let w; try{ w=new Worker("hx-worker.js"); }catch(e){ qxDone.set(null); hxDone.set(null); return xWait=Promise.resolve(); }
   const show=(t,p)=>{ if(!listening)prep(t,p); };
+  xBusy=true;
   w.onmessage=ev=>{ const m=ev.data;
     if(m.progress){ show(m.progress[0],m.progress[1]); return; }
     if(m.quran){ const X=idx(m.quran); X.A=new Uint16Array(m.quran.A);
@@ -1455,10 +1471,10 @@ function xStart(){
     if(m.hadith){ const d=m.hadith, X=idx(d); X.chunk=d.chunk; X.cols=d.cols; X.unitCol=[]; X.unitIdx=[];
       d.cols.forEach((c,ci)=>{ for(let k=0;k<c.n.length;k++){ X.unitCol.push(ci); X.unitIdx.push(k); } });
       for(const x of HX_FILL_WORDS){ const id=X.dict.get(x); if(id!==undefined)X.fill.add(id); }
-      HX=X; hxDone.set(X); w.terminate(); show(QX?"Coran et hadiths prêts":"Hadiths prêts",100); return; }
-    if(m.hadithError){ hxDone.set(null); w.terminate(); show(QX?"Coran prêt · hadiths indisponibles hors connexion":"Textes indisponibles hors connexion",100); }
+      HX=X; hxDone.set(X); xBusy=false; w.terminate(); show(QX?"Coran et hadiths prêts":"Hadiths prêts",100); return; }
+    if(m.hadithError){ hxDone.set(null); xBusy=false; w.terminate(); show(QX?"Coran prêt · hadiths indisponibles hors connexion":"Textes indisponibles hors connexion",100); }
   };
-  w.onerror=()=>{ qxDone.set(null); hxDone.set(null); try{w.terminate()}catch(e){} xWait=null; };
+  w.onerror=()=>{ qxDone.set(null); hxDone.set(null); xBusy=false; try{w.terminate()}catch(e){} xWait=null; };
   w.postMessage({quran:new URL("quran/index.json",location.href).href,hadith:new URL("hadith/index.json",location.href).href});
   return xWait=Promise.all([qxDone,hxDone]);
 }
@@ -1601,8 +1617,8 @@ function qxScan(entry,list){
 /* Vérifie les versets proposés pour un passage ; marque ceux qui sont confirmés. */
 async function qVerify(entry,list){
   let changed=false;
-  const loaded=await Promise.all([qxLoad(),hxLoad()]);
-  if(loaded[0]||loaded[1])changed=qxScan(entry,list);   // d'abord ce que l'app reconnaît seule
+  await Promise.race([Promise.all([qxLoad(),hxLoad()]),sleep(4000)]); // sans attendre sans fin un téléchargement qui traîne
+  if(QX||HX)changed=qxScan(entry,list);   // d'abord ce que l'app reconnaît seule
   for(const r of entry.refs||[]){
     if(!r||r.type!=="coran"||r.ok||!(r.num>=1&&r.num<=114))continue;
     const d=await qLoad("ar",r.num); if(!d)continue;
@@ -1686,12 +1702,17 @@ function saveSession(){
   try{ if(s.entries.length)localStorage.setItem("tk-session",JSON.stringify(s)); else localStorage.removeItem("tk-session"); }catch(e){}
 }
 function loadArchive(){ try{return JSON.parse(localStorage.getItem("tk-archive")||"[]")}catch(e){return[]} }
-function saveArchive(a){ try{localStorage.setItem("tk-archive",JSON.stringify(a.slice(-30)))}catch(e){} }
+/* Si le stockage du téléphone est plein, les khutbas les plus anciennes cèdent la place.
+   Renvoie false quand rien n'a pu être écrit : la séance en cours n'est alors pas effacée. */
+function saveArchive(a){ a=a.slice(-30);
+  for(;;){ try{ localStorage.setItem("tk-archive",JSON.stringify(a)); return true; }
+    catch(e){ if(a.length<=1)return false; a=a.slice(1); } } }
 function sid(s){ return s.id||s.d; }
 function archiveCurrent(){
   const s=sessionData(); s.id=s.d;
-  if(s.entries.length){ const a=loadArchive(); a.push(s); saveArchive(a); }
+  if(s.entries.length){ const a=loadArchive(); a.push(s); if(!saveArchive(a))return false; }
   try{localStorage.removeItem("tk-session")}catch(e){}
+  return true;
 }
 function resetLive(){
   entries=[]; queue.length=0; elapsed=0; sessionDateMs=null;
@@ -1779,14 +1800,18 @@ async function finishKhutba(){
   finishing=true; finishBtn.disabled=true; finishBtn.textContent="Finalisation…";
   if(listening)stopListening();
   updateFinishBtn();
+  feed.querySelectorAll(".entry .retry").forEach(b=>b.click()); // dernier essai pour les passages restés en erreur
   const t0=Date.now();
   while((pumping||queue.length||inst.draining)&&Date.now()-t0<90000)await sleep(200);
   const t1=Date.now();
   while(refBusy&&Date.now()-t1<6000)await sleep(200); // dernières références : quelques secondes au plus
   const s=sessionData(); s.id=s.d;
-  if(s.entries.length){ const a=loadArchive(); a.push(s); saveArchive(a); }
-  try{localStorage.removeItem("tk-session")}catch(e){}
+  let saved=true;
+  if(s.entries.length){ const a=loadArchive(); a.push(s); saved=saveArchive(a); }
   finishing=false; finishBtn.disabled=false; finishBtn.textContent=FINISH_LABEL;
+  if(!saved){ updateFinishBtn(); // rien n'est effacé : la khutba reste à l'écran
+    showBanner("Rangement impossible : le stockage du téléphone refuse l'écriture. La khutba reste affichée ici.","err",true); return; }
+  try{localStorage.removeItem("tk-session")}catch(e){}
   resetLive();
   if(s.entries.length){
     if(!s.summary&&s.entries.filter(e=>e.fr).length>=2)summarizeLater(s);
@@ -2002,7 +2027,7 @@ function instLog(t){ const l=((Date.now()-inst.t0)/1000).toFixed(1)+" s  "+Strin
 
 function instStart(){
   if(inst.draining)instDrainNow();
-  inst.active=true; inst.fails=0; inst.backlog=[]; inst.peak=0; inst.gap=INST_GAP; inst.everReady=false;
+  inst.active=true; inst.fails=0; inst.backlog=[]; inst.peak=0; inst.gap=INST_GAP; inst.everReady=false; inst.dropOld=false;
   inst.pending=""; inst.interim=""; inst.eaten=0; inst.card=null; inst.para=null; inst.seen={}; inst.trace=[]; inst.t0=Date.now();
   inst.lastPieceAt=inst.lastInterimAt=Date.now();
   inst.engine=trUsable()?"tr":"tx"; inst.variant=0; inst.inLen=inst.outLen=0;
@@ -2014,7 +2039,7 @@ function instStart(){
 function instConnect(asNext){
   const c={ws:null,ready:false,dead:false,retired:false,mute:false,at:Date.now(),readyAt:0};
   try{ c.ws=new WebSocket(LIVE_URL+encodeURIComponent(apiKey)); }
-  catch(e){ if(!asNext)instFail("connexion impossible",false); return; }
+  catch(e){ if(asNext)inst.dropOld=false; else instFail("connexion impossible",false); return; }
   c.ws.binaryType="arraybuffer";
   if(asNext)inst.next=c; else inst.conn=c;
   c.ws.onopen=()=>{ try{ c.ws.send(JSON.stringify({setup:instSetups()[inst.variant](instModel())})); }catch(e){} };
@@ -2218,7 +2243,7 @@ function instAudio(d,r,floor){
   stat.audioS=(stat.audioS||0)+d.length/ctx.sampleRate;
   if(n&&n.ready&&!n.dead&&(quietMs>=300||now>=inst.swapBy))instSwap(); // relais : de préférence dans un silence
   const c=inst.conn;
-  inst.sent.push({t:now,msg}); while(inst.sent.length&&now-inst.sent[0].t>INST_REPLAY)inst.sent.shift();
+  inst.sent.push({t:now,msg,v:r>floor*SPEECH_RATIO}); while(inst.sent.length&&now-inst.sent[0].t>INST_REPLAY)inst.sent.shift();
   if(c&&c.ready&&!c.dead&&c.ws.readyState===1){ try{c.ws.send(msg)}catch(e){} }
   else{ inst.backlog.push(msg); if(inst.backlog.length>INST_BACKLOG)inst.backlog.shift(); }
 }
@@ -2227,6 +2252,7 @@ function instAudio(d,r,floor){
 function instSwap(){
   const old=inst.conn, n=inst.next; if(!n)return;
   inst.conn=n; inst.next=null; stat.rot=(stat.rot||0)+1; instLog("relais de session");
+  if(inst.backlog.length){ for(const msg of inst.backlog){ try{n.ws.send(msg)}catch(e){} } inst.backlog=[]; } // son mis de côté pendant une coupure
   if(inst.dropOld){ inst.dropOld=false; instClose(old); return; }
   if(old&&!old.dead){ old.retired=true; try{old.ws.send('{"realtimeInput":{"audioStreamEnd":true}}')}catch(e){}
     inst.tail=old; inst.tailAt=inst.swapAt=Date.now(); inst.hold=[]; }
@@ -2267,7 +2293,7 @@ function instClosed(c,code,reason){
   if(c.retired)return;
   const why="code "+code+(reason?" : "+String(reason).slice(0,160):"");
   instLog("connexion fermée ("+why+")"); incident("connexion fermée par Google ou le réseau ("+why+")");
-  if(c===inst.next){ inst.next=null; return; }            // relais manqué : nouvel essai plus tard
+  if(c===inst.next){ inst.next=null; inst.dropOld=false; return; }            // relais manqué : nouvel essai plus tard
   if(c!==inst.conn||!inst.active)return;
   if(c.ready)inst.interim="";       // son audio va être renvoyé à la nouvelle session, qui le retranscrira
   else if(inst.interim){ inst.pending+=" "+inst.interim; inst.interim=""; } // sinon, ne pas perdre les derniers mots
@@ -2301,10 +2327,35 @@ function instFail(reason,permanent){
   instTailEnd();
   instClose(inst.conn); instClose(inst.next); inst.conn=inst.next=null; inst.backlog=[];
   if(inst.engine==="tr")flowClose(); else instMaybeFlush(true);
+  instSalvage();
   buf=[]; bufSamples=0; chunkStartT=elapsed; quietMs=0; speechSeen=false; chunkLv=[];
   chunkDeadline=Date.now()+MAX_SECS*1000;
   if(listening&&!pumping)setStatus(listenLabel(),"on");
   showBanner("Mode instantané indisponible ("+reason+"). La traduction continue en mode habituel.","warn",true);
+}
+/* Le son que le mode instantané n'a pas eu le temps de traduire (connexion jamais ouverte, ou
+   perdue pour de bon) n'est pas jeté : il repart en extraits ordinaires, 20 s au plus chacun. */
+function instSalvage(){
+  const now=Date.now();
+  // ce qui précède la dernière traduction reçue (ou la dernière phrase transcrite) est déjà à l'écran
+  const from=Math.max(now-INST_REPLAY,inst.lastOutAt-4000,inst.lastPieceAt-1500);
+  let list=inst.sent.filter(x=>x.t>from); inst.sent=[];
+  const a=list.findIndex(x=>x.v); if(a<0)return;                  // aucune voix : rien à rattraper
+  let b=list.length-1; while(b>a&&!list[b].v)b--;
+  list=list.slice(Math.max(0,a-3),b+4);
+  if(list.filter(x=>x.v).length<6)return;
+  const parts=[]; let n=0;
+  for(const x of list){ try{
+    const i=x.msg.indexOf('"data":"')+8, bin=atob(x.msg.slice(i,x.msg.indexOf('"',i)));
+    const u=new Uint8Array(bin.length); for(let k=0;k<bin.length;k++)u[k]=bin.charCodeAt(k);
+    const pcm=new Int16Array(u.buffer,0,u.length>>1); parts.push(pcm); n+=pcm.length; }catch(e){} }
+  if(n<TARGET_HZ)return;
+  const all=new Float32Array(n); let o=0;
+  for(const pcm of parts){ for(let k=0;k<pcm.length;k++)all[o++]=pcm[k]/32768; }
+  const pieces=Math.ceil(n/(20*TARGET_HZ)), size=Math.ceil(n/pieces), t0=Math.max(0,elapsed-n/TARGET_HZ);
+  for(let k=0;k<pieces;k++)
+    addEntry(encodeWav(all.subarray(k*size,Math.min(n,(k+1)*size)),TARGET_HZ),Math.round(t0+k*size/TARGET_HZ),false);
+  stat.salv=(stat.salv||0)+1; instLog("son repris en mode habituel : "+(n/TARGET_HZ).toFixed(1)+" s");
 }
 /* Pause ou fin : on annonce la fin du son, on laisse 1,5 s aux derniers mots, puis on traduit le reste. */
 function instStop(){
@@ -2319,7 +2370,7 @@ function instStop(){
     inst.draining=setInterval(()=>{ const now=Date.now();
       if(inst.tail&&(inst.tail.dead||now-inst.tailAt>2500||now-inst.swapAt>12000))instTailEnd();
       if(c.dead||now-t0>max||(now-t0>1200&&!inst.tail&&now-inst.lastMsgAt>quiet))instDrainNow(); },250);
-  }else instDrainNow();
+  }else{ instDrainNow(); instSalvage(); } // arrêt en pleine reconnexion : le son en attente part en extrait ordinaire
 }
 function instDrainNow(){
   clearInterval(inst.draining); inst.draining=null;
@@ -2363,6 +2414,13 @@ function flowByText(e,text){
   stat.rescue=(stat.rescue||0)+1; instLog("secours par le modèle de texte ("+text.length+" car.)");
   queue.push({part,entry:e}); pump();
 }
+// Retire de la fin de « a » le texte « t », sans tenir compte des espaces ; « a » intact s'il ne s'y termine pas.
+function cutTail(a,t){
+  let i=a.length, j=t.length; const sp=c=>/\s/.test(c);
+  for(;;){ while(j>0&&sp(t[j-1]))j--; if(!j)break; while(i>0&&sp(a[i-1]))i--;
+    if(!i||a[i-1]!==t[j-1])return a; i--; j--; }
+  return a.slice(0,i).trim();
+}
 /* L'imam continue de parler (la transcription avance) mais plus aucune traduction n'arrive :
    on traduit ce qui a été entendu par l'autre voie et on ouvre une session neuve. */
 function flowRescue(now){
@@ -2371,7 +2429,8 @@ function flowRescue(now){
   inst.arLog=[]; inst.lastOutAt=now;
   const cur=inst.para;
   if(cur&&cur.flow&&!cur.closed&&!cur.fr.trim())flowClose();  // ce paragraphe n'a que de l'arabe : il part tel quel au secours
-  else{ flowClose(); const e=instCard(); e.ar=txt; flowByText(e,txt); }
+  else{ if(cur&&cur.flow&&!cur.closed)cur.ar=cutTail(cur.ar,txt); // cet arabe passe sur la carte de secours : pas de doublon
+    flowClose(); const e=instCard(); e.ar=txt; flowByText(e,txt); }
   inst.para=null;
   if(!inst.next){ inst.dropOld=true; instRotate(1); }
 }
