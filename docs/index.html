@@ -754,7 +754,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=49;
+const APP_VERSION=50;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -976,7 +976,7 @@ $("keyGo").addEventListener("click",async()=>{
    Affichées par le bouton de diagnostic des Réglages : elles disent où des mots se perdent
    (extraits écartés) et d'où vient l'attente (réponse de Google, file d'attente). */
 let stat={};
-function statReset(){ stat={mode:"",audioS:0,tokT:0,tokP:0,tokR:0,inc:[],rot:0,recon:0,rescue:0,arChars:0,frChars:0,lag:[],carry:0,sent:0,secs:0,silent:0,flat:0,empty:0,err:0,lim:0,lastErr:"",lat:[],wait:[],gapDb:[]}; }
+function statReset(){ stat={mode:"",ayah:0,audioS:0,tokT:0,tokP:0,tokR:0,inc:[],rot:0,recon:0,rescue:0,arChars:0,frChars:0,lag:[],carry:0,sent:0,secs:0,silent:0,flat:0,empty:0,err:0,lim:0,lastErr:"",lat:[],wait:[],gapDb:[]}; }
 statReset();
 try{ const o=JSON.parse(localStorage.getItem("tk-stats")||"null"); if(o&&Array.isArray(o.lat))stat=Object.assign(stat,o); }catch(e){}
 function statSave(){ for(const k of ["lat","wait","gapDb","lag"])if(stat[k].length>300)stat[k].splice(0,stat[k].length-300);
@@ -999,6 +999,7 @@ function statLines(){
   if(stat.tokT)L.push("Jetons comptés par Google : "+stat.tokT+" au total (entrée "+(stat.tokP||0)+", sortie "+(stat.tokR||0)+")");
   if(stat.inc&&stat.inc.length)L.push("Incidents ("+stat.inc.length+") :",...stat.inc.map(x=>"  "+x));
   else if(stat.audioS)L.push("Incidents : aucun");
+  if(stat.ayah)L.push("Versets reconnus par l'app, sans demande à Google : "+stat.ayah);
   if(stat.sumMs)L.push("Dernier résumé : "+sec(stat.sumMs)+" ("+stat.sumModel+")");
   if(stat.gapDb.length)L.push("Écart voix/creux dans les extraits : moyenne "+avg(stat.gapDb).toFixed(0)+" dB, minimum "+Math.min(...stat.gapDb)+" dB");
   return L;
@@ -1087,6 +1088,7 @@ async function startListening(){
   srcNode.connect(hpNode); hpNode.connect(procNode); procNode.connect(ctx.destination);
   listening=true; micBtn.classList.add("stop"); micBtn.setAttribute("aria-label","Mettre l'écoute en pause");
   if(!entries.length)statReset();
+  qxLoad();
   stat.mode=instWanted()?"instantané":"habituel";
   if(instWanted())instStart();
   setStatus(listenLabel(),"on"); startTimer(); grabWake();
@@ -1241,7 +1243,10 @@ function mergeRefs(list,add){
     if(r.type==="coran"){
       const i=list.findIndex(e=>sameAyah(e,r));
       if(i>=0){ const x=vRange(list[i].v), y=vRange(r.v);
-        if(x&&y&&(y[0]<x[0]||y[1]>x[1]))list[i]={type:"coran",num:r.num,name:r.name,v:Math.min(x[0],y[0])+"-"+Math.max(x[1],y[1])};
+        if(x&&y&&(y[0]<x[0]||y[1]>x[1])){ const a=Math.min(x[0],y[0]), b=Math.max(x[1],y[1]);
+          list[i]={type:"coran",num:r.num,name:r.name,v:a===b?String(a):a+"-"+b};
+          if(r.ok&&r.local)list[i].ok=list[i].local=true; }   // plage reconnue par l'app : déjà confirmée
+        else if(r.ok&&!list[i].ok){ list[i].ok=true; if(r.local)list[i].local=true; }
         continue; }
     }else if(r.type==="hadith"){
       if(list.some(e=>e.type==="hadith"&&(e.debut||e.source)===(r.debut||r.source)))continue;
@@ -1361,9 +1366,83 @@ function qHeard(verse,heard){
   const set=new Set(heard), hit=verse.filter(w=>set.has(w)).length;
   return hit>=3&&hit/verse.length>=0.6;
 }
+/* ---------- versets reconnus par l'app elle-même ----------
+   Tout le texte arabe du Coran (quran/all.json, 1,3 Mo, chargé une fois) est découpé en mots
+   ramenés à leur squelette, comme la parole entendue. Une table des suites de trois mots
+   permet de retrouver aussitôt où se situe ce que l'imam récite : pas d'appel à l'IA, donc
+   pas d'attente ni de quota. */
+let QX=null, qxWait=null;
+function qxLoad(){
+  if(QX)return Promise.resolve(QX);
+  return qxWait||(qxWait=fetch("quran/all.json").then(r=>{ if(!r.ok)throw 0; return r.json(); }).then(all=>{
+    const W=[], S=[], A=[], cnt=new Map(), tri=new Map();
+    for(let s=0;s<all.length;s++)for(let a=0;a<all[s].length;a++){
+      const ws=qWords(all[s][a]); cnt.set((s+1)*1000+a+1,ws.length);
+      for(const w of ws){ W.push(w); S.push(s+1); A.push(a+1); }
+    }
+    for(let i=0;i+2<W.length;i++){ if(S[i]!==S[i+2])continue;
+      const k=W[i]+" "+W[i+1]+" "+W[i+2], v=tri.get(k);
+      if(v===undefined)tri.set(k,i); else if(typeof v==="number")tri.set(k,[v,i]); else v.push(i); }
+    return QX={W,S,A,cnt,tri};
+  }).catch(()=>{ qxWait=null; return null; }));
+}
+/* Cherche dans les mots entendus les passages du Coran récités. Une suite de 5 mots au moins
+   est exigée ; une formule courte présente dans plusieurs sourates est ignorée, faute de
+   pouvoir dire de quel verset il s'agit. Tolère deux mots mal entendus par passage. */
+const QX_MIN=5, QX_SURE=8;
+function qxFind(H,from){ // from : rang du premier mot appartenant au passage examiné (les précédents servent d'appui)
+  const X=QX, runs=[], seen=new Map(); from=from||0; if(!X||H.length<QX_MIN)return [];
+  for(let i=0;i+2<H.length;i++){
+    let ps=X.tri.get(H[i]+" "+H[i+1]+" "+H[i+2]); if(ps===undefined)continue; if(typeof ps==="number")ps=[ps];
+    for(const p of ps){
+      if((seen.get(p-i)||-1)>=i)continue;            // déjà couvert par un passage trouvé plus tôt
+      let h=i, q=p, n=0, miss=0, qf=-1; const su=X.S[p];
+      while(h<H.length&&q<X.W.length&&X.S[q]===su){
+        if(qf<0&&h>=from)qf=q;                         // début, dans le Coran, de ce qui est dit dans ce passage
+        if(H[h]===X.W[q]){ h++; q++; n++; continue; }
+        if(miss>=2)break;
+        const eq=(a,b)=>a<H.length&&b<X.W.length&&X.S[b]===su&&H[a]===X.W[b];
+        if(eq(h+1,q+1)&&eq(h+2,q+2)){ h++; q++; miss++; }        // un mot mal entendu
+        else if(eq(h,q+1)&&eq(h+1,q+2)){ q++; miss++; }          // un mot du verset non transcrit
+        else if(eq(h+1,q)&&eq(h+2,q+1)){ h++; miss++; }          // un mot en trop dans la transcription
+        else break;
+      }
+      seen.set(p-i,h);
+      if(n>=QX_MIN&&qf>=0)runs.push({h0:i,h1:h,q0:p,q1:q,qf,n});
+    }
+  }
+  runs.sort((a,b)=>b.n-a.n||a.q0-b.q0);
+  const out=[];
+  for(const r of runs){
+    if(out.some(o=>r.h0<o.h1&&o.h0<r.h1))continue;                 // même parole déjà attribuée
+    const twin=runs.some(o=>o!==r&&o.q0!==r.q0&&o.n>=r.n-1&&o.h0<r.h1&&r.h0<o.h1);
+    if(twin&&r.n<QX_SURE)continue;                                 // formule commune à plusieurs versets
+    // versets réellement récités : au moins trois mots, ou la moitié du verset
+    const num=X.S[r.q0], per=new Map();
+    for(let q=r.qf;q<r.q1;q++)per.set(X.A[q],(per.get(X.A[q])||0)+1);
+    const ok=[...per].filter(([a,c])=>c>=3||c*2>=X.cnt.get(num*1000+a)).map(x=>x[0]);
+    if(!ok.length)continue;
+    const a=Math.min(...ok), b=Math.max(...ok);
+    out.push({h0:r.h0,h1:r.h1,ref:{type:"coran",num,name:Q_NAMES[num-1],v:a===b?String(a):a+"-"+b,ok:true,local:true}});
+  }
+  return out;
+}
+/* Ajoute à un passage les versets que l'app y reconnaît (avec la fin du passage précédent,
+   pour un verset à cheval sur deux passages). */
+function qxScan(entry,list){
+  if(!QX||!entry.ar)return false;
+  const i=list.indexOf(entry), prev=i>0?qWords(list[i-1].ar).slice(-8):[];
+  const found=qxFind(prev.concat(qWords(entry.ar)),prev.length); // seuls comptent les versets dits dans ce passage
+  if(!found.length)return false;
+  entry.refs=entry.refs||[];
+  const before=JSON.stringify(entry.refs);
+  mergeRefs(entry.refs,found.map(m=>m.ref));
+  return JSON.stringify(entry.refs)!==before;
+}
 /* Vérifie les versets proposés pour un passage ; marque ceux qui sont confirmés. */
 async function qVerify(entry,list){
   let changed=false;
+  if(await qxLoad())changed=qxScan(entry,list);   // d'abord ce que l'app reconnaît seule
   for(const r of entry.refs||[]){
     if(!r||r.type!=="coran"||r.ok||!(r.num>=1&&r.num<=114))continue;
     const d=await qLoad("ar",r.num); if(!d)continue;
@@ -2093,6 +2172,7 @@ function flowClose(){
     if(e.ar.length<12){ instRemove(e); return; }
     flowByText(e,e.ar); return;         // entendu mais pas traduit : le modèle de texte s'en charge
   }
+  clearTimeout(e.scanT); e.scanT=0; ayahNow(e);
   flowRender(e); saveSession();
   if(e.ar.length>=20||e.fr.length>=40){ refQ.push(e); refPump(); }
 }
@@ -2157,7 +2237,14 @@ function addGloss(text,lang){
 const glue=(a,b)=>a+((a&&/[.!?؟…،,;:]$/.test(a)&&/^[^\s.,!?؟،؛:;»)]/.test(b))?" ":"")+b;
 /* Ce que l'imam dit (transcription), puis ce que le modèle traduit. */
 function flowIn(text){ inst.inLen+=text.length; stat.arChars=(stat.arChars||0)+text.length; inst.arLog.push({t:Date.now(),text});
-  const e=flowPara(); if(!e.firstIn)e.firstIn=Date.now(); e.ar=glue(e.ar,text); flowRender(e); }
+  const e=flowPara(); if(!e.firstIn)e.firstIn=Date.now(); e.ar=glue(e.ar,text); flowRender(e);
+  // les versets récités sont reconnus par l'app dès qu'assez de mots sont entendus
+  if(!e.scanT)e.scanT=setTimeout(()=>{ e.scanT=0; ayahNow(e); },500); // deux fois par seconde au plus, sans attendre une pause
+}
+function ayahNow(e){
+  if(!entries.includes(e)||!QX)return;
+  if(qxScan(e,entries)){ markDup(e,entries); addRefs(e.div,e.refs); stat.ayah=(stat.ayah||0)+1; }
+}
 function flowOut(text){
   const now=Date.now(); let e=inst.para;
   if(e&&e.flow&&!e.closed&&e.fr){
