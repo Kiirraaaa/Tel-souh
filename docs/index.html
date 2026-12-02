@@ -54,7 +54,7 @@ catch(e){document.documentElement.classList.add("v2")}
   color-scheme:light;
 }
 *{box-sizing:border-box}
-html,body{height:100%}
+html,body{height:100%;overscroll-behavior:none}
 body{margin:0;color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.5;
   background:linear-gradient(180deg,var(--bg1),var(--bg0) 55%);background-attachment:fixed;
   padding-top:env(safe-area-inset-top,0px)}
@@ -256,7 +256,7 @@ body.showAr .entry .labar{display:flex}
 #sheetCard{background:var(--bg0);border:1px solid var(--line2);border-bottom:none;
   border-radius:24px 24px 0 0;width:100%;max-width:560px;
   padding:10px max(20px,env(safe-area-inset-left,0px)) calc(20px + env(safe-area-inset-bottom,0px));
-  max-height:85%;overflow-y:auto}
+  max-height:85%;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 #sheetCard .grab{width:38px;height:4px;border-radius:2px;background:var(--line2);margin:4px auto 14px}
 /* Zone du haut des panneaux : on la tire vers le bas pour fermer. */
 .sheetHead{touch-action:none;cursor:grab;margin-top:-10px;padding-top:10px;
@@ -311,7 +311,7 @@ body.showAr .entry .labar{display:flex}
 #langCard{background:var(--bg0);border:1px solid var(--line2);border-bottom:none;
   border-radius:24px 24px 0 0;width:100%;max-width:560px;
   padding:10px max(20px,env(safe-area-inset-left,0px)) calc(16px + env(safe-area-inset-bottom,0px));
-  max-height:75%;overflow-y:auto}
+  max-height:75%;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 #langCard .grab{width:38px;height:4px;border-radius:2px;background:var(--line2);margin:4px auto 14px}
 #langCard h2{margin:0 0 6px;font-size:17px}
 #langList button{display:flex;width:100%;align-items:center;justify-content:space-between;background:none;border:none;
@@ -669,7 +669,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=35; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=36; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -1761,22 +1761,13 @@ sheet.addEventListener("click",e=>{ if(e.target===sheet)closeSettings(); });
 /* Tirer le haut d'un panneau vers le bas pour le fermer : il suit le doigt, se ferme
    au-delà de 90 px ou sur un geste vif, et revient en place sinon. */
 function dismissable(card,head,onClose){
-  let sy=0,dy=0,pid=null,t0=0;
-  head.addEventListener("pointerdown",e=>{
-    if(e.button)return;
-    pid=e.pointerId; sy=e.clientY; dy=0; t0=Date.now();
-    card.style.animation="none"; card.style.transition="none";
-    try{head.setPointerCapture(pid)}catch(err){}
-  });
-  head.addEventListener("pointermove",e=>{
-    if(pid!==e.pointerId)return;
-    dy=Math.max(0,e.clientY-sy); card.style.transform="translateY("+dy+"px)";
-  });
-  const end=e=>{
-    if(pid!==e.pointerId)return; pid=null;
+  let sy=0,dy=0,t0=0;
+  const begin=y=>{ sy=y; dy=0; t0=Date.now(); card.style.animation="none"; card.style.transition="none"; };
+  const move=y=>{ dy=Math.max(0,y-sy); card.style.transform="translateY("+dy+"px)"; };
+  const finish=ok=>{
     const quick=dy>30&&dy/Math.max(1,Date.now()-t0)>0.5;
     card.style.transition="transform .2s ease";
-    if(e.type==="pointerup"&&(dy>90||quick)){
+    if(ok&&(dy>90||quick)){
       card.style.transform="translateY(100%)";
       setTimeout(()=>{ onClose(); card.style.transition=""; card.style.transform=""; card.style.animation=""; },200);
     }else{
@@ -1784,8 +1775,45 @@ function dismissable(card,head,onClose){
       setTimeout(()=>{ card.style.transition=""; card.style.animation=""; },220);
     }
   };
-  head.addEventListener("pointerup",end);
-  head.addEventListener("pointercancel",end);
+  /* Au doigt, tout le panneau réagit, comme une feuille iOS : tiré vers le bas depuis le
+     bandeau, ou depuis n'importe où quand son contenu est déjà en haut, il suit le doigt
+     et se ferme. Sinon c'est son contenu qui défile. Dans tous les cas le geste reste
+     dans le panneau : la page derrière ne bouge pas. */
+  let mode="", tid=null;
+  card.addEventListener("touchstart",e=>{
+    if(e.touches.length!==1){ mode="scroll"; return; }
+    const t=e.touches[0]; tid=t.identifier; mode=head.contains(e.target)?"head":""; sy=t.clientY; dy=0;
+  },{passive:true});
+  card.addEventListener("touchmove",e=>{
+    const t=[...e.changedTouches].find(x=>x.identifier===tid); if(!t)return;
+    const d=t.clientY-sy;
+    if(mode===""||mode==="head"){
+      if(mode==="head"||(d>0&&card.scrollTop<=0)){ mode="drag"; begin(sy); }
+      else if(d<0&&card.scrollTop+card.clientHeight>=card.scrollHeight-1)mode="block"; // déjà tout en bas
+      else if(d!==0)mode="scroll";
+    }
+    if(mode==="drag"){ if(e.cancelable)e.preventDefault(); move(t.clientY); }
+    else if(mode==="block"){ if(e.cancelable)e.preventDefault(); }
+  },{passive:false});
+  const tend=e=>{
+    if(![...e.changedTouches].some(x=>x.identifier===tid))return; tid=null;
+    if(mode==="drag")finish(e.type==="touchend");
+    mode="";
+  };
+  card.addEventListener("touchend",tend); card.addEventListener("touchcancel",tend);
+  /* À la souris, on tire le bandeau. */
+  let pid=null;
+  head.addEventListener("pointerdown",e=>{
+    if(e.button||e.pointerType==="touch")return;
+    pid=e.pointerId; begin(e.clientY);
+    try{head.setPointerCapture(pid)}catch(err){}
+  });
+  head.addEventListener("pointermove",e=>{ if(pid===e.pointerId)move(e.clientY); });
+  const pend=e=>{ if(pid!==e.pointerId)return; pid=null; finish(e.type==="pointerup"); };
+  head.addEventListener("pointerup",pend);
+  head.addEventListener("pointercancel",pend);
+  /* Le fond assombri autour du panneau ne fait pas défiler la page non plus. */
+  card.parentNode.addEventListener("touchmove",e=>{ if(e.target===card.parentNode&&e.cancelable)e.preventDefault(); },{passive:false});
 }
 dismissable($("sheetCard"),$("sheetHead"),closeSettings);
 dismissable($("langCard"),$("langHead"),()=>$("langSheet").classList.remove("open"));
