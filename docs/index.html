@@ -265,6 +265,55 @@ details.credits a{color:var(--gold)}
 #histBack{display:none;margin-bottom:12px;background:var(--card);border:1px solid var(--line2);color:var(--fg);
   border-radius:999px;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
 #histBack.show{display:inline-block}
+/* Onglet Coran : liste des sourates, puis lecture arabe + traduction */
+#quranView{flex:1;overflow-y:auto;min-height:0;padding-block:4px 10px;-webkit-overflow-scrolling:touch}
+#quranView h2{font-size:21px;margin:4px 0 14px}
+:root.v2 #quranView h2{font-family:var(--font-d);font-weight:600;font-size:27px}
+#qSearch{display:block;width:100%;box-sizing:border-box;background:var(--card);border:1.5px solid var(--line);border-radius:14px;
+  color:var(--fg);font:inherit;font-size:16px;padding:11px 14px;margin-bottom:12px;-webkit-appearance:none;appearance:none;outline:none}
+#qSearch:focus{border-color:var(--gold)}
+#qResume{display:block;width:100%;text-align:left;border-radius:14px;padding:11px 14px;margin-bottom:12px;cursor:pointer;
+  background:color-mix(in srgb,var(--gold) 12%,var(--card));border:1.5px solid color-mix(in srgb,var(--gold) 45%,transparent);
+  color:var(--fg);font:inherit;font-size:14px;font-weight:600}
+#qResume small{display:block;font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--gold);margin-bottom:2px}
+.qRow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--card);border:1.5px solid var(--line);
+  border-radius:14px;padding:10px 14px;margin-bottom:8px;color:var(--fg);font:inherit;cursor:pointer}
+.qRow .qn{flex:none;width:34px;height:34px;border-radius:50%;border:1.5px solid var(--line2);display:flex;align-items:center;
+  justify-content:center;font-size:12.5px;font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums}
+.qRow .qt{flex:1;min-width:0}
+.qRow .qt b{display:block;font-size:14.5px}
+.qRow .qt span{font-size:12px;color:var(--muted)}
+.qRow .qa{flex:none;font-family:var(--font-ar);font-size:20px;direction:rtl}
+#qNone{color:var(--muted);font-size:14px;text-align:center;margin:24px 0}
+/* la barre de retour reste en haut pendant la lecture : inutile de remonter toute la sourate */
+#qBar{position:sticky;top:-4px;z-index:3;display:flex;align-items:center;gap:12px;margin:0 -4px 8px;padding:8px 4px 9px;
+  background:color-mix(in srgb,var(--bg1) 62%,var(--bg0));border-bottom:1px solid var(--line)} /* la teinte du fond à cette hauteur */
+#qBack{flex:none;background:var(--card);border:1px solid var(--line2);color:var(--fg);
+  border-radius:999px;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
+#qNow{flex:1;min-width:0;text-align:right;font-size:12.5px;font-weight:600;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#qHead{text-align:center;margin:4px 0 12px}
+#qHead .qa{font-family:var(--font-ar);font-size:30px;direction:rtl;line-height:1.5}
+#qHead b{display:block;font-size:17px}
+#qHead span{font-size:12.5px;color:var(--muted)}
+.qBasm{text-align:center;font-family:var(--font-ar);font-size:calc(23px * var(--scale,1));direction:rtl;margin:6px 0 10px;color:var(--gold)}
+.qMsg{color:var(--muted);font-size:14px;text-align:center;margin:28px 0}
+.qV{padding:13px 4px;border-bottom:1px solid var(--line);scroll-margin-top:64px}
+.qV .qAr{direction:rtl;text-align:right;font-family:var(--font-ar);font-size:calc(24px * var(--scale,1));line-height:2.05;color:var(--fg)}
+.qV .qTr{margin-top:6px;font-size:calc(15.5px * var(--scale,1));line-height:1.6;color:var(--muted)}
+.qV .qTr b{color:var(--gold);font-weight:700;margin-right:7px;font-size:.85em;font-variant-numeric:tabular-nums}
+.qV.hit{background:color-mix(in srgb,var(--gold) 13%,transparent);border-radius:12px;padding-inline:12px;border-bottom-color:transparent}
+#qNav{display:flex;gap:10px;margin:16px 0 4px}
+#qNav button{flex:1;min-width:0;background:var(--card);border:1px solid var(--line2);color:var(--fg);border-radius:14px;
+  padding:11px 10px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#qNav button:disabled{visibility:hidden}
+#qCredit{font-size:11.5px;color:var(--faint);text-align:center;margin:12px 0 6px}
+/* Sous une khutba : la ligne de source d'un verset ouvre la sourate, celle d'un hadith déplie son texte */
+.ayah .aySrc.go{cursor:pointer}
+.ayah .aySrc.go::after{content:"  ›";font-weight:700}
+.ayah.hadith .aySrc.go::after{content:"  ▾"}
+.ayah.hadith.open .aySrc.go::after{content:"  ▴"}
+.ayah.hadith.open .ayAr{display:block}
+.ayah .ayNote{font-size:11.5px;color:var(--faint);margin-top:6px}
 /* Glossaire des références d'une khutba, replié sous le résumé */
 .gloss{margin:0 0 18px;border:1px solid var(--line2);border-radius:14px;padding:0 14px}
 .gloss summary{cursor:pointer;padding:13px 0;font-size:13.5px;font-weight:600;color:var(--gold);list-style:none}
@@ -572,6 +621,9 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     <g id="g-clock">
       <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm1-13h-2v6l4.7 2.8 1-1.6-3.7-2.2V7Z" fill="currentColor"/>
     </g>
+    <g id="g-book" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 6.6C10.3 5.2 7.6 4.6 4 4.8v13c3.6-.2 6.3.4 8 1.8 1.7-1.4 4.4-2 8-1.8v-13c-3.6-.2-6.3.4-8 1.8Zm0 0v13"/>
+    </g>
     <g id="g-gear">
       <path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.3 2.5a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" fill="currentColor" transform="translate(-1 -1.5)"/>
     </g>
@@ -653,9 +705,28 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     </div>
   </div>
 
+  <div id="viewQuran" class="pad" hidden>
+    <div id="quranView">
+      <div id="qList">
+        <h2>Coran</h2>
+        <button id="qResume" hidden></button>
+        <input id="qSearch" type="search" placeholder="Chercher une sourate (nom ou numéro)" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Chercher une sourate">
+        <div id="qSurahs"></div>
+      </div>
+      <div id="qRead" hidden>
+        <div id="qBar"><button id="qBack">← Sourates</button><span id="qNow"></span></div>
+        <div id="qHead"></div>
+        <div id="qVerses"></div>
+        <div id="qNav"><button id="qPrev"></button><button id="qNext"></button></div>
+        <div id="qCredit"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="tabbar">
     <button id="tabLive" class="on"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg>Traduction<span class="bar"></span></button>
     <button id="tabHist"><svg viewBox="0 0 24 24"><use href="#g-clock"/></svg>Historique<span class="bar"></span></button>
+    <button id="tabQuran"><svg viewBox="0 0 24 24"><use href="#g-book"/></svg>Coran<span class="bar"></span></button>
     <button id="tabSet"><svg viewBox="0 0 24 24"><use href="#g-gear"/></svg>Réglages<span class="bar"></span></button>
   </div>
 </div>
@@ -802,7 +873,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=55;
+const APP_VERSION=56;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -1005,7 +1076,7 @@ function boot(){
   applySettings();
   if(hasKey){ resolveModels(apiKey);
     // Coran et hadiths préparés dès l'ouverture, en arrière-plan, pour ne rien calculer pendant l'écoute
-    setTimeout(prepIndexes,250);
+    setTimeout(prepIndexes,250); setTimeout(keepAll,2500);
     if(!restored){restored=true;restoreSession();} }
 }
 /* Vérifie une clé auprès de Google. Renvoie "" si elle est acceptée, sinon le motif. */
@@ -1481,6 +1552,42 @@ function xStart(){
 function prepIndexes(){ xStart(); }
 function qxLoad(){ xStart(); return qxDone||Promise.resolve(null); }
 function hxLoad(){ xStart(); return hxDone||Promise.resolve(null); }
+/* ---------- textes gardés sur le téléphone ----------
+   Après la première ouverture, tout le Coran (arabe et langue de traduction) et les textes des
+   recueils de hadiths sont téléchargés une fois pour toutes, en arrière-plan (6 Mo environ),
+   puis lus sans réseau. Trois fichiers à la fois au plus, et tout s'interrompt dès qu'une
+   écoute commence : la traduction passe avant. Repris à l'ouverture suivante si inachevé. */
+const TEXT_CACHE="tarjama-textes-1"; // le même nom que DATA dans sw.js
+let keepState="", keepRun=false;
+async function keepAll(){
+  if(keepRun||!("caches" in window))return;
+  keepRun=true;
+  try{
+    const X=await hxLoad(); if(!X){ keepState="en attente des index"; return; }
+    const lang=qLang(), tag=TEXT_CACHE+"|"+lang;
+    try{ if(localStorage.getItem("tk-keep")===tag){ keepState="complets"; return; } }catch(e){}
+    if(navigator.connection&&navigator.connection.saveData){ keepState="en attente (économie de données activée)"; return; }
+    const urls=[];
+    for(let n=1;n<=114;n++)urls.push("quran/ar/"+n+".json","quran/"+lang+"/"+n+".json");
+    for(const c of X.cols){ const k=Math.ceil(c.n.length/X.chunk);
+      for(let i=0;i<k;i++)urls.push("hadith/"+c.id+"/ar-"+i+".json","hadith/"+c.id+"/en-"+i+".json"); }
+    const cache=await caches.open(TEXT_CACHE); let done=0, failed=0, next=0, shown=false;
+    const one=async()=>{
+      while(next<urls.length&&failed<3){
+        if(listening||pumping||finishing){ if(shown){ shown=false; $("prep").hidden=true; } await sleep(3000); continue; }
+        const u=new URL(urls[next++],location.href).href;
+        try{ if(!(await cache.match(u))){ const r=await fetch(u); if(!r.ok)throw 0; await cache.put(u,r); } done++; }
+        catch(e){ failed++; }
+        keepState=done+" fichiers sur "+urls.length;
+        if(done%6===0&&!listening&&failed<3){ shown=true; prep("Coran et hadiths gardés sur le téléphone",Math.min(99,done/urls.length*100)); }
+      } };
+    await Promise.all([one(),one(),one()]);
+    if(done===urls.length){ keepState="complets"; try{localStorage.setItem("tk-keep",tag)}catch(e){}
+      if(shown&&!listening)prep("Coran et hadiths gardés sur le téléphone",100); }
+    else{ keepState+=" (suite à la prochaine ouverture)"; if(shown)$("prep").hidden=true; }
+  }catch(e){ keepState="interrompu"; }
+  finally{ keepRun=false; }
+}
 /* Jauge affichée pendant la préparation : ce qui est en cours et le pourcentage accompli. */
 let prepHide=null;
 function prep(txt,pct){
@@ -1637,6 +1744,7 @@ function ayahNode(r,lang){
   const src=document.createElement("div"); src.className="aySrc";
   src.textContent="Coran, "+(r.name||"sourate")+" "+r.num+":"+r.v;
   box.append(ar,tr,src);
+  src.classList.add("go"); src.setAttribute("role","button"); src.onclick=()=>{ const g=qRange(r.v,286); quranGo(r.num,g?g[0]:1); };
   const hasTr=!!Q_TR[lang]; if(!hasTr)box.classList.add("noTr");
   Promise.all([qLoad("ar",r.num),hasTr?qLoad(lang,r.num):null]).then(([d,t])=>{
     if(!d){ box.remove(); return; }
@@ -1663,6 +1771,14 @@ function hadithNode(r,lang){
     if(idx<0){ ar.remove(); tr.remove(); return; }
     hxTextLoad(r.col,"ar",idx).then(t=>{ if(t)ar.textContent=t; else ar.remove(); });
     if(lang==="en")hxTextLoad(r.col,"en",idx).then(t=>{ if(t)tr.textContent=t; else tr.remove(); }); else tr.remove();
+    // un appui sur la source déplie le texte complet : l'arabe, et l'anglais faute de traduction française
+    let asked=lang==="en";
+    src.classList.add("go"); src.setAttribute("role","button");
+    src.onclick=()=>{ const on=box.classList.toggle("open");
+      if(!on||asked)return; asked=true;
+      hxTextLoad(r.col,"en",idx).then(t=>{ if(!t)return;
+        tr.textContent=t; box.insertBefore(tr,src);
+        const note=document.createElement("div"); note.className="ayNote"; note.textContent="Traduction anglaise : pas encore de version française de ce recueil."; box.insertBefore(note,src); }); };
   });
   return box;
 }
@@ -2537,17 +2653,124 @@ async function refPump(){
 
 /* ---------- onglets, historique ---------- */
 const viewLive=$("viewLive"),viewHist=$("viewHist");
-function setTab(t){
-  viewLive.hidden=(t==="hist"); viewLive.style.display=t==="hist"?"none":"flex";
-  viewHist.hidden=(t!=="hist"); viewHist.style.display=t==="hist"?"flex":"none";
-  viewHist.style.flexDirection="column"; viewHist.style.flex="1"; viewHist.style.minHeight="0";
-  $("tabLive").classList.toggle("on",t!=="hist");
+let curTab="live", histScroll=0;
+function setTab(t,keep){
+  if(t!=="hist"&&t!=="quran")t="live";
+  const show=(el,on)=>{ el.hidden=!on; el.style.display=on?"flex":"none";
+    if(on){ el.style.flexDirection="column"; el.style.flex="1"; el.style.minHeight="0"; } };
+  if(curTab==="live"&&t!=="live")followSaved=follow;       // le direct sera retrouvé là où on l'a laissé
+  if(curTab==="hist"&&t!=="hist")histScroll=$("histView").scrollTop;
+  if(curTab==="quran"&&t!=="quran")quranMark();
+  show(viewLive,t==="live"); show(viewHist,t==="hist"); show($("viewQuran"),t==="quran");
+  $("tabLive").classList.toggle("on",t==="live");
   $("tabHist").classList.toggle("on",t==="hist");
-  if(t==="hist"){ followSaved=follow; renderHist(); }
-  else{ follow=followSaved; requestAnimationFrame(()=>{ autoscroll(); updateBrowsing(); }); } // on retrouve le direct là où on l'avait laissé
+  $("tabQuran").classList.toggle("on",t==="quran");
+  const from=curTab; curTab=t;
+  if(t==="hist"){ // de retour d'un verset ouvert depuis une khutba : on la retrouve au même endroit
+    if(keep&&histShown)requestAnimationFrame(()=>{ $("histView").scrollTop=histScroll; }); else renderHist(); }
+  else if(t==="quran"){ if(from!=="quran"&&!keep)quranShow(); }
+  else{ follow=followSaved; requestAnimationFrame(()=>{ autoscroll(); updateBrowsing(); }); }
 }
 $("tabLive").onclick=()=>setTab("live");
 $("tabHist").onclick=()=>setTab("hist");
+$("tabQuran").onclick=()=>{ if(curTab==="quran"&&!$("qRead").hidden)quranBack(true); else setTab("quran"); };
+
+/* ---------- onglet Coran ----------
+   Les textes sont ceux qui servent déjà à reconnaître les versets : rien de plus à télécharger
+   d'avance, chaque sourate est lue sur le téléphone une fois ouverte. Aucun appel à Gemini. */
+const Q_AR=["الفاتحة","البقرة","آل عمران","النساء","المائدة","الأنعام","الأعراف","الأنفال","التوبة","يونس","هود","يوسف","الرعد","ابراهيم","الحجر","النحل","الإسراء","الكهف","مريم","طه","الأنبياء","الحج","المؤمنون","النور","الفرقان","الشعراء","النمل","القصص","العنكبوت","الروم","لقمان","السجدة","الأحزاب","سبإ","فاطر","يس","الصافات","ص","الزمر","غافر","فصلت","الشورى","الزخرف","الدخان","الجاثية","الأحقاف","محمد","الفتح","الحجرات","ق","الذاريات","الطور","النجم","القمر","الرحمن","الواقعة","الحديد","المجادلة","الحشر","الممتحنة","الصف","الجمعة","المنافقون","التغابن","الطلاق","التحريم","الملك","القلم","الحاقة","المعارج","نوح","الجن","المزمل","المدثر","القيامة","الانسان","المرسلات","النبإ","النازعات","عبس","التكوير","الإنفطار","المطففين","الإنشقاق","البروج","الطارق","الأعلى","الغاشية","الفجر","البلد","الشمس","الليل","الضحى","الشرح","التين","العلق","القدر","البينة","الزلزلة","العاديات","القارعة","التكاثر","العصر","الهمزة","الفيل","قريش","الماعون","الكوثر","الكافرون","النصر","المسد","الإخلاص","الفلق","الناس"];
+const Q_CNT=[7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
+let qPos=null, qOpen=0, qFrom="", qSaveAt=0;
+try{ const v=JSON.parse(localStorage.getItem("tk-qpos")||"null"); if(v&&v.s>=1&&v.s<=114)qPos=v; }catch(e){}
+const qLang=()=>Q_TR[dstLang]?dstLang:"fr";
+const qFold=t=>String(t||"").toLowerCase().normalize("NFD").replace(/[^a-z0-9\u0621-\u064a]/g,"");
+function quranShow(){ // la liste, sauf si une sourate est déjà ouverte : on y revient telle quelle
+  if(qOpen&&!$("qRead").hidden)return;
+  quranList();
+}
+function quranList(){
+  qOpen=0; qFrom=""; $("qRead").hidden=true; $("qList").hidden=false;
+  const box=$("qSurahs"), raw=$("qSearch").value.trim(), f=qFold(raw), num=/^\d+$/.test(raw)?raw:"";
+  box.textContent="";
+  const res=$("qResume"); res.hidden=!qPos||!!raw;
+  if(qPos&&!raw){ res.textContent=""; const k=document.createElement("small"); k.textContent="Reprendre la lecture";
+    res.append(k,document.createTextNode(Q_NAMES[qPos.s-1]+(qPos.v>1?" · verset "+qPos.v:""))); }
+  let shown=0;
+  for(let n=1;n<=114;n++){
+    if(num?!String(n).startsWith(num):(f&&!qFold(Q_NAMES[n-1]).includes(f)&&!qFold(Q_AR[n-1]).includes(f)))continue;
+    const b=document.createElement("button"); b.className="qRow";
+    const c=document.createElement("span"); c.className="qn"; c.textContent=String(n);
+    const t=document.createElement("span"); t.className="qt";
+    const nm=document.createElement("b"); nm.textContent=Q_NAMES[n-1];
+    const sub=document.createElement("span"); sub.textContent=Q_CNT[n-1]+" versets";
+    t.append(nm,sub);
+    const a=document.createElement("span"); a.className="qa"; a.textContent=Q_AR[n-1];
+    b.append(c,t,a); b.onclick=()=>quranRead(n,0);
+    box.append(b); shown++;
+  }
+  if(!shown){ const m=document.createElement("div"); m.id="qNone"; m.textContent="Aucune sourate ne correspond."; box.append(m); }
+}
+/* Ouvre une sourate ; « verse » : verset à mettre en évidence (ouverture depuis une khutba) ou
+   à retrouver (reprise de lecture). */
+async function quranRead(n,verse,mark){
+  qOpen=n; $("qList").hidden=true; $("qRead").hidden=false;
+  $("qBack").textContent=qFrom==="hist"?"← Retour à la khutba":qFrom==="live"?"← Retour à la traduction":"← Sourates";
+  const head=$("qHead"), box=$("qVerses"), view=$("quranView");
+  head.textContent=""; box.textContent=""; $("qCredit").textContent="";
+  const ha=document.createElement("div"); ha.className="qa"; ha.textContent=Q_AR[n-1];
+  const hb=document.createElement("b"); hb.textContent=n+" · "+Q_NAMES[n-1];
+  const hs=document.createElement("span"); hs.textContent=Q_CNT[n-1]+" versets";
+  head.append(ha,hb,hs); $("qNow").textContent=n+" · "+Q_NAMES[n-1];
+  const pv=$("qPrev"), nx=$("qNext");
+  pv.disabled=n<=1; pv.textContent=n>1?"← "+Q_NAMES[n-2]:""; pv.onclick=()=>quranRead(n-1,0);
+  nx.disabled=n>=114; nx.textContent=n<114?Q_NAMES[n]+" →":""; nx.onclick=()=>quranRead(n+1,0);
+  const wait=document.createElement("div"); wait.className="qMsg"; wait.textContent="Chargement…"; box.append(wait);
+  view.scrollTop=0;
+  const lang=qLang(), [d,t]=await Promise.all([qLoad("ar",n),qLoad(lang,n)]);
+  if(qOpen!==n)return;            // une autre sourate a été ouverte entre-temps
+  if(!d){ wait.textContent="Sourate pas encore gardée sur le téléphone : il faut du réseau pour l'ouvrir cette fois-ci."; return; }
+  const frag=document.createDocumentFragment();
+  if(n!==1&&n!==9){ const bs=document.createElement("div"); bs.className="qBasm"; bs.textContent="بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ"; frag.append(bs); }
+  let target=null;
+  for(let i=0;i<d.v.length;i++){
+    const row=document.createElement("div"); row.className="qV"; row.dataset.v=String(i+1);
+    const ar=document.createElement("div"); ar.className="qAr"; ar.lang="ar"; ar.textContent=d.v[i]+"\u00a0﴿"+AR_DIGITS(i+1)+"﴾"; // le numéro reste accroché au dernier mot
+    row.append(ar);
+    if(t&&t[i]){ const tr=document.createElement("div"); tr.className="qTr";
+      const k=document.createElement("b"); k.textContent=String(i+1); tr.append(k,document.createTextNode(t[i])); row.append(tr); }
+    if(verse&&i+1===verse){ target=row; if(mark)row.classList.add("hit"); }
+    frag.append(row);
+  }
+  box.textContent=""; box.append(frag);
+  $("qCredit").textContent=t?"Traduction : "+Q_TR[lang]:"Traduction indisponible hors connexion.";
+  if(target)target.scrollIntoView({block:"start"}); else view.scrollTop=0;
+  if(!qFrom)quranSave(n,verse||1); // un verset ouvert depuis une khutba ne déplace pas le marque-page
+}
+function quranSave(s,v){ qPos={s,v}; try{localStorage.setItem("tk-qpos",JSON.stringify(qPos))}catch(e){} }
+// premier verset visible : c'est là que « Reprendre la lecture » ramènera
+function quranMark(){
+  if(!qOpen||qFrom||$("qRead").hidden||curTab!=="quran")return;
+  const view=$("quranView"), rows=$("qVerses").children, top=view.getBoundingClientRect().top+$("qBar").offsetHeight;
+  let lo=0, hi=rows.length-1, v=0;
+  while(lo<=hi){ const m=(lo+hi)>>1; if(rows[m].getBoundingClientRect().bottom>top+14){ v=m; hi=m-1; } else lo=m+1; }
+  const n=rows[v]&&+rows[v].dataset.v; if(n)quranSave(qOpen,n); else if(rows.length>1)quranSave(qOpen,+rows[1].dataset.v||1);
+}
+$("quranView").addEventListener("scroll",()=>{ clearTimeout(qSaveAt); qSaveAt=setTimeout(quranMark,250); },{passive:true}); // une fois le défilement posé
+/* Retour : vers la khutba d'où le verset a été ouvert, sinon vers la liste des sourates. */
+function quranBack(toList){
+  const from=qFrom; quranMark();
+  if(from&&!toList){ qFrom=""; qOpen=0; $("qRead").hidden=true; $("qList").hidden=false; setTab(from,true); return; }
+  quranList(); $("quranView").scrollTop=0;
+}
+$("qBack").onclick=()=>quranBack(false);
+$("qResume").onclick=()=>{ if(qPos)quranRead(qPos.s,qPos.v,false); };
+$("qSearch").addEventListener("input",quranList);
+/* Depuis un verset reconnu sous une khutba : la sourate s'ouvre à cet endroit. */
+function quranGo(num,verse){
+  if(!(num>=1&&num<=114))return;
+  qFrom=curTab==="hist"?"hist":"live"; $("qSearch").value="";
+  setTab("quran",true); quranRead(num,verse||1,true);
+}
 $("tabSet").onclick=()=>sheet.classList.add("open");
 
 function histTitle(s){
@@ -2885,6 +3108,7 @@ $("diagBtn").onclick=async function(){
       const j=await r.json();
       const live=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).some(x=>/bidi/i.test(x)))
         .map(m=>String(m.name||"").replace(/^models\//,""));
+      lines.push("Textes gardés sur le téléphone : "+(keepState||"pas encore commencé"));
       lines.push("Modèles en flux continu visibles avec ta clé ("+live.length+") :");
       lines.push(live.length?live.join("\n"):"aucun");
       const trm=live.filter(n=>/translate/i.test(n)).sort().reverse()[0];
@@ -2930,7 +3154,7 @@ function openLangs(which){
   for(const [c,n] of opts){
     const b=document.createElement("button"); b.textContent=n; if(c===cur)b.className="on";
     b.onclick=()=>{ if(which==="src")srcLang=c; else dstLang=c;
-      persist(); applySettings(); langSheet.classList.remove("open"); };
+      persist(); applySettings(); langSheet.classList.remove("open"); keepAll(); }; // le Coran dans la nouvelle langue, s'il manque
     list.append(b);
   }
   langSheet.classList.add("open");
