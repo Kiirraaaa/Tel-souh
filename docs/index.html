@@ -269,6 +269,10 @@ details.credits a{color:var(--gold)}
 #quranView{flex:1;overflow-y:auto;min-height:0;padding-block:4px 10px;-webkit-overflow-scrolling:touch}
 #quranView h2{font-size:21px;margin:4px 0 14px}
 :root.v2 #quranView h2{font-family:var(--font-d);font-weight:600;font-size:27px}
+.qTop{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 14px}
+#quranView .qTop h2{margin:0}
+.qLang{flex:none;background:var(--card);border:1px solid var(--line2);color:var(--gold);border-radius:999px;
+  padding:7px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
 #qSearch{display:block;width:100%;box-sizing:border-box;background:var(--card);border:1.5px solid var(--line);border-radius:14px;
   color:var(--fg);font:inherit;font-size:16px;padding:11px 14px;margin-bottom:12px;-webkit-appearance:none;appearance:none;outline:none}
 #qSearch:focus{border-color:var(--gold)}
@@ -290,7 +294,7 @@ details.credits a{color:var(--gold)}
   background:color-mix(in srgb,var(--bg1) 62%,var(--bg0));border-bottom:1px solid var(--line)} /* la teinte du fond à cette hauteur */
 #qBack{flex:none;background:var(--card);border:1px solid var(--line2);color:var(--fg);
   border-radius:999px;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
-#qNow{flex:1;min-width:0;text-align:right;font-size:12.5px;font-weight:600;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#qNow{flex:1;min-width:0;text-align:center;font-size:12.5px;font-weight:600;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #qHead{text-align:center;margin:4px 0 12px}
 #qHead .qa{font-family:var(--font-ar);font-size:30px;direction:rtl;line-height:1.5}
 #qHead b{display:block;font-size:17px}
@@ -708,13 +712,13 @@ details.more[open]>summary::after{transform:rotate(180deg)}
   <div id="viewQuran" class="pad" hidden>
     <div id="quranView">
       <div id="qList">
-        <h2>Coran</h2>
+        <div class="qTop"><h2>Coran</h2><button id="qLangBtn" class="qLang" aria-label="Changer la langue de traduction du Coran"></button></div>
         <button id="qResume" hidden></button>
         <input id="qSearch" type="search" placeholder="Chercher une sourate (nom ou numéro)" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Chercher une sourate">
         <div id="qSurahs"></div>
       </div>
       <div id="qRead" hidden>
-        <div id="qBar"><button id="qBack">← Sourates</button><span id="qNow"></span></div>
+        <div id="qBar"><button id="qBack">← Sourates</button><span id="qNow"></span><button id="qLangBar" class="qLang" aria-label="Changer la langue de traduction du Coran"></button></div>
         <div id="qHead"></div>
         <div id="qVerses"></div>
         <div id="qNav"><button id="qPrev"></button><button id="qNext"></button></div>
@@ -873,7 +877,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=56;
+const APP_VERSION=57;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -2682,14 +2686,39 @@ const Q_AR=["الفاتحة","البقرة","آل عمران","النساء","ا
 const Q_CNT=[7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
 let qPos=null, qOpen=0, qFrom="", qSaveAt=0;
 try{ const v=JSON.parse(localStorage.getItem("tk-qpos")||"null"); if(v&&v.s>=1&&v.s<=114)qPos=v; }catch(e){}
-const qLang=()=>Q_TR[dstLang]?dstLang:"fr";
+/* Langue de la traduction : celle choisie ici ; à défaut celle de l'onglet Traduction, sinon le français. */
+let qSet=""; try{ qSet=localStorage.getItem("tk-qlang")||""; }catch(e){}
+const qLang=()=>Q_TR[qSet]?qSet:(Q_TR[dstLang]?dstLang:"fr");
+const qLangLabel=()=>langName(qLang())+" ▾";
+function quranTop(){ // premier verset visible sous la barre
+  const view=$("quranView"), rows=$("qVerses").children, top=view.getBoundingClientRect().top+$("qBar").offsetHeight;
+  let lo=0, hi=rows.length-1, v=0;
+  while(lo<=hi){ const m=(lo+hi)>>1; if(rows[m].getBoundingClientRect().bottom>top+14){ v=m; hi=m-1; } else lo=m+1; }
+  return (rows[v]&&+rows[v].dataset.v)||(rows.length>1&&+rows[1].dataset.v)||1;
+}
+function openQuranLangs(){
+  $("langTitle").textContent="Traduction du Coran";
+  const list=$("langList"), cur=qLang(); list.innerHTML="";
+  for(const c of Object.keys(Q_TR)){
+    const b=document.createElement("button"); if(c===cur)b.className="on";
+    const n=document.createElement("span"); n.textContent=langName(c);
+    const who=document.createElement("small"); who.textContent=Q_TR[c]; who.style.cssText="font-size:12px;opacity:.7;font-weight:400";
+    b.append(n,who);
+    b.onclick=()=>{ qSet=c; try{localStorage.setItem("tk-qlang",c)}catch(e){}
+      langSheet.classList.remove("open"); $("qLangBtn").textContent=$("qLangBar").textContent=qLangLabel(); keepAll(); // cette langue sera gardée sur le téléphone
+      if(qOpen&&!$("qRead").hidden)quranRead(qOpen,quranTop(),false); };                    // la sourate ouverte, au même verset
+    list.append(b);
+  }
+  langSheet.classList.add("open");
+}
+$("qLangBtn").onclick=$("qLangBar").onclick=openQuranLangs;
 const qFold=t=>String(t||"").toLowerCase().normalize("NFD").replace(/[^a-z0-9\u0621-\u064a]/g,"");
 function quranShow(){ // la liste, sauf si une sourate est déjà ouverte : on y revient telle quelle
   if(qOpen&&!$("qRead").hidden)return;
   quranList();
 }
 function quranList(){
-  qOpen=0; qFrom=""; $("qRead").hidden=true; $("qList").hidden=false;
+  qOpen=0; qFrom=""; $("qRead").hidden=true; $("qList").hidden=false; $("qLangBtn").textContent=qLangLabel();
   const box=$("qSurahs"), raw=$("qSearch").value.trim(), f=qFold(raw), num=/^\d+$/.test(raw)?raw:"";
   box.textContent="";
   const res=$("qResume"); res.hidden=!qPos||!!raw;
@@ -2714,13 +2743,13 @@ function quranList(){
    à retrouver (reprise de lecture). */
 async function quranRead(n,verse,mark){
   qOpen=n; $("qList").hidden=true; $("qRead").hidden=false;
-  $("qBack").textContent=qFrom==="hist"?"← Retour à la khutba":qFrom==="live"?"← Retour à la traduction":"← Sourates";
+  $("qBack").textContent=qFrom?"← Retour":"← Sourates"; // « Retour » : à la khutba d'où le verset a été ouvert
   const head=$("qHead"), box=$("qVerses"), view=$("quranView");
   head.textContent=""; box.textContent=""; $("qCredit").textContent="";
   const ha=document.createElement("div"); ha.className="qa"; ha.textContent=Q_AR[n-1];
   const hb=document.createElement("b"); hb.textContent=n+" · "+Q_NAMES[n-1];
   const hs=document.createElement("span"); hs.textContent=Q_CNT[n-1]+" versets";
-  head.append(ha,hb,hs); $("qNow").textContent=n+" · "+Q_NAMES[n-1];
+  head.append(ha,hb,hs); $("qNow").textContent=n+" · "+Q_NAMES[n-1]; $("qLangBar").textContent=qLangLabel();
   const pv=$("qPrev"), nx=$("qNext");
   pv.disabled=n<=1; pv.textContent=n>1?"← "+Q_NAMES[n-2]:""; pv.onclick=()=>quranRead(n-1,0);
   nx.disabled=n>=114; nx.textContent=n<114?Q_NAMES[n]+" →":""; nx.onclick=()=>quranRead(n+1,0);
@@ -2749,11 +2778,8 @@ async function quranRead(n,verse,mark){
 function quranSave(s,v){ qPos={s,v}; try{localStorage.setItem("tk-qpos",JSON.stringify(qPos))}catch(e){} }
 // premier verset visible : c'est là que « Reprendre la lecture » ramènera
 function quranMark(){
-  if(!qOpen||qFrom||$("qRead").hidden||curTab!=="quran")return;
-  const view=$("quranView"), rows=$("qVerses").children, top=view.getBoundingClientRect().top+$("qBar").offsetHeight;
-  let lo=0, hi=rows.length-1, v=0;
-  while(lo<=hi){ const m=(lo+hi)>>1; if(rows[m].getBoundingClientRect().bottom>top+14){ v=m; hi=m-1; } else lo=m+1; }
-  const n=rows[v]&&+rows[v].dataset.v; if(n)quranSave(qOpen,n); else if(rows.length>1)quranSave(qOpen,+rows[1].dataset.v||1);
+  if(!qOpen||qFrom||$("qRead").hidden||curTab!=="quran"||!$("qVerses").querySelector(".qV"))return;
+  quranSave(qOpen,quranTop());
 }
 $("quranView").addEventListener("scroll",()=>{ clearTimeout(qSaveAt); qSaveAt=setTimeout(quranMark,250); },{passive:true}); // une fois le défilement posé
 /* Retour : vers la khutba d'où le verset a été ouvert, sinon vers la liste des sourates. */
