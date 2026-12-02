@@ -738,8 +738,8 @@ details.more[open]>summary::after{transform:rotate(180deg)}
   </div>
 
   <div id="tabbar">
-    <button id="tabHist"><svg viewBox="0 0 24 24"><use href="#g-clock"/></svg>Historique<span class="bar"></span></button>
     <button id="tabLive" class="on"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg>Traduction<span class="bar"></span></button>
+    <button id="tabHist"><svg viewBox="0 0 24 24"><use href="#g-clock"/></svg>Historique<span class="bar"></span></button>
     <button id="tabQuran"><svg viewBox="0 0 24 24"><use href="#g-book"/></svg>Coran<span class="bar"></span></button>
     <button id="tabSet"><svg viewBox="0 0 24 24"><use href="#g-gear"/></svg>Réglages<span class="bar"></span></button>
   </div>
@@ -887,7 +887,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=59;
+const APP_VERSION=60;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
