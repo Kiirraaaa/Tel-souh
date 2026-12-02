@@ -606,8 +606,8 @@ details.credits a{color:var(--gold)}
       <button class="switch on" id="termSwitch" role="switch" aria-checked="true" aria-label="Garder les termes arabes"></button>
     </div>
     <div class="row">
-      <span class="lab2">Mode instantané (essai)<small>La traduction s'écrit pendant que l'imam parle, au lieu d'arriver par blocs de 8 à 15 secondes. Consomme plus de données mobiles (plusieurs Mo par minute). Si Google refuse, l'app revient seule au mode habituel.</small></span>
-      <button class="switch" id="instSwitch" role="switch" aria-checked="false" aria-label="Mode instantané"></button>
+      <span class="lab2">Mode instantané<small>La traduction s'écrit pendant que l'imam parle. Éteint, elle arrive par blocs de 8 à 15 secondes, avec moins de données mobiles. Si Google refuse le mode instantané, l'app revient seule à l'autre.</small></span>
+      <button class="switch on" id="instSwitch" role="switch" aria-checked="true" aria-label="Mode instantané"></button>
     </div>
     <div class="row">
       <span class="lab2">Jauge du micro toujours visible<small>Sinon, elle s'efface 12 secondes après le début de l'écoute.</small></span>
@@ -698,7 +698,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=43; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=44; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -760,19 +760,19 @@ const LANGS=[["ar","Arabe"],["fr","Français"],["en","Anglais"],["tr","Turc"],["
 function langName(c){ if(c==="auto")return "Détection auto"; const l=LANGS.find(x=>x[0]===c); return l?l[1]:"Arabe"; }
 const knownLang=c=>LANGS.some(x=>x[0]===c);
 
-let scale=1, showAr=false, skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, micInfo=true, instant=false, apiKey="";
+let scale=1, showAr=false, skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, micInfo=true, instant=true, apiKey="";
 try{
   const s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
   if(s.scale)scale=s.scale; if(s.showAr)showAr=true;
   if(s.skin==="classic")skin="classic";
   if(s.keepTerms===false)keepTerms=false;
   if(s.micInfo===false)micInfo=false;
-  if(s.instant===true)instant=true;
+  if(s.instant===false&&s.instDef)instant=false; // éteint volontairement depuis qu'il est le réglage par défaut
   if(s.src==="auto"||knownLang(s.src))srcLang=s.src;
   if(knownLang(s.dst))dstLang=s.dst;
   apiKey=localStorage.getItem("tk-key")||"";
 }catch(e){}
-function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,skin,src:srcLang,dst:dstLang,keepTerms,micInfo,instant}));
+function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,skin,src:srcLang,dst:dstLang,keepTerms,micInfo,instant,instDef:1}));
   localStorage.setItem("tk-key",apiKey)}catch(e){}}
 function applySettings(){
   document.documentElement.classList.toggle("v2",skin==="v2");
@@ -1598,7 +1598,7 @@ async function translate(entry){
   }
 }
 
-/* ---------- mode instantané (essai) ----------
+/* ---------- mode instantané ----------
    Au lieu d'envoyer des extraits de 8 à 15 s, le son part en continu vers le modèle de
    transcription en direct de Gemini (une connexion WebSocket). Le texte revient au fil
    de la parole ; chaque phrase terminée est traduite aussitôt par le modèle rapide, en
@@ -1934,7 +1934,12 @@ function instClosed(c,code,reason){
       instLog("repli sur la transcription"); instConnect(false); return; }
     instFail(why,code!==1006); return;
   }
-  if(++inst.fails>3){ instFail("connexion perdue",false); return; }
+  if(++inst.fails>3){
+    if(inst.engine==="tr"&&MODELS.live){ // le modèle interprète ne répond plus (quota, panne) : l'autre moteur prend la suite
+      instLog("traduction directe indisponible ("+why+") : passage à la transcription");
+      inst.trRefused=true; flowClose(); inst.engine="tx"; inst.variant=0; inst.fails=0; inst.everReady=false;
+      stat.mode="instantané, transcription puis traduction"; instConnect(false); return; }
+    instFail("connexion perdue",false); return; }
   if(c.ready){ // ce qui a été dit juste avant la coupure n'a pas eu le temps d'être traduit : on le renvoie
     const now=Date.now(), from=Math.max(now-INST_REPLAY,(inst.engine==="tr"?inst.lastOutAt-4000:inst.lastPieceAt-1500));
     const keep=new Set(inst.backlog), again=inst.sent.filter(x=>x.t>from&&!keep.has(x.msg)).map(x=>x.msg);
