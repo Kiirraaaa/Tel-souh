@@ -733,8 +733,6 @@ details.more[open]>summary::after{transform:rotate(180deg)}
       <div class="actions"><button id="diagBtn">Lancer le diagnostic</button></div>
       <pre id="diagOut" hidden></pre>
       <div class="actions" id="diagCopyRow" hidden><button id="diagCopy">Copier le résultat</button></div>
-      <div class="actions"><button id="bigBtn">Essai : index Bukhari + Muslim</button></div>
-      <pre id="bigOut" hidden></pre>
       <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
       <details class="credits">
         <summary>Coran, hadiths et traductions</summary>
@@ -749,7 +747,7 @@ details.more[open]>summary::after{transform:rotate(180deg)}
         Russe — Elmir Kuliev<br>
         Bengali — Muhiuddin Khan<br>
         Données réunies par le projet quran-json (CC BY-SA 4.0), traductions issues de tanzil.net et quranenc.com.<br><br>
-        Hadiths reconnus par l'app : Riyad as-Salihin, les 40 hadiths d'an-Nawawi et 40 hadiths qudsi (texte arabe et traduction anglaise), extraits du jeu de données « hadith » de faressoft.
+        Hadiths reconnus par l'app : Sahih al-Bukhari, Sahih Muslim, Riyad as-Salihin, les 40 hadiths d'an-Nawawi et 40 hadiths qudsi (texte arabe et traduction anglaise), extraits du jeu de données « hadith » de faressoft.
       </details>
     </details>
     <p class="note" id="verNote"></p>
@@ -804,7 +802,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=53;
+const APP_VERSION=54;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -1000,7 +998,7 @@ function boot(){
   applySettings();
   if(hasKey){ resolveModels(apiKey);
     // Coran et hadiths préparés dès l'ouverture, en arrière-plan, pour ne rien calculer pendant l'écoute
-    setTimeout(prepIndexes,1200);
+    setTimeout(prepIndexes,250);
     if(!restored){restored=true;restoreSession();} }
 }
 /* Vérifie une clé auprès de Google. Renvoie "" si elle est acceptée, sinon le motif. */
@@ -1094,9 +1092,6 @@ document.addEventListener("visibilitychange",()=>{
 /* ---------- prise de son ---------- */
 async function startListening(){
   hideBanner(true);
-  // une préparation des textes commencée juste avant l'appui se termine d'abord (moins d'une
-  // seconde), pour que rien ne tourne en même temps que la prise de son
-  if((qxWait&&!QX)||(hxWait&&!HX)){ try{ await Promise.all([qxWait,hxWait].filter(Boolean)); }catch(e){} }
   // nouvelle jumu'a ? on range d'abord la séance d'un autre jour
   if(entries.length&&sessionDateMs&&dayOf(sessionDateMs)!==dayOf(Date.now())){
     archiveCurrent(); resetLive();
@@ -1170,7 +1165,7 @@ function stopListening(){
   if(bufSamples>TARGET_HZ) flushChunkFinal();
   buf=[]; bufSamples=0;
   pump(); refPump();
-  setTimeout(prepIndexes,400); // pause : c'est le moment de préparer ce qui ne l'était pas
+  if(!QX||!HX)xWait=null,prepIndexes(); // nouvel essai si les textes n'avaient pas pu être chargés
   stopTimer(); dropWake(); clearInterval(progTick); clearInterval(watchdog);
   progressWrap.hidden=true; micCaption.hidden=false;
   micCaption.textContent=entries.length?"En pause · appuie sur le micro pour reprendre":"Appuie sur le micro pour démarrer la traduction en direct";
@@ -1306,7 +1301,7 @@ function mergeRefs(list,add){
     }else if(r.type==="hadith"){
       const sure=x=>x.type==="hadith"&&x.col;
       if(r.col){ // reconnu dans un recueil : il remplace la supposition de l'IA pour ce passage
-        if(list.some(e=>sure(e)&&e.col===r.col&&e.n===r.n))continue;
+        if(list.some(e=>sure(e)&&e.col===r.col&&String(e.n)===String(r.n)))continue;
         for(let k=list.length-1;k>=0;k--)if(list[k].type==="hadith"&&!list[k].col)list.splice(k,1);
       }else{
         if(list.some(sure))continue;
@@ -1323,7 +1318,7 @@ function markDup(entry,list){
   for(const r of entry.refs||[]){
     if(!r||(r.type!=="coran"&&!(r.type==="hadith"&&r.col)))continue;
     let dup=false;
-    for(let k=i-1;k>=0&&k>=i-2&&!dup;k--)dup=(list[k].refs||[]).some(p=>r.type==="hadith"?(p.type==="hadith"&&p.col===r.col&&p.n===r.n):(sameAyah(p,r)&&(p.ok||!r.ok)));
+    for(let k=i-1;k>=0&&k>=i-2&&!dup;k--)dup=(list[k].refs||[]).some(p=>r.type==="hadith"?(p.type==="hadith"&&p.col===r.col&&String(p.n)===String(r.n)):(sameAyah(p,r)&&(p.ok||!r.ok)));
     if(!!r.dup!==dup){ if(dup)r.dup=true; else delete r.dup; changed=true; }
   }
   return changed;
@@ -1342,7 +1337,7 @@ function refLink(r){
     const v=String(r.v||"").replace(/\s/g,"").replace(/[–—]/g,"-");
     return "https://quran.com/fr/"+r.num+(/^\d+(-\d+)?$/.test(v)?"/"+v:"");
   }
-  if(r.type==="hadith"&&r.col)return "https://sunnah.com/"+({riyad:"riyadussalihin",nawawi:"nawawi40",qudsi:"qudsi40"}[r.col]||r.col)+":"+r.n;
+  if(r.type==="hadith"&&r.col)return "https://sunnah.com/"+(H_LINK[r.col]||r.col)+":"+String(r.n).split(",")[0].replace(/\s/g,"");
   if(r.type==="hadith"&&r.debut)return "https://dorar.net/hadith/search?q="+encodeURIComponent(r.debut);
   return "";
 }
@@ -1431,15 +1426,45 @@ function qHeard(verse,heard){
   return hit>=3&&hit/verse.length>=0.6;
 }
 /* ---------- versets reconnus par l'app elle-même ----------
-   Tout le texte arabe du Coran (quran/all.json, 1,3 Mo, chargé une fois) est découpé en mots
-   ramenés à leur squelette, comme la parole entendue. Une table des suites de trois mots
-   permet de retrouver aussitôt où se situe ce que l'imam récite : pas d'appel à l'IA, donc
-   pas d'attente ni de quota. */
-let QX=null, qxWait=null;
-/* Règle absolue : la traduction passe avant tout. Les textes ne sont jamais chargés ni rangés
-   pendant l'écoute ; s'ils ne sont pas prêts, l'écoute commence sans eux et ils seront
-   préparés à la prochaine pause. Les références viennent alors de l'IA, comme avant. */
-function prepIndexes(){ if(listening)return; qxLoad().then(()=>{ if(!listening)hxLoad(); }); }
+   Le texte arabe du Coran (quran/index.json : chaque verset réduit à des mots ramenés à leur
+   squelette, comme la parole entendue) est rangé en mémoire avec une table des suites de trois
+   mots. Elle permet de retrouver aussitôt où se situe ce que l'imam récite : pas d'appel à
+   l'IA, donc pas d'attente ni de quota. Les mots sont normalisés par qWords : si qWords
+   change, quran/index.json et hadith/index.json doivent être régénérés. */
+/* Règle absolue : la traduction passe avant tout. Le Coran et les hadiths sont rangés en mémoire
+   par hx-worker.js, dans un fil séparé de celui de l'app : ni l'écran ni la prise de son ne
+   peuvent en être ralentis, que l'écoute ait commencé ou non. Tant qu'ils ne sont pas prêts,
+   les références viennent de l'IA, comme avant. */
+let QX=null, HX=null, xWait=null, qxDone=null, hxDone=null;
+function xStart(){
+  if(xWait)return xWait;
+  const mk=()=>{ let f; const p=new Promise(r=>{ f=r; }); p.set=f; return p; };
+  qxDone=mk(); hxDone=mk();
+  if(!("Worker" in window)){ qxDone.set(null); hxDone.set(null); return xWait=Promise.resolve(); }
+  const idx=d=>{ const dict=new Map(); for(let i=0;i<d.words.length;i++)dict.set(d.words[i],i);
+    return {dict,W:new Uint32Array(d.W),S:new Uint32Array(d.S),start:new Uint32Array(d.start),pos:new Uint32Array(d.pos),mask:(1<<d.bits)-1,fill:new Set()}; };
+  let w; try{ w=new Worker("hx-worker.js"); }catch(e){ qxDone.set(null); hxDone.set(null); return xWait=Promise.resolve(); }
+  const show=(t,p)=>{ if(!listening)prep(t,p); };
+  w.onmessage=ev=>{ const m=ev.data;
+    if(m.progress){ show(m.progress[0],m.progress[1]); return; }
+    if(m.quran){ const X=idx(m.quran); X.A=new Uint16Array(m.quran.A);
+      // nombre de mots de chaque verset : clé « sourate × 1000 + verset »
+      const c=new Uint16Array(m.quran.cnt); X.cnt=new Map(); let u=0; m.quran.sizes.forEach((n,si)=>{ for(let a=1;a<=n;a++)X.cnt.set((si+1)*1000+a,c[u++]); });
+      QX=X; qxDone.set(X); return; }
+    if(m.quranError){ qxDone.set(null); return; }
+    if(m.hadith){ const d=m.hadith, X=idx(d); X.chunk=d.chunk; X.cols=d.cols; X.unitCol=[]; X.unitIdx=[];
+      d.cols.forEach((c,ci)=>{ for(let k=0;k<c.n.length;k++){ X.unitCol.push(ci); X.unitIdx.push(k); } });
+      for(const x of HX_FILL_WORDS){ const id=X.dict.get(x); if(id!==undefined)X.fill.add(id); }
+      HX=X; hxDone.set(X); w.terminate(); show(QX?"Coran et hadiths prêts":"Hadiths prêts",100); return; }
+    if(m.hadithError){ hxDone.set(null); w.terminate(); show(QX?"Coran prêt · hadiths indisponibles hors connexion":"Textes indisponibles hors connexion",100); }
+  };
+  w.onerror=()=>{ qxDone.set(null); hxDone.set(null); try{w.terminate()}catch(e){} xWait=null; };
+  w.postMessage({quran:new URL("quran/index.json",location.href).href,hadith:new URL("hadith/index.json",location.href).href});
+  return xWait=Promise.all([qxDone,hxDone]);
+}
+function prepIndexes(){ xStart(); }
+function qxLoad(){ xStart(); return qxDone||Promise.resolve(null); }
+function hxLoad(){ xStart(); return hxDone||Promise.resolve(null); }
 /* Jauge affichée pendant la préparation : ce qui est en cours et le pourcentage accompli. */
 let prepHide=null;
 function prep(txt,pct){
@@ -1448,48 +1473,29 @@ function prep(txt,pct){
   $("prepTxt").textContent=txt+(pct<100?" · "+Math.round(pct)+" %":""); $("prepFill").style.width=Math.round(pct)+"%";
   if(pct>=100)prepHide=setTimeout(()=>{ box.classList.add("done"); prepHide=setTimeout(()=>{ box.hidden=true; },600); },1400);
 }
-function qxLoad(){
-  if(QX)return Promise.resolve(QX);
-  if(qxWait)return qxWait;
-  if(listening)return Promise.resolve(null);
-  return qxWait=(async()=>{
-    prep("Chargement du Coran",4);
-    const r=await fetch("quran/all.json"); if(!r.ok)throw 0; const all=await r.json();
-    const W=[], S=[], A=[], cnt=new Map(), tri=new Map();
-    for(let s=0;s<all.length;s++){
-      for(let a=0;a<all[s].length;a++){
-        const ws=qWords(all[s][a]); cnt.set((s+1)*1000+a+1,ws.length);
-        for(const w of ws){ W.push(w); S.push(s+1); A.push(a+1); }
-      }
-      if(s%10===9){ prep("Préparation du Coran",18+20*s/all.length); await sleep(0); } // par tranches : l'écran reste fluide
-    }
-    for(let i=0;i+2<W.length;i++){ if(S[i]===S[i+2]){
-      const k=W[i]+" "+W[i+1]+" "+W[i+2], v=tri.get(k);
-      if(v===undefined)tri.set(k,i); else if(typeof v==="number")tri.set(k,[v,i]); else v.push(i); }
-      if(i%12000===11999){ prep("Préparation du Coran",38+12*i/W.length); await sleep(0); } }
-    prep("Coran prêt",50);
-    return QX={W,S,A,cnt,tri};
-  })().catch(()=>{ qxWait=null; prep("Coran indisponible hors connexion",100); return null; });
-}
 /* Cherche dans les mots entendus les passages du Coran récités. Une suite de 5 mots au moins
    est exigée ; une formule courte présente dans plusieurs sourates est ignorée, faute de
    pouvoir dire de quel verset il s'agit. Tolère deux mots mal entendus par passage. */
 const QX_MIN=5, QX_SURE=8;
-/* Cœur commun au Coran et aux hadiths : toutes les suites de mots entendus (H) retrouvées dans
-   un index (X.W : mots, X.S : unité à ne pas franchir, sourate ou hadith ; X.tri : suites de
-   trois mots). Tolère deux mots mal entendus par suite. */
-function xRuns(X,H,from,min){
-  const runs=[], seen=new Map(); from=from||0; if(!X||H.length<min)return runs;
-  for(let i=0;i+2<H.length;i++){
-    let ps=X.tri.get(H[i]+" "+H[i+1]+" "+H[i+2]); if(ps===undefined)continue; if(typeof ps==="number")ps=[ps];
-    for(const p of ps){
+/* Toutes les suites de mots entendus (ids : numéros de mots, -1 si inconnu) retrouvées dans un
+   index (X.W : mots, X.S : unité à ne pas franchir, sourate ou hadith ; X.start/X.pos : table
+   des suites de trois mots rangées par empreinte). Tolère deux mots mal entendus par suite. Une
+   suite ne démarre pas sur trois mots de formule (X.fill), présents des milliers de fois. */
+function xRuns(X,ids,from,min){
+  const runs=[], seen=new Map(), W=X.W, S=X.S, N=W.length; from=from||0;
+  for(let i=0;i+2<ids.length;i++){
+    const a=ids[i], b=ids[i+1], c=ids[i+2]; if(a<0||b<0||c<0)continue;
+    if(X.fill.size&&X.fill.has(a)&&X.fill.has(b)&&X.fill.has(c))continue;
+    const hk=((Math.imul(a,73856093)^Math.imul(b,19349663)^Math.imul(c,83492791))>>>0)&X.mask;
+    for(let k=X.start[hk];k<X.start[hk+1];k++){
+      const p=X.pos[k]; if(W[p]!==a||W[p+1]!==b||W[p+2]!==c)continue;
       if((seen.get(p-i)||-1)>=i)continue;            // déjà couvert par un passage trouvé plus tôt
-      let h=i, q=p, n=0, miss=0, qf=-1; const su=X.S[p];
-      while(h<H.length&&q<X.W.length&&X.S[q]===su){
+      let h=i, q=p, n=0, miss=0, qf=-1; const su=S[p];
+      while(h<ids.length&&q<N&&S[q]===su){
         if(qf<0&&h>=from)qf=q;                         // début, dans le texte, de ce qui est dit dans ce passage
-        if(H[h]===X.W[q]){ h++; q++; n++; continue; }
+        if(ids[h]===W[q]){ h++; q++; n++; continue; }
         if(miss>=2)break;
-        const eq=(a,b)=>a<H.length&&b<X.W.length&&X.S[b]===su&&H[a]===X.W[b];
+        const eq=(x,y)=>x<ids.length&&y<N&&S[y]===su&&ids[x]>=0&&ids[x]===W[y];
         if(eq(h+1,q+1)&&eq(h+2,q+2)){ h++; q++; miss++; }        // un mot mal entendu
         else if(eq(h,q+1)&&eq(h+1,q+2)){ q++; miss++; }          // un mot du texte non transcrit
         else if(eq(h+1,q)&&eq(h+2,q+1)){ h++; miss++; }          // un mot en trop dans la transcription
@@ -1501,12 +1507,14 @@ function xRuns(X,H,from,min){
   }
   return runs;
 }
+const xIds=(X,H)=>H.map(w=>{ const id=X.dict.get(w); return id===undefined?-1:id; });
 function qxFind(H,from){ // from : rang du premier mot appartenant au passage examiné (les précédents servent d'appui)
   const X=QX; if(!X)return [];
-  const runs=xRuns(X,H,from,QX_MIN);
+  const runs=xRuns(X,xIds(X,H),from,QX_MIN-1); // un mot de moins : pour repérer les formules présentes ailleurs
   runs.sort((a,b)=>b.n-a.n||a.q0-b.q0);
   const out=[];
   for(const r of runs){
+    if(r.n<QX_MIN)continue;
     if(out.some(o=>r.h0<o.h1&&o.h0<r.h1))continue;                 // même parole déjà attribuée
     const twin=runs.some(o=>o!==r&&o.q0!==r.q0&&o.n>=r.n-1&&o.h0<r.h1&&r.h0<o.h1);
     if(twin&&r.n<QX_SURE)continue;                                 // formule commune à plusieurs versets
@@ -1521,55 +1529,54 @@ function qxFind(H,from){ // from : rang du premier mot appartenant au passage ex
   return out;
 }
 /* ---------- hadiths reconnus par l'app ----------
-   Même principe que pour le Coran, sur le texte arabe de trois recueils (hadith/ar.json) :
-   Riyad as-Salihin, les 40 hadiths d'an-Nawawi et 40 hadiths qudsi. L'app donne alors le
-   recueil et le numéro exact, puisqu'ils viennent du livre et non de l'IA. Un hadith cité de
-   mémoire ou résumé n'est pas reconnu : il faut six mots qui se suivent. */
+   Même principe que pour le Coran, sur le texte arabe de cinq recueils : Sahih al-Bukhari, Sahih
+   Muslim, Riyad as-Salihin, les 40 hadiths d'an-Nawawi et 40 hadiths qudsi (16 623 hadiths, un
+   million de mots). L'app donne le recueil et le numéro exact, puisqu'ils viennent du livre et
+   non de l'IA. Un hadith cité de mémoire ou résumé n'est pas reconnu : il faut six mots qui se
+   suivent.
+   Le rangement de ces textes est fait par hx-worker.js, dans un fil séparé : il ne peut ralentir
+   ni l'écran ni la prise de son. L'index (hadith/index.json) contient des mots déjà normalisés par
+   qWords : si qWords change, il faut le régénérer. */
 const H_BY={bm:"al-Bukhari, Muslim",b:"al-Bukhari",m:"Muslim",t:"at-Tirmidhi",d:"Abu Dawud",n:"an-Nasa'i",j:"Ibn Majah",a:"Ahmad",k:"Malik",h:"al-Hakim"};
+const H_LINK={riyad:"riyadussalihin",nawawi:"nawawi40",qudsi:"qudsi40",bukhari:"bukhari",muslim:"muslim"};
 const HX_MIN=6;
-const HX_FILL=new Set(qWords("عن رضي الله عنه عنها عنهما عنهم قال قالت قالوا قلت قلنا يقول سمعت رسول النبي صلى عليه وسلم وسلم أن أبي أبو ابن بن بنت عبد تعالى سبحانه عز وجل رواه متفق حديث وفي رواية"));
-let HX=null, hxWait=null, hxEn=null;
-function hxLoad(){
-  if(HX)return Promise.resolve(HX);
-  if(hxWait)return hxWait;
-  if(listening)return Promise.resolve(null);
-  return hxWait=(async()=>{
-    prep("Chargement des hadiths",54);
-    const r=await fetch("hadith/ar.json"); if(!r.ok)throw 0; const d=await r.json();
-    const W=[], S=[], unit=[], tri=new Map(), cols={}; let tot=0, done=0;
-    for(const c of d.c)tot+=c.h.length;
-    for(const c of d.c){ cols[c.id]=c;
-      for(let k=0;k<c.h.length;k++){ const id=unit.length; unit.push([c.id,k]);
-        for(const w of qWords(c.h[k][1])){ W.push(w); S.push(id); }
-        if(++done%150===0){ prep("Préparation des hadiths",62+24*done/tot); await sleep(0); } } }
-    for(let i=0;i+2<W.length;i++){ if(S[i]===S[i+2]){
-      const key=W[i]+" "+W[i+1]+" "+W[i+2], v=tri.get(key);
-      if(v===undefined)tri.set(key,i); else if(typeof v==="number")tri.set(key,[v,i]); else v.push(i); }
-      if(i%12000===11999){ prep("Préparation des hadiths",86+13*i/W.length); await sleep(0); } }
-    prep("Coran et hadiths prêts",100);
-    return HX={W,S,unit,tri,cols};
-  })().catch(()=>{ hxWait=null; prep("Hadiths indisponibles hors connexion",100); return null; });
-}
-function hxEnLoad(){ return hxEn||(hxEn=fetch("hadith/en.json").then(r=>{ if(!r.ok)throw 0; return r.json(); }).catch(()=>{ hxEn=null; return null; })); }
+const HX_FILL_WORDS=qWords("عن رضي الله عنه عنها عنهما عنهم قال قالت قالوا قلت قلنا يقول سمعت رسول النبي صلى عليه وسلم وسلم أن أبي أبو ابن بن بنت عبد تعالى سبحانه عز وجل رواه متفق حديث وفي رواية حدثنا حدثني أخبرنا أخبرني");
 function hxFind(H,from){
   const X=HX; if(!X)return [];
-  const runs=xRuns(X,H,from,HX_MIN); runs.sort((a,b)=>b.n-a.n||a.q0-b.q0);
-  /* Mots des chaînes de transmission et des formules (« d'après Untel, qu'Allah l'agrée, le
-     Messager d'Allah a dit… ») : ils ne désignent aucun hadith. Il en faut au moins quatre
-     autres dans la suite reconnue. */
-  const filler=HX_FILL, content=r=>{ let c=0; for(let q=r.q0;q<r.q1;q++)if(!filler.has(X.W[q]))c++; return c; };
-  const out=[];
+  const runs=xRuns(X,xIds(X,H),from,HX_MIN-1); runs.sort((a,b)=>b.n-a.n||a.q0-b.q0);
+  /* Mots des chaînes de transmission et des formules : ils ne désignent aucun hadith. Il en faut
+     au moins quatre autres dans la suite reconnue. */
+  const content=r=>{ let c=0; for(let q=r.q0;q<r.q1;q++)if(!X.fill.has(X.W[q]))c++; return c; };
+  const out=[], dead=[];
   for(const r of runs){
-    if(r.q1-r.qf<4||content(r)<4)continue;                         // trop peu de mots propres au hadith dans ce passage
-    if(out.some(o=>r.h0<o.h1&&o.h0<r.h1))continue;
-    /* La même suite dans d'autres hadiths : un hadith célèbre figure souvent dans deux ou trois
-       chapitres ou recueils (on garde le premier) ; au-delà, c'est une formule commune. */
-    const twins=new Set(); for(const o of runs)if(o!==r&&X.S[o.q0]!==X.S[r.q0]&&o.n>=r.n-1&&o.h0<r.h1&&r.h0<o.h1)twins.add(X.S[o.q0]);
-    if(twins.size>4)continue;
-    const u=X.unit[X.S[r.q0]], c=X.cols[u[0]], h=c.h[u[1]];
-    out.push({h0:r.h0,h1:r.h1,ref:{type:"hadith",col:c.id,n:h[0],source:c.name,by:H_BY[h[2]]||"",ok:true,local:true}});
+    if(out.length>=3)break;
+    if(r.n<HX_MIN||r.q1-r.qf<4||content(r)<4)continue;                         // trop peu de mots propres au hadith dans ce passage
+    if(out.some(o=>r.h0<o.h1&&o.h0<r.h1)||dead.some(o=>r.h0>=o.h0&&r.h1<=o.h1&&r.n<=o.n))continue;
+    /* La même suite dans d'autres hadiths : un hadith célèbre figure souvent dans plusieurs
+       chapitres ou recueils (on garde le plus complet, puis le premier) ; au-delà de huit,
+       c'est une formule commune. */
+    const twins=new Map(); for(const o of runs)if(o!==r&&X.S[o.q0]!==X.S[r.q0]&&o.n>=r.n-1&&o.h0<r.h1&&r.h0<o.h1&&!twins.has(X.S[o.q0]))twins.set(X.S[o.q0],o);
+    if(twins.size>8){
+      /* Beaucoup de hadiths partagent cette suite. S'ils continuent presque tous de la même façon,
+         c'est un même hadith rapporté par plusieurs voies : on le garde. S'ils divergent aussitôt
+         (« Quiconque croit en Allah et au Jour dernier… » suivi de dix fins différentes), ce
+         n'est qu'un début commun : on ne peut pas dire lequel est cité. */
+      const next=o=>{ const q=o.q1, su=X.S[o.q0]; return (q<X.W.length&&X.S[q]===su?X.W[q]:-1)+"|"+(q+1<X.W.length&&X.S[q+1]===su?X.W[q+1]:-1); };
+      const tally=new Map(); for(const o of [r,...twins.values()]){ const k=next(o); tally.set(k,(tally.get(k)||0)+1); }
+      if(Math.max(...tally.values())*2<twins.size+1){ dead.push(r); continue; }
+    }
+    const u=X.S[r.q0], c=X.cols[X.unitCol[u]], k=X.unitIdx[u];
+    out.push({h0:r.h0,h1:r.h1,ref:{type:"hadith",col:c.id,n:String(c.n[k]),source:c.name,by:(c.by&&H_BY[c.by[k]])||"",ok:true,local:true}});
   }
   return out;
+}
+/* Texte complet d'un hadith (arabe ou anglais) : rangé par tranches, chargées à la demande. */
+const hxText={};
+function hxTextLoad(col,lang,idx){
+  const X=HX; if(!X||idx<0)return Promise.resolve("");
+  const k=Math.floor(idx/X.chunk), key=col+"/"+lang+"-"+k;
+  return (hxText[key]||(hxText[key]=fetch("hadith/"+key+".json").then(r=>{ if(!r.ok)throw 0; return r.json(); }).catch(()=>{ delete hxText[key]; return null; })))
+    .then(a=>(a&&a[idx-k*X.chunk])||"");
 }
 /* Ajoute à un passage les versets que l'app y reconnaît (avec la fin du passage précédent,
    pour un verset à cheval sur deux passages). */
@@ -1578,7 +1585,13 @@ function qxScan(entry,list){
   const i=list.indexOf(entry), prev=i>0?qWords(list[i-1].ar).slice(-8):[];
   const words=prev.concat(qWords(entry.ar));
   const found=qxFind(words,prev.length); // seuls comptent les versets dits dans ce passage
-  for(const m of hxFind(words,prev.length))if(!found.some(o=>m.h0<o.h1&&o.h0<m.h1))found.push(m); // un verset cité dans un hadith reste un verset
+  for(const m of hxFind(words,prev.length)){
+    // un verset cité au fil d'un hadith reste un verset ; mais quelques mots communs avec un
+    // verset, noyés dans un hadith bien plus long, ne font pas un verset
+    const over=found.filter(o=>m.h0<o.h1&&o.h0<m.h1);
+    if(!over.length){ found.push(m); continue; }
+    if(over.every(o=>(m.h1-m.h0)>=(o.h1-o.h0)+4&&(o.h1-o.h0)<8)){ for(const o of over)found.splice(found.indexOf(o),1); found.push(m); }
+  }
   if(!found.length)return false;
   entry.refs=entry.refs||[];
   const before=JSON.stringify(entry.refs);
@@ -1629,10 +1642,12 @@ function hadithNode(r,lang){
   const src=document.createElement("div"); src.className="aySrc";
   src.textContent=refLabel(r);
   box.append(ar,tr,src);
-  hxLoad().then(X=>{ const c=X&&X.cols[r.col], h=c&&c.h.find(x=>x[0]===r.n); if(h)ar.textContent=h[1]; else ar.remove(); });
-  if(lang==="en")hxEnLoad().then(E=>{ const X=HX, c=X&&X.cols[r.col], k=c?c.h.findIndex(x=>x[0]===r.n):-1, t=E&&E[r.col]&&E[r.col][k];
-    if(t)tr.textContent=t; else tr.remove(); });
-  else tr.remove();
+  hxLoad().then(X=>{
+    const c=X&&X.cols.find(x=>x.id===r.col), idx=c?c.n.indexOf(String(r.n)):-1;
+    if(idx<0){ ar.remove(); tr.remove(); return; }
+    hxTextLoad(r.col,"ar",idx).then(t=>{ if(t)ar.textContent=t; else ar.remove(); });
+    if(lang==="en")hxTextLoad(r.col,"en",idx).then(t=>{ if(t)tr.textContent=t; else tr.remove(); }); else tr.remove();
+  });
   return box;
 }
 /* Sous un passage : les versets confirmés avec leur texte, le reste en simple mention. */
@@ -2844,49 +2859,6 @@ $("diagCopy").onclick=async function(){
     try{ const r=document.createRange(); r.selectNodeContents($("diagOut")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r);
       ok=document.execCommand("copy"); sel.removeAllRanges(); }catch(e2){} }
   this.textContent=ok?"Copié ✓":"Copie impossible : fais une capture d'écran"; setTimeout(()=>{ this.textContent="Copier le résultat"; },2500);
-};
-
-/* ---------- essai : ce téléphone supporte-t-il l'index de Sahih al-Bukhari et Sahih Muslim ? ----------
-   Ne change rien au fonctionnement de l'app : télécharge l'index (14 645 hadiths, un million de
-   mots déjà préparés), le construit par petites tranches comme le ferait l'app, mesure le temps
-   et la mémoire, puis y cherche un hadith cité dans une vraie khutba. */
-$("bigBtn").onclick=async function(){
-  const out=$("bigOut"); out.hidden=false; this.disabled=true; const L=[]; const say=(...t)=>{ L.push(...t); out.textContent=L.join("\n"); };
-  try{
-    say("Téléchargement de l'index…");
-    const t0=performance.now(); const r=await fetch("hadith/essai-bm.json"); if(!r.ok)throw new Error("fichier introuvable ("+r.status+")");
-    const txt=await r.text(); const t1=performance.now(); const d=JSON.parse(txt); const t2=performance.now();
-    say("Téléchargement : "+((t1-t0)/1000).toFixed(1)+" s ("+(txt.length/1048576).toFixed(1)+" Mo de texte) · lecture : "+Math.round(t2-t1)+" ms");
-    const units=[]; let total=0;
-    for(const k of Object.keys(d))for(let i=0;i<d[k].w.length;i++){ units.push([k,d[k].n[i],d[k].w[i]]); total+=d[k].w[i]?d[k].w[i].split(" ").length:0; }
-    const dict=new Map(), W=new Uint32Array(total), S=new Uint32Array(total); let p=0, worst=0, tb=performance.now();
-    for(let u=0;u<units.length;u++){
-      for(const w of (units[u][2]?units[u][2].split(" "):[])){ let id=dict.get(w); if(id===undefined){ id=dict.size; dict.set(w,id); } W[p]=id; S[p]=u; p++; }
-      if(u%250===249){ worst=Math.max(worst,performance.now()-tb); await sleep(0); tb=performance.now(); }   // l'app reste réactive
-    }
-    const B=1<<21, start=new Uint32Array(B+1), hk=(a,b,c)=>((Math.imul(a,73856093)^Math.imul(b,19349663)^Math.imul(c,83492791))>>>0)&(B-1);
-    tb=performance.now();
-    for(let i=0;i+2<total;i++)if(S[i]===S[i+2])start[hk(W[i],W[i+1],W[i+2])+1]++;
-    for(let b=0;b<B;b++)start[b+1]+=start[b];
-    const pos=new Uint32Array(start[B]), fill=start.slice(0,B);
-    for(let i=0;i+2<total;i++)if(S[i]===S[i+2])pos[fill[hk(W[i],W[i+1],W[i+2])]++]=i;
-    worst=Math.max(worst,performance.now()-tb); const t3=performance.now();
-    say("Construction : "+((t3-t2)/1000).toFixed(1)+" s pour "+units.length+" hadiths et "+total+" mots");
-    say("Plus long blocage de l'app pendant la construction : "+Math.round(worst)+" ms (au-delà de 80 ms, le son pourrait sauter)");
-    say("Mémoire occupée par l'index : "+((W.byteLength+S.byteLength+start.byteLength+pos.byteLength)/1048576).toFixed(0)+" Mo");
-    // recherche d'un hadith cité dans une vraie khutba, tel qu'il a été transcrit
-    const H=qWords("اخر من يدخل الجنه رجل وهو يمشي مرة ويكبو مرة وتسفعه النار مرة فإذا ما جاوزها التفت اليها وقال تبارك الذي نجاني منك").map(w=>{ const id=dict.get(w); return id===undefined?-1:id; });
-    const t4=performance.now(); let best=null;
-    for(let i=0;i+2<H.length;i++){ if(H[i]<0||H[i+1]<0||H[i+2]<0)continue; const b=hk(H[i],H[i+1],H[i+2]);
-      for(let k=start[b];k<start[b+1];k++){ let q=pos[k], h=i, n=0; const u=S[q]; if(W[q]!==H[i]||W[q+1]!==H[i+1]||W[q+2]!==H[i+2])continue;
-        while(h<H.length&&q<total&&S[q]===u&&W[q]===H[h]){ h++; q++; n++; }
-        if(!best||n>best.n)best={n,u}; } }
-    const t5=performance.now();
-    say("Recherche d'un hadith : "+(t5-t4).toFixed(1)+" ms");
-    say(best&&best.n>=5?"Hadith de ta khutba d'essai retrouvé : "+({bukhari:"Sahih al-Bukhari",muslim:"Sahih Muslim"}[units[best.u][0]])+", n° "+units[best.u][1]+" ("+best.n+" mots à la suite)":"Hadith de ta khutba d'essai non retrouvé");
-    say("","Verdict : "+(worst<=80&&t3-t2<4000?"ce téléphone supporte l'index sans difficulté.":t3-t2<10000?"faisable, à condition de construire l'index avant le début de l'écoute.":"trop lourd pour ce téléphone."));
-  }catch(e){ say("Essai interrompu : "+(e&&e.message||e)); }
-  say("","Version "+APP_VERSION+" "+APP_STAGE); this.disabled=false;
 };
 
 /* ---------- choix des langues ---------- */
