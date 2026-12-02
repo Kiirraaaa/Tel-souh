@@ -296,6 +296,17 @@ details.credits a{color:var(--gold)}
 .prem .perks span{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--line2);color:var(--gold)}
 .sec{font-size:10.5px;letter-spacing:1.8px;text-transform:uppercase;font-weight:600;color:var(--gold);margin:18px 0 2px}
 .sec+.row{border-top:none}
+.plan{font-size:12px;font-weight:600;letter-spacing:.3px;padding:5px 12px;border-radius:999px;border:1px solid var(--line2);color:var(--muted)}
+.plan.gold{display:inline-flex;align-items:center;gap:6px;border:none;padding:6px 13px;font-size:11px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;
+  background:linear-gradient(135deg,#f0d49a,#c89d52);color:#2a1e06}
+.plan.gold svg{width:12px;height:12px;fill:#2a1e06}
+/* La clé : rangée derrière une ligne discrète, à déplier seulement quand on en a besoin. */
+details.keyBox>summary{cursor:pointer;list-style:none;font-size:12px;color:var(--faint);padding:2px 0 6px;display:inline-flex;align-items:center;gap:5px}
+details.keyBox>summary::-webkit-details-marker{display:none}
+details.keyBox>summary::after{content:"▾";transition:transform .2s}
+details.keyBox[open]>summary::after{transform:rotate(180deg)}
+details.keyBox .row{border-top:none;padding-block:4px 10px}
+details.keyBox .lab2 small{margin-top:0}
 details.more{margin-top:16px;border-top:1px solid var(--line)}
 details.more>summary{cursor:pointer;list-style:none;padding:14px 0 4px;font-size:14px;font-weight:500;display:flex;justify-content:space-between}
 details.more>summary::-webkit-details-marker{display:none}
@@ -649,18 +660,24 @@ details.more[open]>summary::after{transform:rotate(180deg)}
 
     <div class="sec">Compte</div>
     <div class="row">
-      <span class="lab2">Clé API Gemini<small id="keyInfo">Enregistrée sur ce téléphone</small></span>
-      <button class="mini" id="keyEdit">Modifier</button>
+      <span class="lab2">Formule</span>
+      <span class="plan gold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.2 6.6a3 3 0 0 0 1.9 1.9l6.4 2-6.4 2a3 3 0 0 0-1.9 1.9L12 22.5l-2.2-6.6a3 3 0 0 0-1.9-1.9l-6.4-2 6.4-2a3 3 0 0 0 1.9-1.9z"/></svg>Premium</span>
     </div>
-    <div id="keyEditBox" hidden>
-      <input id="keyInput2" type="password" placeholder="Colle la nouvelle clé ici" autocomplete="off">
-      <div id="keyErr2"></div>
-      <div class="actions">
-        <button id="keySave">Vérifier et enregistrer</button>
-        <button id="keyCancel">Annuler</button>
+    <details class="keyBox" id="keyBox">
+      <summary>Clé API</summary>
+      <div class="row">
+        <span class="lab2"><small id="keyInfo">Enregistrée sur ce téléphone</small></span>
+        <button class="mini" id="keyEdit">Modifier</button>
       </div>
-    </div>
-    <p class="note">La clé reste sur ce téléphone. Le son est envoyé à l'API Gemini de Google pour être traduit, et à personne d'autre.</p>
+      <div id="keyEditBox" hidden>
+        <input id="keyInput2" type="password" placeholder="Colle la nouvelle clé ici" autocomplete="off">
+        <div id="keyErr2"></div>
+        <div class="actions">
+          <button id="keySave">Vérifier et enregistrer</button>
+          <button id="keyCancel">Annuler</button>
+        </div>
+      </div>
+    </details>
 
     <details class="more">
       <summary>Aide et diagnostic</summary>
@@ -737,7 +754,8 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=48; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=49;
+const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -2389,6 +2407,7 @@ $("histBack").onclick=()=>renderHist();
 /* ---------- réglages ---------- */
 const sheet=$("sheet");
 function closeKeyEdit(){
+  $("keyBox").open=false;
   $("keyEditBox").hidden=true; $("keyInput2").value=""; $("keyErr2").textContent="";
   $("keyEdit").hidden=false;
 }
@@ -2566,7 +2585,7 @@ $("diagBtn").onclick=async function(){
     }
   }catch(e){ lines.push("Erreur réseau pendant le test."); }
   lines.push("","Demandes d'aujourd'hui depuis cet appareil : "+dayUsed(MODELS.lite)+" / "+DAY_LITE+" pour le modèle rapide, "+dayUsed(MODELS.full)+" / "+DAY_FULL+" pour le modèle du résumé");
-  lines.push("","Version "+APP_VERSION);
+  lines.push("","Version "+APP_VERSION+" "+APP_STAGE);
   out.textContent=lines.join("\n"); this.disabled=false; $("diagCopyRow").hidden=false;
 };
 $("diagCopy").onclick=async function(){
@@ -2604,7 +2623,7 @@ langSheet.addEventListener("click",e=>{ if(e.target===langSheet)langSheet.classL
 /* ---------- mises à jour ----------
    Compare la version affichée à celle du serveur (lue sans aucun cache). Si elle est
    plus ancienne, recharge la page, sauf pendant une écoute ou une traduction en cours. */
-$("verNote").textContent="Version "+APP_VERSION;
+$("verNote").textContent="Version "+APP_VERSION+" · "+APP_STAGE;
 let lastUpdCheck=0;
 async function checkUpdate(manual){
   const btn=$("updBtn");
@@ -2625,7 +2644,7 @@ async function checkUpdate(manual){
         location.replace(location.pathname+"?v="+remote); // adresse inédite : aucun cache ne peut répondre
         return;
       }
-      $("verNote").textContent="Version "+APP_VERSION+" · la version "+remote+" est disponible"
+      $("verNote").textContent="Version "+APP_VERSION+" · "+APP_STAGE+" · la version "+remote+" est disponible"
         +(busy?" : elle s'installera à la prochaine ouverture.":".");
     }
   }catch(e){ result="error"; }
