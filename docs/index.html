@@ -601,6 +601,10 @@ details.more[open]>summary::after{transform:rotate(180deg)}
 :root.v2 #tabbar{background:var(--bg0)}
 :root.v2 #tabbar button{font-size:10px;letter-spacing:1.4px;text-transform:uppercase}
 :root.v2 #tabbar button.on{color:var(--gold)}
+/* la traduction, raison d'être de l'app : icône plus grande, toujours dorée */
+#tabbar #tabLive svg{width:27px;height:27px}
+#tabbar #tabLive{color:color-mix(in srgb,var(--gold) 70%,var(--faint))}
+#tabbar #tabLive.on{color:var(--gold)}
 :root.v2 #tabbar button .bar{width:4px;height:4px;border-radius:50%}
 :root.v2 #tabbar button.on .bar{background:var(--gold)}
 
@@ -734,8 +738,8 @@ details.more[open]>summary::after{transform:rotate(180deg)}
   </div>
 
   <div id="tabbar">
-    <button id="tabLive" class="on"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg>Traduction<span class="bar"></span></button>
     <button id="tabHist"><svg viewBox="0 0 24 24"><use href="#g-clock"/></svg>Historique<span class="bar"></span></button>
+    <button id="tabLive" class="on"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg>Traduction<span class="bar"></span></button>
     <button id="tabQuran"><svg viewBox="0 0 24 24"><use href="#g-book"/></svg>Coran<span class="bar"></span></button>
     <button id="tabSet"><svg viewBox="0 0 24 24"><use href="#g-gear"/></svg>Réglages<span class="bar"></span></button>
   </div>
@@ -883,7 +887,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=58;
+const APP_VERSION=59;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -2672,6 +2676,8 @@ function setTab(t,keep){
   if(curTab==="hist"&&t!=="hist")histScroll=$("histView").scrollTop;
   if(curTab==="quran"&&t!=="quran")quranMark();
   show(viewLive,t==="live"); show(viewHist,t==="hist"); show($("viewQuran"),t==="quran");
+  // l'état « Prêt / Écoute » concerne la traduction : ailleurs il n'apparaît que si une écoute est en cours
+  $("statusChip").style.visibility=(t==="live"||listening)?"":"hidden";
   $("tabLive").classList.toggle("on",t==="live");
   $("tabHist").classList.toggle("on",t==="hist");
   $("tabQuran").classList.toggle("on",t==="quran");
