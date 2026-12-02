@@ -698,7 +698,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=42; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=43; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -902,13 +902,13 @@ $("keyGo").addEventListener("click",async()=>{
    Affichées par le bouton de diagnostic des Réglages : elles disent où des mots se perdent
    (extraits écartés) et d'où vient l'attente (réponse de Google, file d'attente). */
 let stat={};
-function statReset(){ stat={mode:"",lag:[],carry:0,sent:0,secs:0,silent:0,flat:0,empty:0,err:0,lim:0,lastErr:"",lat:[],wait:[],gapDb:[]}; }
+function statReset(){ stat={mode:"",rot:0,recon:0,rescue:0,arChars:0,frChars:0,lag:[],carry:0,sent:0,secs:0,silent:0,flat:0,empty:0,err:0,lim:0,lastErr:"",lat:[],wait:[],gapDb:[]}; }
 statReset();
 try{ const o=JSON.parse(localStorage.getItem("tk-stats")||"null"); if(o&&Array.isArray(o.lat))stat=Object.assign(stat,o); }catch(e){}
 function statSave(){ for(const k of ["lat","wait","gapDb","lag"])if(stat[k].length>300)stat[k].splice(0,stat[k].length-300);
   try{localStorage.setItem("tk-stats",JSON.stringify(stat))}catch(e){} }
 function statLines(){
-  if(!stat.sent&&!stat.silent&&!stat.flat)return [];
+  if(!stat.sent&&!stat.silent&&!stat.flat&&!stat.arChars&&!stat.frChars)return [];
   const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0, mx=a=>a.length?Math.max(...a):0, sec=ms=>(ms/1000).toFixed(1)+" s";
   const L=["Mode : "+(stat.mode||"habituel"),
     "Passages envoyés : "+stat.sent+(stat.secs?" (durée moyenne "+(stat.secs/Math.max(1,stat.sent)).toFixed(1)+" s)":""),
@@ -919,6 +919,8 @@ function statLines(){
   if(stat.lat.length)L.push("Réponse de Google : moyenne "+sec(avg(stat.lat))+", maximum "+sec(mx(stat.lat)),
     "Attente totale après la fin d'un extrait : moyenne "+sec(avg(stat.wait))+", maximum "+sec(mx(stat.wait)));
   if(stat.lag.length)L.push("Retard entre la parole et le début de sa traduction : moyenne "+sec(avg(stat.lag))+", maximum "+sec(mx(stat.lag)));
+  if(stat.arChars)L.push("Texte entendu : "+stat.arChars+" caractères · texte traduit : "+stat.frChars+" (rapport "+(stat.frChars/stat.arChars).toFixed(2)+")");
+  if(stat.rot||stat.recon||stat.rescue)L.push("Relais de session : "+(stat.rot||0)+" · reconnexions : "+(stat.recon||0)+" · passages traduits par la voie de secours : "+(stat.rescue||0));
   if(stat.sumMs)L.push("Dernier résumé : "+sec(stat.sumMs)+" ("+stat.sumModel+")");
   if(stat.gapDb.length)L.push("Écart voix/creux dans les extraits : moyenne "+avg(stat.gapDb).toFixed(0)+" dB, minimum "+Math.min(...stat.gapDb)+" dB");
   return L;
@@ -1649,10 +1651,13 @@ const INST_MIN=25;            // en dessous, un segment attend la suite pour ne 
 const PARA_MAX=280, PARA_PARTS=6, PARA_PAUSE=2500, PARA_SENT=130;
 const INST_LONG=160;          // texte provisoire jamais confirmé (imam sans pause) : traduit au-delà
 const INST_ROTATE=9*60*1000;  // Google ferme une session au bout de 10 minutes : on la renouvelle avant
-const INST_BACKLOG=240;       // environ 20 s de son gardées pendant une reconnexion
+const INST_BACKLOG=560;       // environ 45 s de son gardées pendant une reconnexion
+const INST_REPLAY=40000;      // son récent gardé en mémoire, renvoyé si la connexion tombe avant sa traduction
+const INST_STALL=15000;       // l'imam parle mais plus rien n'est traduit depuis ce délai : secours
 const inst={active:false,refused:false,conn:null,next:null,variant:0,fails:0,everReady:false,backlog:[],
   pending:"",interim:"",eaten:0,card:null,para:null,lastPieceAt:0,lastInterimAt:0,lastReqAt:0,gap:INST_GAP,
-  peak:0,timer:null,draining:null,rotateAt:0,seen:{},trace:[],t0:0,engine:"tx",trRefused:false,inLen:0,outLen:0};
+  peak:0,timer:null,draining:null,rotateAt:0,seen:{},trace:[],t0:0,engine:"tx",trRefused:false,inLen:0,outLen:0,
+  sent:[],tail:null,tailAt:0,swapAt:0,swapBy:0,hold:[],lastMsgAt:0,lastOutAt:0,arLog:[],saveAt:0};
 function instWanted(){ return instant&&!inst.refused&&(trUsable()||!!MODELS.live)&&("WebSocket" in window); }
 function listenLabel(){ return inst.active&&inst.conn&&inst.conn.ready?"Écoute · direct":"Écoute…"; }
 /* Journal des échanges avec Google, affiché par le bouton de diagnostic des Réglages. */
@@ -1665,6 +1670,7 @@ function instStart(){
   inst.pending=""; inst.interim=""; inst.eaten=0; inst.card=null; inst.para=null; inst.seen={}; inst.trace=[]; inst.t0=Date.now();
   inst.lastPieceAt=inst.lastInterimAt=Date.now();
   inst.engine=trUsable()?"tr":"tx"; inst.variant=0; inst.inLen=inst.outLen=0;
+  inst.sent=[]; inst.tail=null; inst.hold=[]; inst.arLog=[]; inst.lastMsgAt=inst.lastOutAt=Date.now();
   stat.mode="instantané, "+(inst.engine==="tr"?"traduction directe":"transcription puis traduction");
   instConnect(false);
   clearInterval(inst.timer); inst.timer=setInterval(instTick,400);
@@ -1685,22 +1691,25 @@ function instConnect(asNext){
 function instMessage(c,m){
   if(m.setupComplete!==undefined){
     c.ready=true; c.readyAt=Date.now(); inst.everReady=true; instLog("session ouverte ("+instModel()+", forme "+(inst.variant+1)+")");
-    if(inst.next===c){ // relais : la nouvelle session prend le son, l'ancienne rend ses derniers mots
-      const old=inst.conn; inst.conn=c; inst.next=null;
-      if(old&&!old.dead){ old.retired=true; try{old.ws.send('{"realtimeInput":{"audioStreamEnd":true}}')}catch(e){}
-        setTimeout(()=>instClose(old),2500); }
-    }
+    // une session de relais reste en attente : elle prendra le son à la prochaine pause de l'imam
     if(inst.conn===c){ for(const msg of inst.backlog){ try{c.ws.send(msg)}catch(e){} } inst.backlog=[]; }
     if(listening&&!pumping)setStatus(listenLabel(),"on");
     return;
   }
-  if(m.goAway!==undefined){ instLog("fin de session annoncée"); instRotate(); return; }
+  if(m.goAway!==undefined){ instLog("fin de session annoncée"); instRotate(3000); return; }
+  if(!m.serverContent){ instOther(Object.keys(m).join(", ")); return; }
+  // pendant un relais, l'ancienne session finit de rendre ses derniers mots : ceux de la
+  // nouvelle attendent leur tour, pour que le texte reste dans l'ordre
+  if(inst.tail&&c!==inst.tail){ inst.hold.push(m); return; }
+  if(inst.tail===c)inst.tailAt=Date.now();
+  instContent(m);
+}
+function instContent(m){
   const sc=m.serverContent;
-  if(!sc){ instOther(Object.keys(m).join(", ")); return; }
   const it=sc.interimInputTranscription, ft=sc.inputTranscription, ot=sc.outputTranscription;
   if(inst.engine==="tr"){ // traduction directe : le texte traduit arrive par petits bouts, à ajouter
     const a=ft&&typeof ft.text==="string"?ft.text:"", o=ot&&typeof ot.text==="string"?ot.text:"";
-    if(a||o)instLog(JSON.stringify({entend:a||undefined,traduit:o||undefined}));
+    if(a||o){ inst.lastMsgAt=Date.now(); instLog(JSON.stringify({entend:a||undefined,traduit:o||undefined})); }
     else instOther(Object.keys(sc).join(", "));
     if(a)flowIn(a);
     if(o)flowOut(o);
@@ -1711,7 +1720,8 @@ function instMessage(c,m){
     if(it.text.length<inst.eaten)inst.eaten=0;
     inst.interim=it.text.slice(inst.eaten); inst.lastInterimAt=Date.now(); instShow();
   }
-  if(it||ft)instLog(JSON.stringify(sc)); else instOther(Object.keys(sc).join(", "));
+  if(it||ft){ inst.lastMsgAt=Date.now(); instLog(JSON.stringify({interimInputTranscription:it,inputTranscription:ft})); }
+  else instOther(Object.keys(sc).join(", "));
   // définitif : le segment de parole qui vient de se terminer
   if(ft&&typeof ft.text==="string"&&ft.text.trim())instPiece(ft.text);
 }
@@ -1860,20 +1870,40 @@ function instAudio(d,r,floor){
   const ds=downsample(d,ctx.sampleRate,TARGET_HZ), pcm=new Int16Array(ds.length);
   for(let i=0;i<ds.length;i++){ const s=Math.max(-1,Math.min(1,ds[i]*g)); pcm[i]=s<0?s*0x8000:s*0x7FFF; }
   const msg='{"realtimeInput":{"audio":{"data":"'+b64(pcm.buffer)+'","mimeType":"audio/pcm;rate=16000"}}}';
+  const now=Date.now(), n=inst.next;
+  if(n&&n.ready&&!n.dead&&(quietMs>=300||now>=inst.swapBy))instSwap(); // relais : de préférence dans un silence
   const c=inst.conn;
+  inst.sent.push({t:now,msg}); while(inst.sent.length&&now-inst.sent[0].t>INST_REPLAY)inst.sent.shift();
   if(c&&c.ready&&!c.dead&&c.ws.readyState===1){ try{c.ws.send(msg)}catch(e){} }
   else{ inst.backlog.push(msg); if(inst.backlog.length>INST_BACKLOG)inst.backlog.shift(); }
 }
+/* Relais : la nouvelle session reçoit le son ; l'ancienne garde la parole jusqu'à ce qu'elle
+   ait rendu ses derniers mots. */
+function instSwap(){
+  const old=inst.conn, n=inst.next; if(!n)return;
+  inst.conn=n; inst.next=null; stat.rot=(stat.rot||0)+1; instLog("relais de session");
+  if(inst.dropOld){ inst.dropOld=false; instClose(old); return; }
+  if(old&&!old.dead){ old.retired=true; try{old.ws.send('{"realtimeInput":{"audioStreamEnd":true}}')}catch(e){}
+    inst.tail=old; inst.tailAt=inst.swapAt=Date.now(); inst.hold=[]; }
+}
+function instTailEnd(){
+  const old=inst.tail; if(!old)return;
+  inst.tail=null; instClose(old);
+  const h=inst.hold; inst.hold=[]; for(const m of h)instContent(m);
+}
 function instClose(c){ if(!c)return; c.mute=true; c.retired=true; c.dead=true; try{c.ws.close()}catch(e){} }
-function instRotate(){
+function instRotate(maxWait){
   if(!inst.active||inst.next)return;
-  inst.rotateAt=Date.now(); instConnect(true);
+  inst.rotateAt=Date.now(); inst.swapBy=Date.now()+(maxWait||20000); instConnect(true);
 }
 function instTick(){
   if(!inst.active)return;
   const c=inst.conn, now=Date.now();
+  if(inst.tail&&(inst.tail.dead||now-inst.tailAt>2500||now-inst.swapAt>12000))instTailEnd();
+  if(now-inst.saveAt>5000){ inst.saveAt=now; saveSession(); } // le paragraphe en cours est sauvegardé au fil de l'eau
   if(inst.engine==="tr"){
     const e=inst.para;
+    flowRescue(now);
     if(e&&e.flow&&!e.closed&&e.fr&&now-e.outAt>FLOW_IDLE)flowClose();
     // la session entend l'imam mais ne rend aucun texte traduit : on passe à l'autre moteur
     if(c&&c.ready&&now-c.readyAt>25000&&inst.inLen>=80&&!inst.outLen&&MODELS.live){
@@ -1882,9 +1912,9 @@ function instTick(){
       instClose(c); instConnect(false); return; }
   }else instMaybeFlush(false);
   if(!c||c.dead)return;
-  if(c.ready&&now-c.readyAt>INST_ROTATE&&now-inst.rotateAt>8000)instRotate();
+  if(c.ready&&now-c.readyAt>INST_ROTATE&&now-inst.rotateAt>30000)instRotate();
   if(!c.ready&&now-c.at>10000)instClosed(c,1006,"pas de réponse en 10 s");
-  else if(c.ready&&c.ws.bufferedAmount>1500000)instClosed(c,1006,"connexion trop lente");
+  else if(c.ready&&c.ws.bufferedAmount>300000)instClosed(c,1006,"connexion figée"); // environ 7 s de son non parties
   const n=inst.next; if(n&&!n.ready&&now-n.at>10000)instClosed(n,1006,"");
 }
 function instClosed(c,code,reason){
@@ -1894,7 +1924,9 @@ function instClosed(c,code,reason){
   instLog("connexion fermée ("+why+")");
   if(c===inst.next){ inst.next=null; return; }            // relais manqué : nouvel essai plus tard
   if(c!==inst.conn||!inst.active)return;
-  if(inst.interim){ inst.pending+=" "+inst.interim; inst.interim=""; } inst.eaten=0; // ne pas perdre les derniers mots
+  if(c.ready)inst.interim="";       // son audio va être renvoyé à la nouvelle session, qui le retranscrira
+  else if(inst.interim){ inst.pending+=" "+inst.interim; inst.interim=""; } // sinon, ne pas perdre les derniers mots
+  inst.eaten=0;
   if(!c.ready&&!inst.everReady){
     if(inst.variant<instSetups().length-1&&code!==1006){ inst.variant++; instConnect(false); return; }
     if(inst.engine==="tr"&&code!==1006&&MODELS.live){ // traduction directe refusée : repli sur la transcription
@@ -1903,6 +1935,12 @@ function instClosed(c,code,reason){
     instFail(why,code!==1006); return;
   }
   if(++inst.fails>3){ instFail("connexion perdue",false); return; }
+  if(c.ready){ // ce qui a été dit juste avant la coupure n'a pas eu le temps d'être traduit : on le renvoie
+    const now=Date.now(), from=Math.max(now-INST_REPLAY,(inst.engine==="tr"?inst.lastOutAt-4000:inst.lastPieceAt-1500));
+    const keep=new Set(inst.backlog), again=inst.sent.filter(x=>x.t>from&&!keep.has(x.msg)).map(x=>x.msg);
+    inst.backlog=again.concat(inst.backlog); stat.recon=(stat.recon||0)+1;
+    instLog("reconnexion, "+(again.length*0.085).toFixed(1)+" s de son renvoyées");
+  }
   setTimeout(()=>{ if(inst.active&&inst.conn===c)instConnect(false); },300*inst.fails);
 }
 /* Abandon : on traduit ce qui était en attente, puis le découpage habituel prend la suite. */
@@ -1910,6 +1948,7 @@ function instFail(reason,permanent){
   if(!inst.active)return;
   inst.active=false; clearInterval(inst.timer); if(permanent)inst.refused=true;
   instLog("abandon : "+reason); instKeep();
+  instTailEnd();
   instClose(inst.conn); instClose(inst.next); inst.conn=inst.next=null; inst.backlog=[];
   if(inst.engine==="tr")flowClose(); else instMaybeFlush(true);
   buf=[]; bufSamples=0; chunkStartT=elapsed; quietMs=0; speechSeen=false; chunkLv=[];
@@ -1924,11 +1963,17 @@ function instStop(){
   const c=inst.conn;
   if(c&&c.ready&&!c.dead){
     c.retired=true; try{c.ws.send('{"realtimeInput":{"audioStreamEnd":true}}')}catch(e){}
-    inst.draining=setTimeout(instDrainNow,inst.engine==="tr"?3500:1500); // la traduction directe a quelques secondes de retard
+    // on attend que le modèle ait fini de rendre ce qui a été dit : silence de sa part, ou délai maximal
+    const t0=Date.now(), quiet=inst.engine==="tr"?2500:1500, max=inst.engine==="tr"?12000:5000;
+    inst.lastMsgAt=t0;
+    inst.draining=setInterval(()=>{ const now=Date.now();
+      if(inst.tail&&(inst.tail.dead||now-inst.tailAt>2500||now-inst.swapAt>12000))instTailEnd();
+      if(c.dead||now-t0>max||(now-t0>1200&&!inst.tail&&now-inst.lastMsgAt>quiet))instDrainNow(); },250);
   }else instDrainNow();
 }
 function instDrainNow(){
-  clearTimeout(inst.draining); inst.draining=null;
+  clearInterval(inst.draining); inst.draining=null;
+  instTailEnd();
   instKeep();
   if(inst.engine==="tr")flowClose(); else instMaybeFlush(true);
   instClose(inst.conn); inst.conn=null;
@@ -1951,13 +1996,38 @@ function flowClose(){
   const e=inst.para; if(!e||!e.flow||e.closed)return;
   e.closed=true; inst.para=null; e.fr=e.fr.trim(); e.ar=e.ar.trim();
   if(!entries.includes(e))return;
-  if(!e.fr){ instRemove(e); return; }   // rien de traduit : pas de passage
+  if(!e.fr){
+    if(e.ar.length<12){ instRemove(e); return; }
+    flowByText(e,e.ar); return;         // entendu mais pas traduit : le modèle de texte s'en charge
+  }
   flowRender(e); saveSession();
   if(e.ar.length>=20||e.fr.length>=40){ refQ.push(e); refPump(); }
 }
+/* Secours : un passage entendu que le modèle interprète n'a pas traduit est traduit à partir
+   de sa transcription par le modèle de texte. */
+function flowByText(e,text){
+  e.flow=false; e.closed=true;
+  const part={text,fr:"",done:false,failed:false,cutAt:Date.now()};
+  e.parts=[part]; instRender(e);
+  stat.rescue=(stat.rescue||0)+1; instLog("secours par le modèle de texte ("+text.length+" car.)");
+  queue.push({part,entry:e}); pump();
+}
+/* L'imam continue de parler (la transcription avance) mais plus aucune traduction n'arrive :
+   on traduit ce qui a été entendu par l'autre voie et on ouvre une session neuve. */
+function flowRescue(now){
+  const txt=inst.arLog.map(x=>x.text).join("").trim();
+  if(now-inst.lastOutAt<INST_STALL||txt.length<120)return;
+  inst.arLog=[]; inst.lastOutAt=now;
+  const cur=inst.para;
+  if(cur&&cur.flow&&!cur.closed&&!cur.fr.trim())flowClose();  // ce paragraphe n'a que de l'arabe : il part tel quel au secours
+  else{ flowClose(); const e=instCard(); e.ar=txt; flowByText(e,txt); }
+  inst.para=null;
+  if(!inst.next){ inst.dropOld=true; instRotate(1); }
+}
 const glue=(a,b)=>a+((a&&/[.!?؟…،,;:]$/.test(a)&&/^[^\s.,!?؟،؛:;»)]/.test(b))?" ":"")+b;
 /* Ce que l'imam dit (transcription), puis ce que le modèle traduit. */
-function flowIn(text){ inst.inLen+=text.length; const e=flowPara(); if(!e.firstIn)e.firstIn=Date.now(); e.ar=glue(e.ar,text); flowRender(e); }
+function flowIn(text){ inst.inLen+=text.length; stat.arChars=(stat.arChars||0)+text.length; inst.arLog.push({t:Date.now(),text});
+  const e=flowPara(); if(!e.firstIn)e.firstIn=Date.now(); e.ar=glue(e.ar,text); flowRender(e); }
 function flowOut(text){
   const now=Date.now(); let e=inst.para;
   if(e&&e.flow&&!e.closed&&e.fr){
@@ -1968,6 +2038,8 @@ function flowOut(text){
   if(!e.fr&&e.firstIn){ stat.lag.push(now-e.firstIn); stat.sent++; statSave(); } // retard entre la parole et sa traduction
   e.fr=(e.fr&&text.length>e.fr.length&&text.startsWith(e.fr))?text:glue(e.fr,text);
   e.outAt=now; inst.outLen+=text.length; inst.fails=0; lastGoodAt=now;
+  inst.lastOutAt=now; stat.frChars=(stat.frChars||0)+text.length;
+  while(inst.arLog.length&&now-inst.arLog[0].t>4000)inst.arLog.shift(); // ne reste que ce qui n'a pas encore pu être traduit
   flowRender(e);
 }
 /* Références d'un paragraphe terminé : demandées à part, sans retarder l'affichage. */
