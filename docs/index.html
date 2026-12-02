@@ -278,6 +278,29 @@ details.credits a{color:var(--gold)}
 #sheet.open #sheetCard,#langSheet.open #langCard{animation:sheetUp .24s ease-out}
 @media (prefers-reduced-motion: reduce){#sheet.open #sheetCard,#langSheet.open #langCard{animation:none}}
 #sheetCard h2{margin:0 0 12px;font-size:17px}
+/* Mode instantané : mis en avant comme la fonction phare, aux couleurs or du logo. */
+.prem{position:relative;margin:2px 0 8px;padding:15px 15px 14px;border-radius:18px;border:1px solid var(--gold-dim);overflow:hidden;
+  background:linear-gradient(140deg,rgba(240,212,154,.2),rgba(200,157,82,.05) 62%)}
+.prem::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,transparent,#f0d49a 30%,#c89d52 70%,transparent)}
+.prem .top{display:flex;align-items:center;gap:9px}
+.prem .top svg{width:18px;height:18px;flex:none;fill:var(--gold)}
+.prem .name{font-size:17px;font-weight:600;flex:1;letter-spacing:.1px}
+:root.v2 .prem .name{font-family:var(--font-d)}
+.prem .badge{font-size:9.5px;letter-spacing:1.7px;font-weight:700;text-transform:uppercase;padding:4px 9px;border-radius:999px;
+  background:linear-gradient(135deg,#f0d49a,#c89d52);color:#2a1e06;white-space:nowrap}
+.prem .body{display:flex;align-items:center;gap:14px;margin-top:9px}
+.prem .body p{margin:0;flex:1;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.prem .switch.on{background:linear-gradient(135deg,#f0d49a,#c89d52);border-color:#c89d52}
+.prem .switch.on::after{background:#2a1e06}
+.prem .perks{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+.prem .perks span{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--line2);color:var(--gold)}
+.sec{font-size:10.5px;letter-spacing:1.8px;text-transform:uppercase;font-weight:600;color:var(--gold);margin:18px 0 2px}
+.sec+.row{border-top:none}
+details.more{margin-top:16px;border-top:1px solid var(--line)}
+details.more>summary{cursor:pointer;list-style:none;padding:14px 0 4px;font-size:14px;font-weight:500;display:flex;justify-content:space-between}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::after{content:"▾";color:var(--gold);transition:transform .2s}
+details.more[open]>summary::after{transform:rotate(180deg)}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:12px;border-top:1px solid var(--line)}
 .row:first-of-type{border-top:none}
 .row .lab2{font-size:14px;font-weight:500}
@@ -585,6 +608,30 @@ details.credits a{color:var(--gold)}
       <div class="grab"></div>
       <h2>Réglages</h2>
     </div>
+    <div class="prem">
+      <div class="top">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.2 6.6a3 3 0 0 0 1.9 1.9l6.4 2-6.4 2a3 3 0 0 0-1.9 1.9L12 22.5l-2.2-6.6a3 3 0 0 0-1.9-1.9l-6.4-2 6.4-2a3 3 0 0 0 1.9-1.9z"/></svg>
+        <span class="name">Mode instantané</span>
+        <span class="badge">Premium</span>
+      </div>
+      <div class="body">
+        <p>La traduction s'écrit pendant que l'imam parle. Consomme beaucoup de données mobiles. Éteint, elle arrive par blocs de 8 à 15 secondes.</p>
+        <button class="switch on" id="instSwitch" role="switch" aria-checked="true" aria-label="Mode instantané"></button>
+      </div>
+      <div class="perks"><span>Mot après mot</span><span>Texte continu</span><span>Sans attente</span></div>
+    </div>
+
+    <div class="sec">Traduction</div>
+    <div class="row">
+      <span class="lab2">Garder les termes arabes<small>« la taqwa (la piété) » plutôt que « la piété »</small></span>
+      <button class="switch on" id="termSwitch" role="switch" aria-checked="true" aria-label="Garder les termes arabes"></button>
+    </div>
+    <div class="row">
+      <span class="lab2">Afficher le texte original<small>Ce que dit l'imam, dans sa langue, au-dessus de la traduction</small></span>
+      <button class="switch" id="arSwitch" role="switch" aria-checked="false" aria-label="Afficher le texte original"></button>
+    </div>
+
+    <div class="sec">Affichage</div>
     <div class="row">
       <span class="lab2">Mode sombre<small>Éteint, l'app suit le réglage clair ou sombre de ton téléphone.</small></span>
       <button class="switch" id="darkSwitch" role="switch" aria-checked="false" aria-label="Mode sombre"></button>
@@ -596,23 +643,11 @@ details.credits a{color:var(--gold)}
       </span>
     </div>
     <div class="row">
-      <span class="lab2">Afficher le texte original<small>Ce que dit l'imam, dans sa langue, au-dessus de la traduction</small></span>
-      <button class="switch" id="arSwitch" role="switch" aria-checked="false" aria-label="Afficher le texte original"></button>
-    </div>
-    <div class="row">
-      <span class="lab2">Garder les termes arabes<small>« la taqwa (la piété) » plutôt que « la piété »</small></span>
-      <button class="switch on" id="termSwitch" role="switch" aria-checked="true" aria-label="Garder les termes arabes"></button>
-    </div>
-    <div class="row">
-      <span class="lab2">Mode instantané<small>La traduction s'écrit pendant que l'imam parle. Éteint, elle arrive par blocs de 8 à 15 secondes, avec moins de données mobiles. Si Google refuse le mode instantané, l'app revient seule à l'autre.</small></span>
-      <button class="switch on" id="instSwitch" role="switch" aria-checked="true" aria-label="Mode instantané"></button>
-    </div>
-    <div class="row">
       <span class="lab2">Jauge du micro toujours visible<small>Sinon, elle s'efface 12 secondes après le début de l'écoute.</small></span>
       <button class="switch on" id="dbgSwitch" role="switch" aria-checked="true" aria-label="Jauge du micro toujours visible"></button>
     </div>
-    <div class="actions" style="margin:0 0 4px"><button id="micTestBtn">Tester le micro (8 secondes)</button></div>
-    <pre id="micOut" hidden></pre>
+
+    <div class="sec">Compte</div>
     <div class="row">
       <span class="lab2">Clé API Gemini<small id="keyInfo">Enregistrée sur ce téléphone</small></span>
       <button class="mini" id="keyEdit">Modifier</button>
@@ -625,25 +660,31 @@ details.credits a{color:var(--gold)}
         <button id="keyCancel">Annuler</button>
       </div>
     </div>
-    <p class="note">L'audio est envoyé à l'API Gemini de Google par courts extraits, coupés aux pauses de l'imam (en continu en mode instantané). Les silences sont ignorés. Le palier gratuit suffit largement pour une khutba par semaine.</p>
-    <details class="credits">
-      <summary>Texte du Coran et traductions</summary>
-      Quand un verset cité est reconnu et vérifié, l'app affiche son texte officiel et une traduction publiée, pas celle de l'IA.<br>
-      Texte arabe : The Noble Qur'an Encyclopedia (quranenc.com).<br>
-      Français — Muhammad Hamidullah<br>
-      Anglais — Saheeh International<br>
-      Espagnol — Muhammad Isa García<br>
-      Turc — Diyanet İşleri<br>
-      Ourdou — Abul A'la Maududi<br>
-      Indonésien — ministère des Affaires religieuses<br>
-      Russe — Elmir Kuliev<br>
-      Bengali — Muhiuddin Khan<br>
-      Données réunies par le projet quran-json (CC BY-SA 4.0), traductions issues de tanzil.net et quranenc.com.
+    <p class="note">La clé reste sur ce téléphone. Le son est envoyé à l'API Gemini de Google pour être traduit, et à personne d'autre.</p>
+
+    <details class="more">
+      <summary>Aide et diagnostic</summary>
+      <div class="actions"><button id="micTestBtn">Tester le micro (8 secondes)</button></div>
+      <pre id="micOut" hidden></pre>
+      <div class="actions"><button id="diagBtn">Lancer le diagnostic</button></div>
+      <pre id="diagOut" hidden></pre>
+      <div class="actions" id="diagCopyRow" hidden><button id="diagCopy">Copier le résultat</button></div>
+      <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
+      <details class="credits">
+        <summary>Texte du Coran et traductions</summary>
+        Quand un verset cité est reconnu et vérifié, l'app affiche son texte officiel et une traduction publiée, pas celle de l'IA.<br>
+        Texte arabe : The Noble Qur'an Encyclopedia (quranenc.com).<br>
+        Français — Muhammad Hamidullah<br>
+        Anglais — Saheeh International<br>
+        Espagnol — Muhammad Isa García<br>
+        Turc — Diyanet İşleri<br>
+        Ourdou — Abul A'la Maududi<br>
+        Indonésien — ministère des Affaires religieuses<br>
+        Russe — Elmir Kuliev<br>
+        Bengali — Muhiuddin Khan<br>
+        Données réunies par le projet quran-json (CC BY-SA 4.0), traductions issues de tanzil.net et quranenc.com.
+      </details>
     </details>
-    <div class="actions"><button id="diagBtn">Tester le mode instantané (diagnostic)</button></div>
-    <pre id="diagOut" hidden></pre>
-    <div class="actions" id="diagCopyRow" hidden><button id="diagCopy">Copier le résultat</button></div>
-    <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
     <p class="note" id="verNote"></p>
     <button id="closeSheet">Fermer</button>
   </div>
@@ -696,7 +737,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=47; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=48; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -1649,7 +1690,7 @@ function trInstruction(){
     :srcLang==="auto"?"":"The sermon is delivered in "+(EN_NAME[srcLang]||"another language")+", with quotations in Arabic.";
   return "You are interpreting a Friday sermon (khutbah) for a listener who does not understand the imam. "+src
     +" Translate faithfully and completely into "+(EN_NAME[dstLang]||"French")+", in a clear and natural register. Translate Quran verses, hadith and supplications with care."
-    +(keepTerms?" Keep established Arabic religious terms such as taqwa, sabr, tawhid, iman, dunya, tawba and sunna as they are instead of translating them.":"");
+    +(keepTerms?" Keep established Arabic religious terms as they are, in simple Latin letters, instead of translating them: taqwa, sabr, tawhid, iman, dunya, akhira, tawba, sunna, rizq, tawakkul, ikhlas, ihsan, dhikr.":"");
 }
 const TR_SETUPS=[
   m=>({model:"models/"+m,systemInstruction:{parts:[{text:trInstruction()}]},inputAudioTranscription:{},outputAudioTranscription:{},
@@ -2017,7 +2058,7 @@ function instDrainNow(){
 /* ---------- traduction directe : affichage au fil de l'eau ---------- */
 function flowRender(e){
   setOrig(e.arEl,e.ar.trim());
-  const fr=e.fr.trim();
+  const fr=e.closed?e.fr.trim():addGloss(e.fr.trim(),dstLang);
   if(fr){ e.frEl.className="fr"+(e.closed?"":" more"); e.frEl.textContent=fr; }
   else{ e.frEl.className="fr pending"; e.frEl.textContent="Écoute"; }
 }
@@ -2028,7 +2069,7 @@ function flowPara(){
 }
 function flowClose(){
   const e=inst.para; if(!e||!e.flow||e.closed)return;
-  e.closed=true; inst.para=null; e.fr=e.fr.trim(); e.ar=e.ar.trim();
+  e.closed=true; inst.para=null; e.fr=addGloss(e.fr.trim(),dstLang); e.ar=e.ar.trim(); // le sens des termes arabes est enregistré avec le texte
   if(!entries.includes(e))return;
   if(!e.fr){
     if(e.ar.length<12){ instRemove(e); return; }
@@ -2057,6 +2098,43 @@ function flowRescue(now){
   else{ flowClose(); const e=instCard(); e.ar=txt; flowByText(e,txt); }
   inst.para=null;
   if(!inst.next){ inst.dropOld=true; instRotate(1); }
+}
+/* En traduction directe, le modèle garde les termes arabes consacrés mais ne sait pas ajouter
+   leur sens entre parenthèses. L'app le fait elle-même, une fois par terme et par paragraphe,
+   à partir de ce lexique (français et anglais). */
+const GLOSS=[
+ ["taqwa takwa","la piété","piety"],["sabr","la patience","patience"],["tawhid tawheed","l'unicité d'Allah","the oneness of Allah"],
+ ["iman imane eeman","la foi","faith"],["dunya dounya","la vie d'ici-bas","this worldly life"],["akhira akhirah","l'au-delà","the Hereafter"],
+ ["tawba tawbah","le repentir","repentance"],["sunna sunnah","la tradition du Prophète","the Prophet's tradition"],["rizq","la subsistance","provision"],
+ ["tawakkul tawakoul tawakkoul","la confiance en Allah","trust in Allah"],["ikhlas","la sincérité","sincerity"],["ihsan","l'excellence","excellence"],
+ ["shukr chukr choukr","la gratitude","gratitude"],["dhikr zikr","le rappel d'Allah","remembrance of Allah"],["dua doua","l'invocation","supplication"],
+ ["istighfar","la demande de pardon","seeking forgiveness"],["bida bidah","l'innovation religieuse","religious innovation"],
+ ["shirk chirk","l'association à Allah","associating partners with Allah"],["fitna","l'épreuve","trial"],["umma oumma ummah","la communauté","the community"],
+ ["zakat zakah","l'aumône obligatoire","obligatory alms"],["sadaqa sadaqah","l'aumône","charity"],["khushu khouchou","le recueillement","humble focus"],
+ ["nafs","l'âme","the self"],["qadar","le destin","divine decree"],["rahma","la miséricorde","mercy"],["baraka","la bénédiction","blessing"],
+ ["hidaya","la guidée","guidance"],["muttaqin mouttaqin muttaqun","les pieux","the God-fearing"],["kufr koufr","la mécréance","disbelief"],
+ ["nifaq","l'hypocrisie","hypocrisy"],["riba","l'usure","usury"],["ghiba","la médisance","backbiting"],["hasad","l'envie","envy"],
+ ["kibr","l'orgueil","arrogance"],["akhlaq","le bon comportement","good character"],["ibada ibadah","l'adoration","worship"],
+ ["sahaba","les compagnons du Prophète","the Prophet's companions"],["jahannam","l'Enfer","Hell"],["jannah janna","le Paradis","Paradise"]
+];
+const GLOSS_COL={fr:1,en:2}, glossMap={};
+const plain=w=>w.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/['’ʿʾ`\-]/g,"");
+for(const g of GLOSS)for(const k of g[0].split(" "))glossMap[k]=g;
+function addGloss(text,lang){
+  const col=GLOSS_COL[lang]; if(!col||!keepTerms||!text)return text;
+  const seen={}; let out="", last=0;
+  const re=/[\p{L}][\p{L}'’ʿʾ\-]*/gu; let m;
+  while((m=re.exec(text))){
+    const g=glossMap[plain(m[0].replace(/^(?:[ldnsj]|qu)['’]/i,""))]; // « l'iman » : sans l'article élidé
+    if(!g||seen[g[0]])continue;
+    seen[g[0]]=1;
+    const end=m.index+m[0].length, after=text.slice(end,end+70), before=text.slice(Math.max(0,m.index-40),m.index);
+    if(/^\s*\(/.test(after))continue;                                   // le modèle a déjà mis une parenthèse
+    const core=plain(g[col].split(" ").pop());                           // « piété » : déjà expliqué juste à côté ?
+    if(plain(after).includes(core)||plain(before).includes(core))continue;
+    out+=text.slice(last,end)+" ("+g[col]+")"; last=end;
+  }
+  return out+text.slice(last);
 }
 const glue=(a,b)=>a+((a&&/[.!?؟…،,;:]$/.test(a)&&/^[^\s.,!?؟،؛:;»)]/.test(b))?" ":"")+b;
 /* Ce que l'imam dit (transcription), puis ce que le modèle traduit. */
