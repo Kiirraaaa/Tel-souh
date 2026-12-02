@@ -592,6 +592,10 @@ body.showAr .entry .labar{display:flex}
       <button class="switch on" id="termSwitch" role="switch" aria-checked="true" aria-label="Garder les termes arabes"></button>
     </div>
     <div class="row">
+      <span class="lab2">Mode instantané (essai)<small>Le texte suit la parole phrase par phrase, au lieu d'arriver par blocs de 8 à 15 secondes. Si Google refuse, l'app revient seule au mode habituel.</small></span>
+      <button class="switch" id="instSwitch" role="switch" aria-checked="false" aria-label="Mode instantané"></button>
+    </div>
+    <div class="row">
       <span class="lab2">Jauge du micro toujours visible<small>Sinon, elle s'efface 12 secondes après le début de l'écoute.</small></span>
       <button class="switch on" id="dbgSwitch" role="switch" aria-checked="true" aria-label="Jauge du micro toujours visible"></button>
     </div>
@@ -609,7 +613,7 @@ body.showAr .entry .labar{display:flex}
         <button id="keyCancel">Annuler</button>
       </div>
     </div>
-    <p class="note">L'audio est envoyé à l'API Gemini de Google par courts extraits, coupés aux pauses de l'imam. Les silences sont ignorés. Le palier gratuit suffit largement pour une khutba par semaine.</p>
+    <p class="note">L'audio est envoyé à l'API Gemini de Google par courts extraits, coupés aux pauses de l'imam (en continu en mode instantané). Les silences sont ignorés. Le palier gratuit suffit largement pour une khutba par semaine.</p>
     <div class="actions"><button id="diagBtn">Tester le mode instantané (diagnostic)</button></div>
     <pre id="diagOut" hidden></pre>
     <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
@@ -665,15 +669,15 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=33; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=34; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
    un seul appel sans urgence, avec repli sur lite. Le choix « Rapide / Soignée » des
    Réglages a été retiré : son effet était nul ou risqué (quota) pour la traduction. */
-const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash"};
+const MODELS={lite:"gemini-3.5-flash-lite",full:"gemini-3.5-flash",live:"gemini-3.5-transcribe-live"};
 try{ const m=JSON.parse(localStorage.getItem("tk-models")||"null");
-  if(m&&m.lite&&m.full){MODELS.lite=m.lite;MODELS.full=m.full;} }catch(e){}
+  if(m&&m.lite&&m.full){MODELS.lite=m.lite;MODELS.full=m.full; if(typeof m.live==="string")MODELS.live=m.live;} }catch(e){}
 // Appel à l'API Gemini : la clé voyage dans un en-tête, jamais dans l'URL
 function gfetch(path,k,body){
   const headers={"x-goog-api-key":k};
@@ -694,7 +698,10 @@ async function resolveModels(k){
     const lite=pick(/^gemini-[\d.]+-flash-lite$/)||pick(/flash-lite/);
     const full=pick(/^gemini-[\d.]+-flash$/)||pick(/flash(?!-lite)/);
     if(lite)MODELS.lite=lite; if(full)MODELS.full=full;
-    try{localStorage.setItem("tk-models",JSON.stringify({lite:MODELS.lite,full:MODELS.full}))}catch(e){}
+    // transcription en continu (mode instantané) : chaîne vide si la clé n'y a pas accès
+    MODELS.live=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).some(x=>/bidi/i.test(x)))
+      .map(m=>String(m.name||"").replace(/^models\//,"")).filter(n=>/transcribe/i.test(n)).sort().reverse()[0]||"";
+    try{localStorage.setItem("tk-models",JSON.stringify({lite:MODELS.lite,full:MODELS.full,live:MODELS.live}))}catch(e){}
   }catch(e){}
 }
 
@@ -706,18 +713,19 @@ const LANGS=[["ar","Arabe"],["fr","Français"],["en","Anglais"],["tr","Turc"],["
 function langName(c){ if(c==="auto")return "Détection auto"; const l=LANGS.find(x=>x[0]===c); return l?l[1]:"Arabe"; }
 const knownLang=c=>LANGS.some(x=>x[0]===c);
 
-let scale=1, showAr=false, skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, micInfo=true, apiKey="";
+let scale=1, showAr=false, skin="v2", srcLang="ar", dstLang="fr", keepTerms=true, micInfo=true, instant=false, apiKey="";
 try{
   const s=JSON.parse(localStorage.getItem("tk-settings")||"{}");
   if(s.scale)scale=s.scale; if(s.showAr)showAr=true;
   if(s.skin==="classic")skin="classic";
   if(s.keepTerms===false)keepTerms=false;
   if(s.micInfo===false)micInfo=false;
+  if(s.instant===true)instant=true;
   if(s.src==="auto"||knownLang(s.src))srcLang=s.src;
   if(knownLang(s.dst))dstLang=s.dst;
   apiKey=localStorage.getItem("tk-key")||"";
 }catch(e){}
-function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,skin,src:srcLang,dst:dstLang,keepTerms,micInfo}));
+function persist(){try{localStorage.setItem("tk-settings",JSON.stringify({scale,showAr,skin,src:srcLang,dst:dstLang,keepTerms,micInfo,instant}));
   localStorage.setItem("tk-key",apiKey)}catch(e){}}
 function applySettings(){
   document.documentElement.classList.toggle("v2",skin==="v2");
@@ -726,6 +734,7 @@ function applySettings(){
   const sw=$("arSwitch"); sw.classList.toggle("on",showAr); sw.setAttribute("aria-checked",String(showAr));
   const ts=$("termSwitch"); ts.classList.toggle("on",keepTerms); ts.setAttribute("aria-checked",String(keepTerms));
   const ds=$("dbgSwitch"); ds.classList.toggle("on",micInfo); ds.setAttribute("aria-checked",String(micInfo));
+  const is=$("instSwitch"); is.classList.toggle("on",instant); is.setAttribute("aria-checked",String(instant));
   for(const b of $("sizeSeg").children) b.classList.toggle("on",Number(b.dataset.s)===scale);
   for(const b of $("skinSeg").children) b.classList.toggle("on",b.dataset.k===skin);
   $("srcName").textContent=srcLang==="auto"?"Auto":langName(srcLang);
@@ -905,10 +914,10 @@ async function startListening(){
   procNode.onaudioprocess=e=>{
     const d=e.inputBuffer.getChannelData(0);
     lastAudioAt=Date.now();
-    buf.push(new Float32Array(d)); bufSamples+=d.length;
     // niveau du bloc comparé au bruit de fond : repère la voix et les pauses de l'imam
     const r=blockLevel(d), floor=trackFloor(r);
-    chunkLv.push(r);
+    const live=inst.active; // mode instantané : le son part en continu, sans découpage
+    if(!live){ buf.push(new Float32Array(d)); bufSamples+=d.length; chunkLv.push(r); }
     meterLevel=Math.max(r,meterLevel*0.8); meterFloor=floor;
     if((micInfo||lastAudioAt-listenStartAt<CHECK_MS)&&lastAudioAt-meterAt>110){ meterAt=lastAudioAt; drawMeter(); }
     if(r>floor*SPEECH_RATIO)speechSeen=true;
@@ -916,12 +925,14 @@ async function startListening(){
     // récente (dans une salle qui résonne, le son ne retombe jamais jusqu'au fond).
     voiceLevel=Math.max(r,voiceLevel*0.995);
     quietMs = r<Math.max(floor*QUIET_RATIO,voiceLevel*0.25) ? quietMs+d.length/ctx.sampleRate*1000 : 0;
+    if(live){ instAudio(d,r,floor); return; }
     const secs=bufSamples/ctx.sampleRate;
     if(secs>=MAX_SECS||(secs>=MIN_SECS&&speechSeen&&quietMs>=PAUSE_MS)) flushChunk();
   };
   srcNode.connect(hpNode); hpNode.connect(procNode); procNode.connect(ctx.destination);
   listening=true; micBtn.classList.add("stop"); micBtn.setAttribute("aria-label","Mettre l'écoute en pause");
-  setStatus("Écoute…","on"); startTimer(); grabWake();
+  if(instWanted())instStart();
+  setStatus(listenLabel(),"on"); startTimer(); grabWake();
   lastAudioAt=Date.now(); clearInterval(watchdog); watchdog=setInterval(checkAudio,2000);
   stream.getAudioTracks().forEach(t=>t.addEventListener("ended",interrupted));
   if(!("wakeLock" in navigator)&&!wakeNoted){ wakeNoted=true;
@@ -942,6 +953,7 @@ function stopListening(){
   try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}
   try{ctx&&ctx.close()}catch(e){}
   procNode=hpNode=srcNode=stream=ctx=null;
+  if(inst.active)instStop();
   if(bufSamples>TARGET_HZ) flushChunkFinal();
   buf=[]; bufSamples=0;
   stopTimer(); dropWake(); clearInterval(progTick); clearInterval(watchdog);
@@ -1210,7 +1222,7 @@ async function finishKhutba(){
   if(listening)stopListening();
   updateFinishBtn();
   const t0=Date.now();
-  while((pumping||queue.length)&&Date.now()-t0<90000)await sleep(300);
+  while((pumping||queue.length||inst.draining)&&Date.now()-t0<90000)await sleep(300);
   const s=sessionData(); s.id=s.d;
   let note="";
   if(s.entries.length){
@@ -1233,16 +1245,30 @@ function srcDesc(){
   if(srcLang==="auto")return "dans une langue à reconnaître toi-même (souvent de l'arabe littéraire ou dialectal, parfois alterné avec une autre langue)";
   return "en "+langName(srcLang).toLowerCase()+", avec d'éventuelles citations en arabe (versets, hadiths, invocations)";
 }
-function buildPrompt(entry){
+function promptParts(entry){
   const prev=entries.filter(e=>e.fr&&e!==entry).slice(-2);
   const ctx=prev.map(e=>e.fr).join("\n");
   const tail=prev.length?String(prev[prev.length-1].ar||"").slice(-140):"";
   const dst=langName(dstLang).toLowerCase();
-  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam, "+srcDesc()+". L'extrait peut commencer ou finir au milieu d'une phrase : transcris-le dans la langue parlée, puis traduis-le en "+dst+", sans rien inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
-    +(keepTerms?"Conserve en arabe translittéré, suivies de leur sens en "+dst+" entre parenthèses, uniquement les notions religieuses consacrées (taqwa, sabr, rizq, tawhid, dunya, iman, tawba…), par exemple « la taqwa (la piété) ». Ne le fais jamais pour un mot courant (arbre, maison, cœur, chemin…) : traduis-le simplement. Écris ces termes en lettres latines simples, sans signes diacritiques, et une seule fois par terme dans le passage.\n":"")
-    +(ctx?"\nContexte (traduction des extraits précédents, à ne pas retraduire) :\n"+ctx+"\n":"")
-    +(tail?"\nFin de la transcription précédente (pour raccorder une phrase coupée) : "+tail+"\n":"")
-    +'\nRéponds UNIQUEMENT avec un objet JSON : {"orig": "transcription dans la langue parlée", "trad": "traduction en '+dst+'", "refs": []}. Dans "refs", liste les citations que tu reconnais avec certitude dans ce passage, sous forme d\'objets. Pour un verset du Coran : {"type":"coran","sourate":"nom translittéré","num":numéro de la sourate,"versets":"numéro ou plage, ex. 5-6"}. Pour un hadith : {"type":"hadith","source":"recueil(s) qui le rapportent, écrit en '+dst+', ou chaîne vide si tu n\'en es pas certain","debut":"les premiers mots du hadith, en arabe"}. N\'indique jamais de numéro de hadith. Mets [] si aucune citation reconnue. Si rien d\'intelligible n\'est audible, réponds {"orig": "", "trad": "", "refs": []}.';
+  return {dst,
+    terms:keepTerms?"Conserve en arabe translittéré, suivies de leur sens en "+dst+" entre parenthèses, uniquement les notions religieuses consacrées (taqwa, sabr, rizq, tawhid, dunya, iman, tawba…), par exemple « la taqwa (la piété) ». Ne le fais jamais pour un mot courant (arbre, maison, cœur, chemin…) : traduis-le simplement. Écris ces termes en lettres latines simples, sans signes diacritiques, et une seule fois par terme dans le passage.\n":"",
+    ctx:ctx?"\nContexte (traduction des extraits précédents, à ne pas retraduire) :\n"+ctx+"\n":"",
+    tail:tail?"\nFin de la transcription précédente (pour raccorder une phrase coupée) : "+tail+"\n":"",
+    refs:'Dans "refs", liste les citations que tu reconnais avec certitude dans ce passage, sous forme d\'objets. Pour un verset du Coran : {"type":"coran","sourate":"nom translittéré","num":numéro de la sourate,"versets":"numéro ou plage, ex. 5-6"}. Pour un hadith : {"type":"hadith","source":"recueil(s) qui le rapportent, écrit en '+dst+', ou chaîne vide si tu n\'en es pas certain","debut":"les premiers mots du hadith, en arabe"}. N\'indique jamais de numéro de hadith. Mets [] si aucune citation reconnue.'};
+}
+function buildPrompt(entry){
+  const p=promptParts(entry);
+  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). L'audio joint est un court extrait de la parole de l'imam, "+srcDesc()+". L'extrait peut commencer ou finir au milieu d'une phrase : transcris-le dans la langue parlée, puis traduis-le en "+p.dst+", sans rien inventer. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
+    +p.terms+p.ctx+p.tail
+    +'\nRéponds UNIQUEMENT avec un objet JSON : {"orig": "transcription dans la langue parlée", "trad": "traduction en '+p.dst+'", "refs": []}. '+p.refs+' Si rien d\'intelligible n\'est audible, réponds {"orig": "", "trad": "", "refs": []}.';
+}
+/* Mode instantané : la parole est déjà transcrite, il ne reste qu'à traduire du texte. */
+function buildTextPrompt(entry){
+  const p=promptParts(entry);
+  return "Tu es traducteur simultané d'un sermon du vendredi (khutba). Voici la transcription automatique, prise en direct, d'un court passage de la parole de l'imam, "+srcDesc()+". Elle peut contenir des erreurs de reconnaissance, manquer de ponctuation, et commencer ou finir au milieu d'une phrase : rétablis le sens le plus probable, puis traduis en "+p.dst+", sans rien inventer ni compléter. Les versets du Coran, hadiths et invocations se traduisent avec soin.\n"
+    +p.terms+p.ctx+p.tail
+    +"\nPassage à traduire :\n"+entry.text+"\n"
+    +'\nRéponds UNIQUEMENT avec un objet JSON : {"trad": "traduction en '+p.dst+'", "refs": []}. '+p.refs+' Si le passage n\'a aucun sens (bruit transcrit par erreur, mots isolés sans suite), réponds {"trad": "", "refs": []}.';
 }
 
 async function pump(){
@@ -1254,18 +1280,21 @@ async function pump(){
     autoscroll();
   }
   pumping=false;
-  if(!finishing)setStatus(listening?"Écoute…":(entries.length?"En pause":"Prêt"),listening?"on":"");
+  if(!finishing)setStatus(listening?listenLabel():(entries.length?"En pause":"Prêt"),listening?"on":"");
   updateFinishBtn();
 }
 
 async function translate(entry){
   entry.tries++;
   try{
+    const parts=entry.text?[{text:buildTextPrompt(entry)}]
+      :[{text:buildPrompt(entry)},{inline_data:{mime_type:"audio/wav",data:b64(entry.wav)}}];
     const r=await gfetch("models/"+MODELS.lite+":generateContent",apiKey,{
-      contents:[{parts:[{text:buildPrompt(entry)},{inline_data:{mime_type:"audio/wav",data:b64(entry.wav)}}]}],
+      contents:[{parts}],
       generationConfig:{temperature:0.2,response_mime_type:"application/json"}
     });
     if(r.status===429){
+      if(entry.text)inst.gap=Math.min(15000,Math.round(inst.gap*1.5)); // espacer les demandes
       if(entry.tries<2){ showBanner("Limite de l'API atteinte — nouvel essai dans 20 s…","warn");
         await sleep(20000); hideBanner(); return translate(entry); }
       throw {friendly:"Limite de l'API Gemini atteinte. Attends une minute puis réessaie."};
@@ -1283,9 +1312,10 @@ async function translate(entry){
     }
     if(Array.isArray(parsed))parsed=parsed[0];
     if(!parsed||typeof parsed!=="object")parsed={orig:"",trad:txt.trim()};
-    entry.ar=String(parsed.orig||parsed.ar||"").trim(); entry.fr=String(parsed.trad||parsed.fr||"").trim();
+    if(!entry.text)entry.ar=String(parsed.orig||parsed.ar||"").trim();
+    entry.fr=String(parsed.trad||parsed.fr||"").trim();
     entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(normRef).filter(Boolean).slice(0,6):[];
-    if(!entry.fr&&!entry.ar){ // rien d'intelligible : retirer le passage
+    if(!entry.fr&&(entry.text||!entry.ar)){ // rien d'intelligible : retirer le passage
       entry.div.remove();
       const i=entries.indexOf(entry); if(i>=0)entries.splice(i,1);
       countEl.textContent=String(entries.length); markLatest();
@@ -1307,6 +1337,218 @@ async function translate(entry){
       queue.push(entry); pump(); };
     entry.div.append(b);
   }
+}
+
+/* ---------- mode instantané (essai) ----------
+   Au lieu d'envoyer des extraits de 8 à 15 s, le son part en continu vers le modèle de
+   transcription en direct de Gemini (une connexion WebSocket). Le texte revient au fil
+   de la parole ; chaque phrase terminée est traduite aussitôt par le modèle rapide, en
+   texte seul, avec les mêmes consignes (termes arabes, références).
+   Tout échec ramène au mode habituel sans interrompre l'écoute. */
+const LIVE_URL="wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=";
+/* Deux formes d'ouverture, essayées dans l'ordre : celle de la documentation, puis la plus simple. */
+const LIVE_SETUPS=[
+  m=>({model:"models/"+m,generationConfig:{responseModalities:["TEXT"],speechConfig:{voiceConfig:{}}},inputAudioTranscription:{mode:"smart"}}),
+  m=>({model:"models/"+m,generationConfig:{responseModalities:["TEXT"]},inputAudioTranscription:{}})
+];
+const INST_GAP=4500;          // délai minimal entre deux traductions (quota gratuit par minute)
+const INST_PAUSE=1800;        // silence du texte qui clôt une phrase sans ponctuation
+const INST_ROTATE=9*60*1000;  // Google ferme une session au bout de 10 minutes : on la renouvelle avant
+const INST_BACKLOG=240;       // environ 20 s de son gardées pendant une reconnexion
+const inst={active:false,refused:false,conn:null,next:null,variant:0,fails:0,everReady:false,backlog:[],
+  pending:"",interim:"",eaten:0,card:null,lastPieceAt:0,lastInterimAt:0,lastReqAt:0,gap:INST_GAP,
+  peak:0,timer:null,draining:null,rotateAt:0,srcKind:"",trace:[],t0:0};
+function instWanted(){ return instant&&!inst.refused&&!!MODELS.live&&("WebSocket" in window); }
+function listenLabel(){ return inst.active&&inst.conn&&inst.conn.ready?"Écoute · direct":"Écoute…"; }
+/* Journal des échanges avec Google, affiché par le bouton de diagnostic des Réglages. */
+function instLog(t){ const l=((Date.now()-inst.t0)/1000).toFixed(1)+" s  "+String(t).slice(0,170);
+  if(inst.trace.length<8)inst.trace.push(l); else{ inst.trace[8]="…"; inst.trace.push(l); if(inst.trace.length>17)inst.trace.splice(9,1); } }
+
+function instStart(){
+  if(inst.draining)instDrainNow();
+  inst.active=true; inst.fails=0; inst.backlog=[]; inst.peak=0; inst.gap=INST_GAP; inst.everReady=false;
+  inst.pending=""; inst.interim=""; inst.eaten=0; inst.card=null; inst.srcKind=""; inst.trace=[]; inst.t0=Date.now();
+  inst.lastPieceAt=inst.lastInterimAt=Date.now();
+  instConnect(false);
+  clearInterval(inst.timer); inst.timer=setInterval(instTick,400);
+}
+function instConnect(asNext){
+  const c={ws:null,ready:false,dead:false,retired:false,mute:false,at:Date.now(),readyAt:0};
+  try{ c.ws=new WebSocket(LIVE_URL+encodeURIComponent(apiKey)); }
+  catch(e){ if(!asNext)instFail("connexion impossible",false); return; }
+  c.ws.binaryType="arraybuffer";
+  if(asNext)inst.next=c; else inst.conn=c;
+  c.ws.onopen=()=>{ try{ c.ws.send(JSON.stringify({setup:LIVE_SETUPS[inst.variant](MODELS.live)})); }catch(e){} };
+  c.ws.onmessage=ev=>{ if(c.mute)return;
+    let t=ev.data;
+    try{ if(typeof t!=="string")t=new TextDecoder().decode(t); instMessage(c,JSON.parse(t)); }catch(e){} };
+  c.ws.onerror=()=>{};
+  c.ws.onclose=ev=>instClosed(c,ev.code,ev.reason);
+}
+function instMessage(c,m){
+  if(m.setupComplete!==undefined){
+    c.ready=true; c.readyAt=Date.now(); inst.everReady=true; instLog("session ouverte (forme "+(inst.variant+1)+")");
+    if(inst.next===c){ // relais : la nouvelle session prend le son, l'ancienne rend ses derniers mots
+      const old=inst.conn; inst.conn=c; inst.next=null;
+      if(old&&!old.dead){ old.retired=true; try{old.ws.send('{"realtimeInput":{"audioStreamEnd":true}}')}catch(e){}
+        setTimeout(()=>instClose(old),2500); }
+    }
+    if(inst.conn===c){ for(const msg of inst.backlog){ try{c.ws.send(msg)}catch(e){} } inst.backlog=[]; }
+    if(listening&&!pumping)setStatus(listenLabel(),"on");
+    return;
+  }
+  if(m.goAway!==undefined){ instLog("fin de session annoncée"); instRotate(); return; }
+  const sc=m.serverContent;
+  if(!sc){ if(inst.trace.length<8)instLog("autre : "+Object.keys(m).join(", ")); return; }
+  const it=sc.interimInputTranscription, ft=sc.inputTranscription;
+  if(it&&typeof it.text==="string"){
+    if(it.text.length<inst.eaten)inst.eaten=0;
+    inst.interim=it.text.slice(inst.eaten); inst.lastInterimAt=Date.now(); instShow();
+  }
+  let piece="";
+  if(ft&&typeof ft.text==="string"&&ft.text){ piece=ft.text; inst.srcKind="tx"; }
+  else if(inst.srcKind!=="tx"&&sc.modelTurn&&Array.isArray(sc.modelTurn.parts)){
+    piece=sc.modelTurn.parts.map(p=>(p&&!p.thought&&typeof p.text==="string")?p.text:"").join("");
+    if(piece)inst.srcKind="turn";
+  }
+  if(piece||it)instLog(JSON.stringify(sc));
+  else if(inst.trace.length<8)instLog("autre : "+Object.keys(sc).join(", "));
+  if(piece)instPiece(piece);
+  if(sc.turnComplete||sc.generationComplete)inst.eaten=0;
+}
+/* Un morceau de texte définitif. Selon les cas l'API envoie des fragments à mettre bout à
+   bout, ou le texte cumulé depuis le début de la phrase : les deux sont acceptés. */
+function instPiece(text){
+  inst.fails=0; inst.lastPieceAt=Date.now(); inst.interim="";
+  if(inst.eaten){ const k=Math.min(inst.eaten,text.length); text=text.slice(k); inst.eaten-=k; if(!text)return; }
+  const p=inst.pending;
+  if(p&&text.length>p.length&&text.startsWith(p))inst.pending=text;
+  else inst.pending=p+((p&&/[.!?؟…،,;؛:]$/.test(p)&&/^[^\s.,!?؟،؛:;]/.test(text))?" ":"")+text;
+  instShow(); instMaybeFlush(false);
+}
+function instCard(){
+  empty.hidden=true;
+  const t=elapsed, sh=makeCard(t);
+  const entry={text:"",t,ar:"",fr:"",refs:[],arEl:sh.arEl,frEl:sh.frEl,div:sh.div,tries:0};
+  sh.frEl.textContent="Écoute";
+  entries.push(entry); countEl.textContent=String(entries.length);
+  markLatest(); autoscroll(); updateFinishBtn();
+  return entry;
+}
+function instShow(){
+  const txt=(inst.pending+" "+inst.interim).trim(); if(!txt)return;
+  if(!inst.card)inst.card=instCard();
+  setOrig(inst.card.arEl,txt);
+}
+function instDropCard(){
+  const e=inst.card; inst.card=null; if(!e)return;
+  e.div.remove(); const i=entries.indexOf(e); if(i>=0)entries.splice(i,1);
+  countEl.textContent=String(entries.length); markLatest();
+  if(!entries.length)empty.hidden=false;
+  updateFinishBtn();
+}
+/* Où couper le texte en attente ? Renvoie la longueur du passage prêt, 0 s'il faut attendre. */
+function instCut(txt){
+  const last=(re)=>{ let i=0,m; while((m=re.exec(txt)))i=m.index+m[0].length; return i; };
+  let i=last(/[.!?؟۔…]+["»”)]?(?=\s|$)/g); if(i>=40)return i;      // fin de phrase
+  if(txt.length>=90){ i=last(/[،,;؛:](?=\s|$)/g); if(i>=45)return i; }  // à défaut, une virgule
+  if(txt.length>=170){ i=txt.lastIndexOf(" "); return i>=60?i:txt.length; } // à défaut, un mot entier
+  return 0;
+}
+function instMaybeFlush(force){
+  const now=Date.now(), fin=inst.pending.replace(/^\s+/,""), tail=inst.interim.trim();
+  let seg="", rest="";
+  if(force){ seg=(fin+(tail?" "+tail:"")).trim(); inst.interim=""; inst.eaten=0; }
+  else{
+    if(pumping||queue.length||now-inst.lastReqAt<inst.gap)return; // une traduction à la fois, espacées
+    const quiet=now-Math.max(inst.lastPieceAt,inst.lastInterimAt)>=INST_PAUSE;
+    let i=0;
+    if(quiet&&!tail&&fin.trim().length>=8)i=fin.length;
+    else i=instCut(fin);
+    if(i){ seg=fin.slice(0,i).trim(); rest=fin.slice(i); }
+    else if(tail&&((quiet&&now-inst.lastInterimAt>=INST_PAUSE*2&&(fin+tail).length>=8)||(fin.length+tail.length>=260))){
+      // le texte provisoire tarde à être confirmé : on le traduit tel quel, et on sautera
+      // ces caractères quand leur version définitive arrivera
+      seg=(fin+" "+tail).trim(); inst.eaten+=inst.interim.length; inst.interim="";
+    }
+    else return;
+  }
+  inst.pending=rest;
+  if(!seg){ if(force)instDropCard(); return; }
+  const entry=inst.card||instCard(); inst.card=null;
+  entry.text=seg; entry.ar=seg; setOrig(entry.arEl,seg);
+  entry.frEl.className="fr pending"; entry.frEl.textContent="Traduction";
+  inst.lastReqAt=now; queue.push(entry); pump();
+  if(rest.trim())instShow();
+}
+/* Le son d'un bloc : amplifié comme en mode habituel (voix lointaine), ramené à 16 kHz,
+   codé en PCM 16 bits puis envoyé. Pendant une reconnexion il attend dans une file. */
+function instAudio(d,r,floor){
+  inst.peak=Math.max(r,inst.peak*0.9995);
+  const g=Math.max(1,Math.min(GAIN_MAX,TARGET_LEVEL/Math.max(inst.peak,floor*5,1e-5)));
+  const ds=downsample(d,ctx.sampleRate,TARGET_HZ), pcm=new Int16Array(ds.length);
+  for(let i=0;i<ds.length;i++){ const s=Math.max(-1,Math.min(1,ds[i]*g)); pcm[i]=s<0?s*0x8000:s*0x7FFF; }
+  const msg='{"realtimeInput":{"audio":{"data":"'+b64(pcm.buffer)+'","mimeType":"audio/pcm;rate=16000"}}}';
+  const c=inst.conn;
+  if(c&&c.ready&&!c.dead&&c.ws.readyState===1){ try{c.ws.send(msg)}catch(e){} }
+  else{ inst.backlog.push(msg); if(inst.backlog.length>INST_BACKLOG)inst.backlog.shift(); }
+}
+function instClose(c){ if(!c)return; c.mute=true; c.retired=true; c.dead=true; try{c.ws.close()}catch(e){} }
+function instRotate(){
+  if(!inst.active||inst.next)return;
+  inst.rotateAt=Date.now(); instConnect(true);
+}
+function instTick(){
+  if(!inst.active)return;
+  instMaybeFlush(false);
+  const c=inst.conn, now=Date.now();
+  if(!c||c.dead)return;
+  if(c.ready&&now-c.readyAt>INST_ROTATE&&now-inst.rotateAt>8000)instRotate();
+  if(!c.ready&&now-c.at>10000)instClosed(c,1006,"pas de réponse en 10 s");
+  else if(c.ready&&c.ws.bufferedAmount>1500000)instClosed(c,1006,"connexion trop lente");
+  const n=inst.next; if(n&&!n.ready&&now-n.at>10000)instClosed(n,1006,"");
+}
+function instClosed(c,code,reason){
+  if(c.dead)return; c.dead=true; c.mute=true; try{c.ws.close()}catch(e){}
+  if(c.retired)return;
+  const why="code "+code+(reason?" : "+String(reason).slice(0,160):"");
+  instLog("connexion fermée ("+why+")");
+  if(c===inst.next){ inst.next=null; return; }            // relais manqué : nouvel essai plus tard
+  if(c!==inst.conn||!inst.active)return;
+  if(inst.interim){ inst.pending+=" "+inst.interim; inst.interim=""; } inst.eaten=0; // ne pas perdre les derniers mots
+  if(!c.ready&&!inst.everReady){
+    if(inst.variant<LIVE_SETUPS.length-1&&code!==1006){ inst.variant++; instConnect(false); return; }
+    instFail(why,code!==1006); return;
+  }
+  if(++inst.fails>3){ instFail("connexion perdue",false); return; }
+  setTimeout(()=>{ if(inst.active&&inst.conn===c)instConnect(false); },300*inst.fails);
+}
+/* Abandon : on traduit ce qui était en attente, puis le découpage habituel prend la suite. */
+function instFail(reason,permanent){
+  if(!inst.active)return;
+  inst.active=false; clearInterval(inst.timer); if(permanent)inst.refused=true;
+  instClose(inst.conn); instClose(inst.next); inst.conn=inst.next=null; inst.backlog=[];
+  instMaybeFlush(true);
+  buf=[]; bufSamples=0; chunkStartT=elapsed; quietMs=0; speechSeen=false; chunkLv=[];
+  chunkDeadline=Date.now()+MAX_SECS*1000;
+  if(listening&&!pumping)setStatus(listenLabel(),"on");
+  showBanner("Mode instantané indisponible ("+reason+"). La traduction continue en mode habituel.","warn",true);
+}
+/* Pause ou fin : on annonce la fin du son, on laisse 1,5 s aux derniers mots, puis on traduit le reste. */
+function instStop(){
+  inst.active=false; clearInterval(inst.timer); inst.backlog=[];
+  instClose(inst.next); inst.next=null;
+  const c=inst.conn;
+  if(c&&c.ready&&!c.dead){
+    c.retired=true; try{c.ws.send('{"realtimeInput":{"audioStreamEnd":true}}')}catch(e){}
+    inst.draining=setTimeout(instDrainNow,1500);
+  }else instDrainNow();
+}
+function instDrainNow(){
+  clearTimeout(inst.draining); inst.draining=null;
+  instMaybeFlush(true);
+  instClose(inst.conn); inst.conn=null;
+  saveSession();
 }
 
 /* ---------- onglets, historique ---------- */
@@ -1559,6 +1801,8 @@ $("sizeSeg").addEventListener("click",e=>{ const b=e.target.closest("button"); i
 $("arSwitch").onclick=()=>{ showAr=!showAr; persist(); applySettings(); };
 $("termSwitch").onclick=()=>{ keepTerms=!keepTerms; persist(); applySettings(); };
 $("dbgSwitch").onclick=()=>{ micInfo=!micInfo; persist(); applySettings(); if(listening)quietCheck(); };
+$("instSwitch").onclick=()=>{ instant=!instant; inst.refused=false; persist(); applySettings();
+  if(listening)showBanner("Le changement de mode s'appliquera à la prochaine reprise de l'écoute."); };
 
 /* Test du micro : mesure pendant 8 s le bruit de fond, le niveau de la voix et l'écart
    entre les deux, avec les réglages réellement appliqués par le téléphone. */
@@ -1602,16 +1846,17 @@ $("micTestBtn").onclick=async function(){
 
 /* ---------- diagnostic : le mode « flux continu » de Gemini est-il ouvert à cette clé ? ----------
    Ne fait qu'ouvrir puis refermer une session, sans envoyer d'audio. */
-function tryLive(model){
+function tryLive(model,setup){
   return new Promise(res=>{
     let done=false, ws=null, timer=null;
     const end=r=>{ if(done)return; done=true; clearTimeout(timer); try{ws&&ws.close()}catch(e){} res(r); };
     try{ ws=new WebSocket("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key="+encodeURIComponent(apiKey)); }
     catch(e){ end("connexion impossible"); return; }
     timer=setTimeout(()=>end("pas de réponse en 10 s"),10000);
-    ws.onopen=()=>{ ws.send(JSON.stringify({setup:{model:"models/"+model,
+    ws.onopen=()=>{ ws.send(JSON.stringify({setup:setup||{model:"models/"+model,
       generationConfig:{responseModalities:["AUDIO"]},inputAudioTranscription:{},outputAudioTranscription:{}}})); };
-    ws.onmessage=async ev=>{ let t=ev.data; try{ if(t instanceof Blob)t=await t.text(); }catch(e){}
+    ws.onmessage=async ev=>{ let t=ev.data;
+      try{ if(t instanceof Blob)t=await t.text(); else if(typeof t!=="string")t=new TextDecoder().decode(t); }catch(e){}
       if(String(t).includes("setupComplete"))end("OK, session ouverte"); };
     ws.onclose=ev=>end("refusée (code "+ev.code+(ev.reason?" : "+String(ev.reason).slice(0,200):"")+")");
     ws.onerror=()=>{};
@@ -1629,13 +1874,15 @@ $("diagBtn").onclick=async function(){
         .map(m=>String(m.name||"").replace(/^models\//,""));
       lines.push("Modèles en flux continu visibles avec ta clé ("+live.length+") :");
       lines.push(live.length?live.join("\n"):"aucun");
-      const picks=[]; const tr=live.find(n=>/translate/i.test(n)); if(tr)picks.push(tr);
-      const gen=live.find(n=>!/translate/i.test(n)); if(gen)picks.push(gen);
-      for(const m of picks){
-        lines.push("","Ouverture d'une session, "+m+" :");
+      const tx=live.filter(n=>/transcribe/i.test(n)).sort().reverse()[0];
+      if(!tx)lines.push("","Aucun modèle de transcription en direct : le mode instantané n'est pas possible avec cette clé.");
+      else for(let v=0;v<LIVE_SETUPS.length;v++){
+        lines.push("","Mode instantané, "+tx+", forme "+(v+1)+" :");
         out.textContent=lines.join("\n")+"\n…";
-        lines.push(await tryLive(m));
+        const res=await tryLive(tx,LIVE_SETUPS[v](tx)); lines.push(res);
+        if(/^OK/.test(res))break;
       }
+      if(inst.trace.length)lines.push("","Dernière écoute en mode instantané :",...inst.trace);
       lines.push("","Traduction en direct : "+MODELS.lite,"Résumé : "+MODELS.full+" (repli sur le modèle de traduction s'il est refusé)");
     }
   }catch(e){ lines.push("Erreur réseau pendant le test."); }
