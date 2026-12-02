@@ -698,7 +698,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=45; // à augmenter à chaque publication : sert à détecter une copie périmée
+const APP_VERSION=46; // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* lite : traduction en direct (rapide, large quota gratuit). full : résumé seulement,
@@ -717,9 +717,19 @@ function gfetch(path,k,body){
 /* Les modèles récents « réfléchissent » avant de répondre, ce qui rallonge l'attente sans
    rien apporter à une traduction ou à un résumé. On demande le niveau le plus bas ; si un
    modèle refuse ce réglage, on le retient et on ne le lui envoie plus. */
+/* Quota gratuit relevé sur le compte : 500 demandes par jour pour le modèle rapide, 20 pour
+   celui du résumé. L'app compte les siennes pour garder de quoi traduire jusqu'au bout. */
+const DAY_LITE=500, DAY_FULL=20, LITE_KEEP=60; // les 60 dernières sont réservées à la traduction
+let day={d:"",n:{}};
+const dayKey=()=>{ try{ return new Date().toLocaleDateString("en-CA",{timeZone:"America/Los_Angeles"}); }catch(e){ return new Date().toISOString().slice(0,10); } };
+function dayLoad(){ const k=dayKey(); if(day.d===k)return;
+  try{ const o=JSON.parse(localStorage.getItem("tk-day")||"null"); day=(o&&o.d===k&&o.n)?o:{d:k,n:{}}; }catch(e){ day={d:k,n:{}}; } }
+function dayCount(model){ dayLoad(); day.n[model]=(day.n[model]||0)+1; try{localStorage.setItem("tk-day",JSON.stringify(day))}catch(e){} }
+function dayUsed(model){ dayLoad(); return day.n[model]||0; }
 let noThink={}; try{ noThink=JSON.parse(localStorage.getItem("tk-nothink")||"{}")||{}; }catch(e){}
 async function gen(model,body,level){
   const path="models/"+model+":generateContent";
+  dayCount(model);
   if(level&&!noThink[model]){
     const b=Object.assign({},body,{generationConfig:Object.assign({},body.generationConfig,{thinkingConfig:{thinkingLevel:level}})});
     const r=await gfetch(path,apiKey,b);
@@ -727,6 +737,7 @@ async function gen(model,body,level){
     const t=await r.clone().text().catch(()=>"");
     if(!/thinking/i.test(t))return r;
     noThink[model]=1; try{localStorage.setItem("tk-nothink",JSON.stringify(noThink))}catch(e){}
+    dayCount(model);
   }
   return gfetch(path,apiKey,body);
 }
@@ -1039,7 +1050,7 @@ function stopListening(){
   if(inst.active)instStop();
   if(bufSamples>TARGET_HZ) flushChunkFinal();
   buf=[]; bufSamples=0;
-  pump();
+  pump(); refPump();
   stopTimer(); dropWake(); clearInterval(progTick); clearInterval(watchdog);
   progressWrap.hidden=true; micCaption.hidden=false;
   micCaption.textContent=entries.length?"En pause · appuie sur le micro pour reprendre":"Appuie sur le micro pour démarrer la traduction en direct";
@@ -1411,8 +1422,9 @@ async function genSummary(list,dl){
   let r;
   try{
     // au-delà de 20 s, ou si ce modèle est refusé, le modèle rapide prend le relais
-    r=await Promise.race([call(MODELS.full,"low"),sleep(20000).then(()=>null)]);
-    if((!r||(!r.ok&&r.status!==429))&&MODELS.full!==MODELS.lite){ used=MODELS.lite; r=await call(MODELS.lite,"minimal"); }
+    // le modèle soigné n'a droit qu'à 20 demandes par jour : au-delà, ou s'il tarde ou refuse, le rapide prend le relais
+    r=dayUsed(MODELS.full)>=DAY_FULL?null:await Promise.race([call(MODELS.full,"low"),sleep(20000).then(()=>null)]);
+    if((!r||!r.ok)&&MODELS.full!==MODELS.lite){ used=MODELS.lite; r=await call(MODELS.lite,"minimal"); }
   }catch(e){ throw {msg:"Résumé impossible : pas de connexion."}; }
   if(!r) throw {msg:"Résumé non généré : pas de réponse."};
   if(r.status===429) throw {msg:"Résumé non généré : limite de l'API atteinte. Réessaie dans une minute."};
@@ -1646,7 +1658,7 @@ const instSetups=()=>inst.engine==="tr"?TR_SETUPS:LIVE_SETUPS;
 const instModel=()=>inst.engine==="tr"?MODELS.liveTr:MODELS.live;
 /* Paragraphes de la traduction directe : fermés sur un silence du texte, une fin de phrase, ou la taille maximale. */
 const FLOW_PAUSE=1800, FLOW_MIN=60, FLOW_SENT=200, FLOW_MAX=420, FLOW_IDLE=4000;
-const INST_GAP=4500;          // délai minimal entre deux traductions (quota gratuit par minute)
+const INST_GAP=6000;          // délai minimal entre deux traductions (quota gratuit : 15 par minute, 500 par jour)
 const INST_PAUSE=1800;        // sans nouveau texte pendant ce délai, un court segment part quand même
 const INST_MIN=25;            // en dessous, un segment attend la suite pour ne pas gaspiller une demande
 /* Un paragraphe réunit plusieurs segments de parole : la phrase n'est plus hachée en lignes
@@ -2061,27 +2073,39 @@ function flowOut(text){
   flowRender(e);
 }
 /* Références d'un paragraphe terminé : demandées à part, sans retarder l'affichage. */
-const refQ=[]; let refBusy=false, refLast=0;
+const refQ=[]; let refBusy=false, refLast=0, refStop=false;
+const REF_EVERY=30000, REF_BATCH=6; // une demande toutes les 30 s au plus, pour plusieurs paragraphes à la fois
 async function refPump(){
   if(refBusy)return; refBusy=true;
   while(refQ.length){
-    const e=refQ.shift(); if(!entries.includes(e))continue;
-    const wait=5000-(Date.now()-refLast); if(wait>0&&!finishing)await sleep(wait); // à la fin, on ne fait pas attendre
+    // le quota du jour est presque épuisé : on le garde pour la traduction
+    if(dayUsed(MODELS.lite)>=DAY_LITE-LITE_KEEP){
+      if(!refStop){ refStop=true; incident("quota du jour presque épuisé : recherche des références suspendue"); }
+      refQ.length=0; break; }
+    refStop=false;
+    // pendant l'écoute on regroupe ; à la pause ou à la fin, on envoie tout de suite ce qui attend
+    if(listening&&!finishing){ const since=Date.now()-refLast;
+      if(since<(refQ.length>=REF_BATCH?12000:REF_EVERY)){ await sleep(1000); continue; } }
+    const batch=refQ.splice(0,REF_BATCH).filter(e=>entries.includes(e)); if(!batch.length)continue;
     refLast=Date.now();
     try{
-      const p=promptParts(e);
+      const p=promptParts(batch[0]);
       const r=await gen(MODELS.lite,{contents:[{parts:[{text:
-        "Voici un passage d'un sermon du vendredi (khutba) : sa transcription automatique, qui peut contenir des erreurs, et sa traduction.\n"
-        +(e.ar?"\nTranscription :\n"+e.ar+"\n":"")+"\nTraduction :\n"+e.fr+"\n"
-        +'\nRéponds UNIQUEMENT avec un objet JSON : {"refs": []}. '+p.refs}]}],
+        "Voici des passages numérotés d'un sermon du vendredi (khutba). Pour chacun : sa transcription automatique, qui peut contenir des erreurs, et sa traduction.\n"
+        +batch.map((e,k)=>"\n["+(k+1)+"]\n"+(e.ar?"Transcription : "+e.ar+"\n":"")+"Traduction : "+e.fr+"\n").join("")
+        +'\nRéponds UNIQUEMENT avec un objet JSON : {"passages": [{"n": 1, "refs": []}]}, avec une entrée par passage. '+p.refs}]}],
         generationConfig:{temperature:0,response_mime_type:"application/json"}},"minimal");
-      if(r.status===429){ stat.lim++; if(!finishing)await sleep(20000); continue; }
+      if(r.status===429){ stat.lim++; if(listening&&!finishing){ refQ.unshift(...batch); await sleep(30000); } continue; }
       if(!r.ok)continue;
       const parsed=replyJSON(await r.json());
-      const refs=Array.isArray(parsed.refs)?parsed.refs.map(normRef).filter(Boolean):[];
-      if(!refs.length||!entries.includes(e))continue;
-      mergeRefs(e.refs,refs); markDup(e,entries); addRefs(e.div,e.refs); saveSession();
-      qVerify(e,entries).then(ok=>{ if(ok&&entries.includes(e)){ addRefs(e.div,e.refs); saveSession(); } });
+      const list=Array.isArray(parsed.passages)?parsed.passages:(Array.isArray(parsed.refs)&&batch.length===1?[{n:1,refs:parsed.refs}]:[]);
+      for(const it of list){
+        const e=batch[(parseInt(it&&it.n,10)||0)-1]; if(!e||!entries.includes(e))continue;
+        const refs=Array.isArray(it.refs)?it.refs.map(normRef).filter(Boolean):[]; if(!refs.length)continue;
+        mergeRefs(e.refs,refs); markDup(e,entries); addRefs(e.div,e.refs);
+        qVerify(e,entries).then(ok=>{ if(ok&&entries.includes(e)){ addRefs(e.div,e.refs); saveSession(); } });
+      }
+      saveSession();
     }catch(err){}
   }
   refBusy=false;
@@ -2460,6 +2484,7 @@ $("diagBtn").onclick=async function(){
       lines.push("","Traduction en direct : "+MODELS.lite,"Résumé : "+MODELS.full+" (repli sur le modèle de traduction s'il est refusé)");
     }
   }catch(e){ lines.push("Erreur réseau pendant le test."); }
+  lines.push("","Demandes d'aujourd'hui depuis cet appareil : "+dayUsed(MODELS.lite)+" / "+DAY_LITE+" pour le modèle rapide, "+dayUsed(MODELS.full)+" / "+DAY_FULL+" pour le modèle du résumé");
   lines.push("","Version "+APP_VERSION);
   out.textContent=lines.join("\n"); this.disabled=false; $("diagCopyRow").hidden=false;
 };
