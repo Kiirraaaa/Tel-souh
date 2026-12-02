@@ -453,6 +453,7 @@ details.more[open]>summary::after{transform:rotate(180deg)}
 #keyErr2:empty{display:none}
 
 #micOut{margin-bottom:12px!important}
+#micHideRow{margin-top:0;margin-bottom:12px}
 #diagOut,#micOut{white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--muted);background:var(--card);
   border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0 0;
   user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
@@ -811,9 +812,10 @@ details.more[open]>summary::after{transform:rotate(180deg)}
       <summary>Aide et diagnostic</summary>
       <div class="actions"><button id="micTestBtn">Tester le micro (8 secondes)</button></div>
       <pre id="micOut" hidden></pre>
+      <div class="actions" id="micHideRow" hidden><button id="micHide">Masquer le résultat</button></div>
       <div class="actions"><button id="diagBtn">Lancer le diagnostic</button></div>
       <pre id="diagOut" hidden></pre>
-      <div class="actions" id="diagCopyRow" hidden><button id="diagCopy">Copier le résultat</button></div>
+      <div class="actions" id="diagCopyRow" hidden><button id="diagCopy">Copier le résultat</button><button id="diagHide">Masquer</button></div>
       <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
       <details class="credits">
         <summary>Coran, hadiths et traductions</summary>
@@ -883,7 +885,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=61;
+const APP_VERSION=62;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -1138,6 +1140,7 @@ function statLines(){
   if(stat.inc&&stat.inc.length)L.push("Incidents ("+stat.inc.length+") :",...stat.inc.map(x=>"  "+x));
   else if(stat.audioS)L.push("Incidents : aucun");
   if(stat.ayah)L.push("Versets et hadiths reconnus par l'app, sans demande à Google : "+stat.ayah);
+  if(stat.cuts)L.push("Micro interrompu par le téléphone puis repris tout seul : "+stat.cuts+" fois ("+stat.cutS+" s non écoutées)");
   if(stat.sumMs)L.push("Dernier résumé : "+sec(stat.sumMs)+" ("+stat.sumModel+")");
   if(stat.gapDb.length)L.push("Écart voix/creux dans les extraits : moyenne "+avg(stat.gapDb).toFixed(0)+" dB, minimum "+Math.min(...stat.gapDb)+" dB");
   return L;
@@ -1165,12 +1168,38 @@ function checkAudio(){
   if(ctx&&ctx.state!=="running")ctx.resume().catch(()=>{});
   if(Date.now()-lastAudioAt>6000)interrupted();
 }
+/* Le téléphone coupe le micro d'une app web dès qu'elle n'est plus au premier plan (appel,
+   centre de contrôle, autre app) : aucun code ne peut l'empêcher. En revanche l'écoute reprend
+   d'elle-même au retour dans l'app, sans avoir à toucher le micro. */
+let resumeUntil=0, resumeTimer=null, resumeStreak=0, resumeFails=0, cutAt=0;
+function resumeCancel(){ resumeUntil=0; cutAt=0; resumeStreak=resumeFails=0; clearTimeout(resumeTimer); }
 function interrupted(){
   if(!listening)return;
-  stopListening();
-  showBanner("⏸ L'écoute a été interrompue (appel, verrouillage ou autre app). Appuie sur le micro pour reprendre.","warn",true);
+  resumeStreak=Date.now()-listenStartAt<15000?resumeStreak+1:0; // reprises aussitôt recoupées
+  if(!cutAt)cutAt=Date.now();
+  stopListening(); incident("micro interrompu par le téléphone");
+  if(resumeStreak>=5){ resumeCancel();
+    showBanner("⏸ L'écoute a été interrompue et n'a pas pu reprendre seule. Appuie sur le micro pour reprendre.","warn",true); return; }
+  resumeUntil=Date.now()+15*60000;
+  showBanner("⏸ Écoute interrompue par le téléphone (appel, centre de contrôle, autre app). Elle reprend dès ton retour dans l'app.","warn",true);
+  clearTimeout(resumeTimer); resumeTimer=setTimeout(tryResume,1500);
 }
+async function tryResume(){
+  clearTimeout(resumeTimer);
+  if(!resumeUntil||listening||starting||finishing)return;
+  if(Date.now()>resumeUntil){ resumeCancel(); return; }
+  if(document.visibilityState!=="visible")return;                 // le retour dans l'app relancera
+  await startListening();
+  if(listening){ const secs=Math.max(1,Math.round((Date.now()-cutAt)/1000)); cutAt=0; resumeFails=0; resumeUntil=0;
+    stat.cuts=(stat.cuts||0)+1; stat.cutS=(stat.cutS||0)+secs; statSave();
+    showBanner("▶ Écoute reprise automatiquement après "+secs+" s d'interruption.","warn"); setTimeout(()=>hideBanner(),6000); return; }
+  if(++resumeFails>=5){ resumeCancel(); return; }                 // le message d'erreur du micro reste affiché
+  resumeTimer=setTimeout(tryResume,4000);
+}
+window.addEventListener("focus",()=>{ if(resumeUntil&&!listening)tryResume(); });
+window.addEventListener("pageshow",()=>{ if(resumeUntil&&!listening)tryResume(); });
 document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible"&&resumeUntil&&!listening){ tryResume(); return; }
   if(document.visibilityState!=="visible"||!listening)return;
   if(!wakeLock)grabWake();
   lastAudioAt=Date.now(); // délai de grâce pour laisser le micro repartir
@@ -1326,7 +1355,8 @@ function b64(buf){
 }
 
 /* ---------- passages ---------- */
-micBtn.addEventListener("click",()=>{ if(finishing||starting)return; listening?stopListening():startListening(); });
+micBtn.addEventListener("click",()=>{ if(finishing||starting)return; resumeCancel(); // un appui sur le micro reprend la main
+  listening?stopListening():startListening(); });
 
 /* Texte original : écriture arabe de droite à gauche en Amiri, le reste de gauche à droite. */
 function setOrig(el,text){
@@ -1923,7 +1953,7 @@ async function summarizeLater(s){
   if(histShown===id&&!viewHist.hidden)showHistDetail(s,note);
 }
 async function finishKhutba(){
-  finishing=true; finishBtn.disabled=true; finishBtn.textContent="Finalisation…";
+  resumeCancel(); finishing=true; finishBtn.disabled=true; finishBtn.textContent="Finalisation…";
   if(listening)stopListening();
   updateFinishBtn();
   feed.querySelectorAll(".entry .retry").forEach(b=>b.click()); // dernier essai pour les passages restés en erreur
@@ -3089,8 +3119,10 @@ $("instSwitch").onclick=()=>{ instant=!instant; inst.refused=false; inst.trRefus
 
 /* Test du micro : mesure pendant 8 s le bruit de fond, le niveau de la voix et l'écart
    entre les deux, avec les réglages réellement appliqués par le téléphone. */
+$("micHide").onclick=()=>{ $("micOut").hidden=true; $("micHideRow").hidden=true; };
+$("diagHide").onclick=()=>{ $("diagOut").hidden=true; $("diagCopyRow").hidden=true; };
 $("micTestBtn").onclick=async function(){
-  const out=$("micOut"); out.hidden=false;
+  const out=$("micOut"); out.hidden=false; $("micHideRow").hidden=false;
   if(listening){ out.textContent="Mets d'abord l'écoute en pause."; return; }
   const AC=window.AudioContext||window.webkitAudioContext;
   if(!navigator.mediaDevices||!AC){ out.textContent="Ce navigateur ne permet pas la prise de son."; return; }
