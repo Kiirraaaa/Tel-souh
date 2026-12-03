@@ -943,7 +943,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=66;
+const APP_VERSION=67;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -2029,9 +2029,12 @@ async function genSummary(list,dl){
     // le modèle soigné n'a droit qu'à 20 demandes par jour : au-delà, ou s'il tarde ou refuse, le rapide prend le relais
     r=dayUsed(MODELS.full)>=DAY_FULL?null:await Promise.race([call(MODELS.full,"low"),sleep(20000).then(()=>null)]);
     if((!r||!r.ok)&&MODELS.full!==MODELS.lite){ used=MODELS.lite; r=await call(MODELS.lite,"minimal"); }
+    // 500, 502, 503 : les serveurs de Google sont saturés un instant ; deux nouveaux essais espacés suffisent le plus souvent
+    for(const wait of [3000,8000]){ if(!r||r.ok||r.status<500)break; await sleep(wait); used=MODELS.lite; r=await call(MODELS.lite,"minimal"); }
   }catch(e){ throw {msg:"Résumé impossible : pas de connexion."}; }
   if(!r) throw {msg:"Résumé non généré : pas de réponse."};
   if(r.status===429) throw {msg:"Résumé non généré : limite de l'API atteinte. Réessaie dans une minute."};
+  if(r.status>=500) throw {msg:"Résumé non généré : les serveurs de Google sont saturés pour l'instant (erreur "+r.status+"). Réessaie dans une minute."};
   if(!r.ok) throw {msg:"Résumé non généré (erreur "+r.status+")."};
   const j=await r.json();
   const out=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("").trim();
