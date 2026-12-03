@@ -32,3 +32,25 @@ pour Muslim, 42 sur 42 et 40 sur 40 pour les deux petits recueils ; les autres r
 Le traducteur n'est pas indiqué par la base, et le texte paraît dérivé des traductions anglaises.
 L'app le présente donc comme une traduction non officielle. Droits à vérifier avant toute diffusion
 publique, comme pour l'anglais.
+
+## HadeethEnc : hadiths traduits et expliqués
+
+Dossier `enc/` : les 1 790 hadiths disponibles en français sur [HadeethEnc.com](https://hadeethenc.com/fr/home)
+(Encyclopédie des paroles prophétiques traduites), récupérés par son interface publique : texte
+arabe (`ar-N.json`), traduction française relue (`fr-N.json`), explication et enseignements
+(`ex-N.json`), thèmes, attribution et degré d'authenticité (`meta.json`). C'est la source de
+référence de l'app pour le français ; elle est citée partout où son texte est affiché.
+
+`enc/link.json` relie nos hadiths aux siens, par comparaison des textes arabes (part des mots du
+matn retrouvée chez nous, pondérée par leur rareté, et ordre des mots) :
+
+- niveau 2, même texte : 1 221 de nos hadiths (527 de Riyad as-Salihin, 376 d'al-Bukhari, 270 de
+  Muslim, 37 d'an-Nawawi, 11 qudsi). L'app affiche alors la traduction de HadeethEnc. Un hadith
+  nettement plus long que celui de HadeethEnc n'entre pas dans ce niveau : la traduction n'en
+  couvrirait qu'une partie ;
+- niveau 1, même hadith dans une version proche ou plus longue : 1 413 de nos hadiths. L'app garde
+  sa propre traduction et renvoie à la version expliquée, sans la présenter comme la traduction du texte.
+
+463 hadiths de HadeethEnc ne figurent dans aucun de nos cinq recueils (ils viennent d'autres
+recueils : Abû Dâwud, at-Tirmidhî, Ahmad…). Ils se lisent dans l'onglet Hadiths, mais ne font pas
+encore partie de l'index de reconnaissance.
