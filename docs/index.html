@@ -1006,7 +1006,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=72;
+const APP_VERSION=73;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -2092,16 +2092,29 @@ function sumClean(t){
 /* Dans le résumé, « Coran 38:49-51 » se touche : la sourate s'ouvre à ce verset dans l'onglet Coran.
    Le mot « Coran » est reconnu dans les langues de traduction ; un numéro impossible reste du texte. */
 const SUM_REF=/((?:Al-)?(?:Coran|Corán|Quran|Qur['’]an|Kur['’]an|Kuran|Koran|Коран))\s+(\d{1,3})\s*:\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?/gi;
+/* Même chose pour un hadith : « Sahih Muslim n° 190 a » ouvre l'onglet Hadiths. Le « n° » est exigé,
+   pour ne pas prendre un simple nom de recueil pour une référence. */
+const SUM_HAD=[["bukhari","(?:Sah[iî]h\\s+)?(?:al[-\\s])?B(?:u|ou)kh[aâ]r[iîy]"],["muslim","(?:Sah[iî]h\\s+)?M(?:u|ou)slim"],
+  ["riyad","Riy[aâ]dh?\\s+a[sl][-\\s]S[aâ]lih[iî]ne?"],["nawawi","(?:(?:Les\\s+)?40\\s+hadiths\\s+d['’])?an[-\\s]Nawaw[iî]"],["qudsi","(?:40\\s+)?hadiths?\\s+qudsi"]]
+  .map(([col,re])=>[col,new RegExp("("+re+")[,\\s]*(?:n[°ºo]\\.?|numéro|#)\\s*(\\d{1,4}(?:\\s?[a-z](?![a-zà-ÿ]))?)","gi")]);
+async function hadGoNum(col,num){ // « 190 a », « 190a » ou « 190 » : le hadith portant ce numéro
+  const c=await hGet(col), i=c?hadFind(c,num):-1; if(i<0)return;
+  hFrom=curTab==="hist"?"hist":"live"; hStack=[]; hOrd(c); setTab("hadith",true); hadOne(col,i,"home");
+}
 function sumFill(el,text){
-  let last=0, m; SUM_REF.lastIndex=0;
-  while((m=SUM_REF.exec(text))){
-    const num=+m[2], v=+m[3];
-    if(!(num>=1&&num<=114&&v>=1&&v<=Q_CNT[num-1]))continue;
-    if(m.index>last)el.append(document.createTextNode(text.slice(last,m.index)));
-    const a=document.createElement("a"); a.className="sumRef"; a.href="#"; a.setAttribute("role","button"); a.textContent=m[0];
-    a.onclick=ev=>{ ev.preventDefault(); quranGo(num,v); };
-    el.append(a); last=m.index+m[0].length;
-  }
+  const found=[]; let m; SUM_REF.lastIndex=0;
+  while((m=SUM_REF.exec(text))){ const num=+m[2], v=+m[3];
+    if(num>=1&&num<=114&&v>=1&&v<=Q_CNT[num-1])found.push([m.index,m[0],()=>quranGo(num,v)]); }
+  for(const [col,re] of SUM_HAD){ re.lastIndex=0;
+    while((m=re.exec(text))){ const n=m[2];
+      const c=HX&&HX.cols.find(x=>x.id===col); if(c&&hadFind(c,n)<0)continue; // numéro inconnu du recueil : simple texte
+      found.push([m.index,m[0],()=>hadGoNum(col,n)]); } }
+  found.sort((a,b)=>a[0]-b[0]); let last=0;
+  for(const [at,str,go] of found){ if(at<last)continue;
+    if(at>last)el.append(document.createTextNode(text.slice(last,at)));
+    const a=document.createElement("a"); a.className="sumRef"; a.href="#"; a.setAttribute("role","button"); a.textContent=str;
+    a.onclick=ev=>{ ev.preventDefault(); go(); };
+    el.append(a); last=at+str.length; }
   if(last<text.length)el.append(document.createTextNode(text.slice(last)));
 }
 /* Résumé mis en forme : le thème en tête, les rubriques en petites capitales, une puce par idée. */

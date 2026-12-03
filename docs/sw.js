@@ -1,4 +1,4 @@
-const CACHE = "tarjama-v72";
+const CACHE = "tarjama-v73";
 // Textes du Coran et des hadiths : gardés à part, pour de bon. Une fois téléchargés, ils sont
 // servis depuis le téléphone, sans rien demander au réseau : ni une connexion lente ni une mise
 // à jour de l'app ne les font recharger. À renommer seulement si ces fichiers sont régénérés.
