@@ -748,8 +748,10 @@ details.more[open]>summary::after{transform:rotate(180deg)}
         <p><b>1.</b> Copie le message que ton frère t'a envoyé.<br><b>2.</b> Touche « Coller le message » : l'iPhone affiche une petite bulle « Coller », touche-la pour confirmer.</p>
         <div class="impActs"><button id="impPaste" class="gold">Coller le message</button><button id="impCancel">Annuler</button></div>
         <div id="impMsg"></div>
-        <textarea id="impText" rows="4" placeholder="Ou colle le message ici à la main" aria-label="Message reçu"></textarea>
-        <div class="impActs"><button id="impOk">Importer ce texte</button></div>
+        <div id="impManual" hidden>
+          <textarea id="impText" rows="4" placeholder="Colle le message ici : appui long, puis « Coller »" aria-label="Message reçu"></textarea>
+          <div class="impActs"><button id="impOk">Importer ce texte</button></div>
+        </div>
       </div>
       <p id="histHint" hidden>Glisse une khutba vers la gauche, ou reste appuyé dessus, pour la supprimer.</p>
       <div id="histList"></div>
@@ -3001,14 +3003,16 @@ function importShared(text,strict){
 async function clipText(){ try{ return (navigator.clipboard&&navigator.clipboard.readText)?await navigator.clipboard.readText():""; }catch(e){ return ""; } }
 /* Un seul geste à la fois : le bouton ouvre le panneau, et c'est « Coller le message » qui lit le
    presse-papiers. L'iPhone demande alors confirmation par sa bulle « Coller » : sans le panneau
-   et son explication, cette bulle surgissait seule et l'on ne savait pas quoi en faire. */
-$("impBtn").onclick=()=>{ $("impBox").hidden=false; $("impRow").hidden=true; $("impText").value=""; $("impMsg").textContent=""; };
+   et son explication, cette bulle surgissait seule et l'on ne savait pas quoi en faire.
+   Un seul bouton pour importer ; la zone de collage à la main n'apparaît que s'il n'a pas suffi. */
+$("impBtn").onclick=()=>{ $("impBox").hidden=false; $("impRow").hidden=true; $("impManual").hidden=true; $("impText").value=""; $("impMsg").textContent=""; };
 $("impPaste").onclick=async()=>{
   const t=await clipText(), msg=$("impMsg");
-  if(!t){ msg.textContent="Rien n'a été collé. Touche la bulle « Coller » quand elle apparaît, ou colle le message à la main ci-dessous."; return; }
+  if(!t){ $("impManual").hidden=false;
+    msg.textContent="Rien n'a été collé. Réessaie en touchant la bulle « Coller » quand elle apparaît, ou colle le message à la main ci-dessous."; return; }
   const it=importShared(t,true);
   if(it){ showSharedDetail(it,"Khutba importée."); return; }
-  $("impText").value=t; // ni en-tête ni signature de l'app : on laisse voir le texte avant de l'importer
+  $("impManual").hidden=false; $("impText").value=t; // ni en-tête ni signature de l'app : on laisse voir le texte avant de l'importer
   msg.textContent="Ce texte ne ressemble pas à un résumé partagé depuis l'app. S'il s'agit bien d'un résumé, touche « Importer ce texte ».";
 };
 $("impCancel").onclick=()=>{ $("impBox").hidden=true; $("impRow").hidden=false; };
