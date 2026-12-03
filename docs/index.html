@@ -337,6 +337,24 @@ details.credits a{color:var(--gold)}
 .ayah.hadith.open .aySrc.go::after{content:"  ▴"}
 .ayah.hadith.open .ayAr{display:block}
 .ayah .ayNote{font-size:11.5px;color:var(--faint);margin-top:6px}
+/* Historique : import d'un résumé reçu, et rubriques « Mes khutbas » / « Partagées avec moi » */
+#impRow{margin:0 0 12px}
+#impBtn{display:block;width:100%;background:none;border:1.5px dashed var(--line2);color:var(--gold);border-radius:14px;
+  padding:11px 14px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+#impBox{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+#impBox p{margin:0 0 10px;font-size:13.5px;color:var(--muted);line-height:1.5}
+#impText{display:block;width:100%;box-sizing:border-box;background:var(--card2);border:1px solid var(--line2);border-radius:12px;
+  color:var(--fg);font:inherit;font-size:16px;line-height:1.4;padding:10px;resize:vertical;-webkit-appearance:none;appearance:none}
+.impActs{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.impActs button{flex:1;min-width:92px;background:var(--card2);border:1px solid var(--line2);color:var(--fg);border-radius:999px;
+  padding:9px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.impActs button.gold{color:var(--gold);border-color:var(--gold-dim)}
+#impMsg{font-size:13px;color:var(--warn);margin-top:8px;line-height:1.45}
+#impMsg:empty{display:none}
+.histSec{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--gold);margin:18px 2px 8px}
+#histList>.histSec:first-child{margin-top:2px}
+#nameInput{width:9.5em;min-width:0;background:var(--card2);border:1px solid var(--line2);border-radius:10px;color:var(--fg);
+  font:inherit;font-size:16px;padding:7px 10px;text-align:right;-webkit-appearance:none;appearance:none}
 /* Glossaire des références d'une khutba, replié sous le résumé */
 .gloss{margin:0 0 18px;border:1px solid var(--line2);border-radius:14px;padding:0 14px}
 .gloss summary{cursor:pointer;padding:13px 0;font-size:13.5px;font-weight:600;color:var(--gold);list-style:none}
@@ -723,6 +741,13 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     <div id="histView">
       <h2>Historique</h2>
       <button id="histBack">← Retour à la liste</button>
+      <div id="impRow"><button id="impBtn">＋ Importer une khutba reçue</button></div>
+      <div id="impBox" hidden>
+        <p>Copie le message que ton frère t'a envoyé, puis colle-le ici.</p>
+        <textarea id="impText" rows="5" placeholder="Colle ici le message reçu" aria-label="Message reçu"></textarea>
+        <div class="impActs"><button id="impPaste">Coller</button><button id="impOk" class="gold">Importer</button><button id="impCancel">Annuler</button></div>
+        <div id="impMsg"></div>
+      </div>
       <p id="histHint" hidden>Glisse une khutba vers la gauche, ou reste appuyé dessus, pour la supprimer.</p>
       <div id="histList"></div>
       <div id="histDetail"></div>
@@ -804,6 +829,10 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     <div class="row">
       <span class="lab2">Formule</span>
       <span class="plan gold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.2 6.6a3 3 0 0 0 1.9 1.9l6.4 2-6.4 2a3 3 0 0 0-1.9 1.9L12 22.5l-2.2-6.6a3 3 0 0 0-1.9-1.9l-6.4-2 6.4-2a3 3 0 0 0 1.9-1.9z"/></svg>Premium</span>
+    </div>
+    <div class="row">
+      <span class="lab2">Prénom, pour signer tes partages</span>
+      <input id="nameInput" type="text" maxlength="24" placeholder="facultatif" autocomplete="given-name" autocapitalize="words" aria-label="Ton prénom">
     </div>
     <details class="keyBox" id="keyBox">
       <summary>Clé API</summary>
@@ -2933,8 +2962,75 @@ function exportTxt(s){
   a.download="khutba-"+d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+".txt";
   document.body.append(a); a.click(); a.remove();
 }
+/* ---------- khutbas partagées ----------
+   Pas de serveur ni de compte : le partage est un simple message texte, lisible par tous. Celui
+   qui le reçoit le copie, puis « Importer » le range dans « Partagées avec moi ». Seul le résumé
+   voyage ; tout reste sur les téléphones. */
+const SHARE_SIGN="— Résumé Tarjama Khutba";
+let shareName=""; try{ shareName=localStorage.getItem("tk-name")||""; }catch(e){}
+function shareText(s){
+  const by=s.from||shareName;
+  return "Khutba du "+frDate(s.d)+"\n"+(by?"Partagée par "+by+"\n":"")+"\n"+sumClean(s.summary)+"\n\n"+SHARE_SIGN;
+}
+function loadShared(){ try{ const a=JSON.parse(localStorage.getItem("tk-shared")||"[]"); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function saveShared(a){ try{ localStorage.setItem("tk-shared",JSON.stringify(a.slice(-80))); return true; }catch(e){ return false; } }
+/* Relit un message partagé. « sure » : il porte bien l'en-tête ou la signature de l'app. */
+function parseShared(text){
+  let t=String(text||"").replace(/\r/g,"").trim(), d=0, from="", sure=false;
+  const whole=t.match(/════ Résumé ════\n([\s\S]*?)\n\n════ Texte ════/);       // un export complet : on n'en garde que le résumé
+  const m=t.match(/^Khutba du (\d{1,2})\/(\d{1,2})\/(\d{4})[ \t]*\n/);
+  if(m){ const x=new Date(+m[3],+m[2]-1,+m[1],12).getTime(); if(!isNaN(x)){ d=x; sure=true; } t=t.slice(m[0].length); }
+  if(whole)t=whole[1];
+  const f=t.match(/^\s*\(?Partagée? par ([^\n)]{1,40})\)?[ \t]*\n/i); if(f){ from=f[1].trim(); t=t.slice(f[0].length); }
+  const i=t.lastIndexOf(SHARE_SIGN); if(i>=0){ sure=true; t=t.slice(0,i); }
+  t=sumClean(t).slice(0,6000);
+  return t.length<30?null:{d:d||Date.now(),from,summary:t,sure};
+}
+function importShared(text,strict){
+  const x=parseShared(text); if(!x||(strict&&!x.sure))return null;
+  const a=loadShared(); let it=a.find(y=>y.summary===x.summary);
+  if(!it){ it={id:"p"+Date.now(),d:x.d,from:x.from,summary:x.summary,at:Date.now()}; a.push(it); if(!saveShared(a))return null; }
+  return it;
+}
+async function clipText(){ try{ return (navigator.clipboard&&navigator.clipboard.readText)?await navigator.clipboard.readText():""; }catch(e){ return ""; } }
+$("impBtn").onclick=async()=>{ // d'abord ce qui vient d'être copié ; sinon on propose de coller à la main
+  const t=await clipText(), it=t&&importShared(t,true);
+  if(it){ showSharedDetail(it,"Khutba importée."); return; }
+  $("impBox").hidden=false; $("impRow").hidden=true; $("impText").value="";
+  $("impMsg").textContent=t?"Ce que tu as copié ne ressemble pas à un résumé partagé. Colle le message ci-dessus.":"";
+};
+$("impPaste").onclick=async()=>{ const t=await clipText();
+  if(t){ $("impText").value=t; $("impMsg").textContent=""; } else $("impMsg").textContent="Collage refusé par le téléphone : appuie longuement dans la zone, puis « Coller »."; };
+$("impCancel").onclick=()=>{ $("impBox").hidden=true; $("impRow").hidden=false; };
+$("impOk").onclick=()=>{ const it=importShared($("impText").value,false);
+  if(it)showSharedDetail(it,"Khutba importée."); else $("impMsg").textContent="Ce texte est trop court pour être un résumé de khutba."; };
+$("nameInput").value=shareName;
+$("nameInput").oninput=function(){ shareName=this.value.replace(/[\n()]/g,"").trim().slice(0,24); try{localStorage.setItem("tk-name",shareName)}catch(e){} };
+/* Une khutba reçue : son résumé seul, à repartager ou à supprimer. */
+function showSharedDetail(x,note){
+  const list=$("histList"),det=$("histDetail");
+  list.hidden=true; $("histHint").hidden=true; $("impRow").hidden=true; $("impBox").hidden=true; $("histBack").classList.add("show");
+  histShown="shared:"+x.id; det.innerHTML="";
+  const head=document.createElement("div"); head.className="dhead";
+  const h=document.createElement("h3"); h.textContent=histTitle({summary:x.summary,entries:[]});
+  const p=document.createElement("p");
+  p.textContent=new Date(x.d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+" · résumé reçu"+(x.from?" de "+x.from:"");
+  head.append(h,p);
+  if(note){ const pn=document.createElement("p"); pn.className="note"; pn.textContent=note; head.append(pn); }
+  det.append(head);
+  const acts=document.createElement("div"); acts.className="dactions";
+  const sh=document.createElement("button"); sh.textContent="Partager"; sh.onclick=()=>shareKhutba(x,sh); acts.append(sh);
+  const del=document.createElement("button"); del.className="del"; let armed=false;
+  del.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-trash"/></svg><span>Supprimer</span>';
+  del.onclick=()=>{ const lab=del.querySelector("span");
+    if(!armed){ armed=true; lab.textContent="Confirmer ?"; setTimeout(()=>{ armed=false; lab.textContent="Supprimer"; },4000); return; }
+    saveShared(loadShared().filter(y=>y.id!==x.id)); renderHist(); };
+  acts.append(del); det.append(acts);
+  det.append(summaryNode(x.summary));
+  $("histView").scrollTop=0;
+}
 async function shareKhutba(s,btn){
-  const text=s.summary?"Khutba du "+frDate(s.d)+"\n\n"+sumClean(s.summary):khutbaText(s);
+  const text=s.summary?shareText(s):khutbaText(s);
   if(navigator.share){
     try{ await navigator.share({title:"Khutba du "+frDate(s.d),text}); return; }
     catch(e){ if(e&&e.name==="AbortError")return; }
@@ -2950,6 +3046,26 @@ function renderHist(){
   const items=[];
   if(entries.length)items.push({cur:true,s:sessionData()});
   for(const s of loadArchive().slice().reverse())items.push({cur:false,s});
+  const shared=loadShared().slice().reverse();
+  $("impRow").hidden=false; $("impBox").hidden=true;
+  const sec=t=>{ const h=document.createElement("div"); h.className="histSec"; h.textContent=t; list.append(h); };
+  const sharedCards=()=>{ if(!shared.length)return; sec("Partagées avec moi");
+    for(const x of shared){ const d=new Date(x.d);
+      const c=document.createElement("div"); c.className="histCard"; c.tabIndex=0; c.setAttribute("role","button");
+      const db=document.createElement("div"); db.className="dblock";
+      const dn=document.createElement("b"); dn.textContent=String(d.getDate()).padStart(2,"0");
+      const dm=document.createElement("span"); dm.textContent=d.toLocaleDateString("fr-FR",{month:"short"}).replace(".","");
+      db.append(dn,dm);
+      const body=document.createElement("div"); body.className="hbody"; body.style.minWidth="0";
+      const hd=document.createElement("div"); hd.className="hd";
+      const b=document.createElement("b"); b.textContent=histTitle({summary:x.summary,entries:[]});
+      const w=document.createElement("span"); w.className="when"; w.textContent=frDate(x.d); hd.append(b,w);
+      const sub=document.createElement("div"); sub.className="sub"; sub.textContent="Résumé reçu"+(x.from?" de "+x.from:"");
+      body.append(hd,sub); c.append(db,body);
+      c.onclick=()=>showSharedDetail(x); c.addEventListener("keydown",e=>{ if(e.key==="Enter")showSharedDetail(x); });
+      list.append(c); } };
+  if(!items.length&&shared.length){ sharedCards(); return; }
+  if(shared.length)sec("Mes khutbas");
   if(!items.length){
     list.innerHTML='<div id="histEmpty"><div class="micGhost"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg></div><h3>Aucune khutba pour l\'instant</h3><p>Chaque khutba terminée est rangée ici avec son résumé.</p></div>';
     return;
@@ -2994,6 +3110,7 @@ function renderHist(){
     c.addEventListener("keydown",e=>{ if(e.key==="Enter")open(); });
     list.append(row);
   }
+  sharedCards();
   $("histHint").hidden=false;
 }
 function closeRows(except){
@@ -3043,7 +3160,7 @@ function swipeable(row,card,onTap){
 }
 function showHistDetail(s,note){
   const list=$("histList"),det=$("histDetail");
-  list.hidden=true; $("histHint").hidden=true; $("histBack").classList.add("show");
+  list.hidden=true; $("histHint").hidden=true; $("impRow").hidden=true; $("impBox").hidden=true; $("histBack").classList.add("show");
   histShown=sid(s);
   det.innerHTML="";
   const n=s.entries.length;
