@@ -517,6 +517,8 @@ details.keyBox[open]>summary::after{transform:rotate(180deg)}
 details.keyBox .row{border-top:none;padding-block:4px 10px}
 details.keyBox .lab2 small{margin-top:0}
 details.more{margin-top:16px;border-top:1px solid var(--line)}
+.srcTxt{font-size:12.5px;color:var(--muted);line-height:1.6;padding:2px 0 8px}
+.srcTxt b{display:block;margin:10px 0 4px;font-size:11.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--gold)}
 details.more>summary{cursor:pointer;list-style:none;padding:14px 0 4px;font-size:14px;font-weight:500;display:flex;justify-content:space-between}
 details.more>summary::-webkit-details-marker{display:none}
 details.more>summary::after{content:"▾";color:var(--gold);transition:transform .2s}
@@ -961,17 +963,15 @@ details.more[open]>summary::after{transform:rotate(180deg)}
       </div>
     </details>
 
-    <details class="more">
-      <summary>Aide et diagnostic</summary>
-      <div class="actions"><button id="micTestBtn">Tester le micro (8 secondes)</button></div>
-      <pre id="micOut" hidden></pre>
-      <div class="actions" id="micHideRow" hidden><button id="micHide">Masquer le résultat</button></div>
-      <div class="actions"><button id="diagBtn">Lancer le diagnostic</button></div>
-      <pre id="diagOut" hidden></pre>
-      <div class="actions" id="diagCopyRow" hidden><button id="diagCopy">Copier le résultat</button><button id="diagHide">Masquer</button></div>
-      <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
-      <details class="credits">
-        <summary>Coran, hadiths et traductions</summary>
+    <details class="more" id="srcBox">
+      <summary>Sources des textes</summary>
+      <div class="srcTxt">
+        <b>Hadiths</b>
+        Texte arabe : les recueils classiques, avec leurs numéros de référence — Sahih al-Bukhari, Sahih Muslim, Riyad as-Salihin, les 40 hadiths d'an-Nawawi et 40 hadiths qudsi (jeu de données « hadith » de faressoft). Chaque hadith peut être vérifié sur sunnah.com avec le même numéro.<br>
+        Hadiths expliqués en français : HadeethEnc.com, l'Encyclopédie des paroles prophétiques traduites. Traduction relue, degré d'authenticité et explication fournis par HadeethEnc.<br>
+        Autres traductions françaises d'al-Bukhari, de Muslim, d'an-Nawawi et des hadiths qudsi : base ouverte hadith-api. Traducteur non indiqué : traduction non officielle, signalée sous chaque hadith. C'est l'arabe qui fait foi.<br>
+        Sans version française, l'app propose la traduction anglaise du recueil.
+        <b>Coran</b>
         Quand un verset cité est reconnu et vérifié, l'app affiche son texte officiel et une traduction publiée, pas celle de l'IA.<br>
         Texte arabe : The Noble Qur'an Encyclopedia (quranenc.com).<br>
         Français — Muhammad Hamidullah<br>
@@ -982,9 +982,19 @@ details.more[open]>summary::after{transform:rotate(180deg)}
         Indonésien — ministère des Affaires religieuses<br>
         Russe — Elmir Kuliev<br>
         Bengali — Muhiuddin Khan<br>
-        Données réunies par le projet quran-json (CC BY-SA 4.0), traductions issues de tanzil.net et quranenc.com.<br><br>
-        Hadiths reconnus par l'app : Sahih al-Bukhari, Sahih Muslim, Riyad as-Salihin, les 40 hadiths d'an-Nawawi et 40 hadiths qudsi (texte arabe et traduction anglaise), extraits du jeu de données « hadith » de faressoft.
-      </details>
+        Données réunies par le projet quran-json (CC BY-SA 4.0), traductions issues de tanzil.net et quranenc.com.
+      </div>
+    </details>
+
+    <details class="more">
+      <summary>Aide et diagnostic</summary>
+      <div class="actions"><button id="micTestBtn">Tester le micro (8 secondes)</button></div>
+      <pre id="micOut" hidden></pre>
+      <div class="actions" id="micHideRow" hidden><button id="micHide">Masquer le résultat</button></div>
+      <div class="actions"><button id="diagBtn">Lancer le diagnostic</button></div>
+      <pre id="diagOut" hidden></pre>
+      <div class="actions" id="diagCopyRow" hidden><button id="diagCopy">Copier le résultat</button><button id="diagHide">Masquer</button></div>
+      <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
     </details>
     <p class="note" id="verNote"></p>
     <button id="closeSheet">Fermer</button>
@@ -1038,7 +1048,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=76;
+const APP_VERSION=77;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
