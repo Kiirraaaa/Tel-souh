@@ -283,11 +283,28 @@ details.credits a{color:var(--gold)}
 #hGoForm{display:flex;gap:8px;margin-bottom:12px}
 #hGo{margin-bottom:0;flex:1}
 #hGoForm button{flex:none;background:var(--card);border:1px solid var(--line2);color:var(--gold);border-radius:14px;padding:0 18px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
-.hCard{display:block;width:100%;text-align:left;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:11px 14px;
-  margin-bottom:8px;color:var(--fg);font:inherit;cursor:pointer}
-.hCard .hn{display:block;font-size:11.5px;font-weight:700;letter-spacing:.6px;color:var(--gold);margin-bottom:4px}
-.hCard .ht{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;line-clamp:4;overflow:hidden;font-size:14.5px;line-height:1.5}
-.hCard .ht.ar{direction:rtl;text-align:right;font-family:var(--font-ar);font-size:18px;line-height:1.9}
+/* Listes à la manière de l'iPhone : un seul bloc arrondi, des lignes séparées par un filet */
+.hGroup{background:var(--card);border:1.5px solid var(--line);border-radius:16px;overflow:hidden;margin-bottom:8px}
+.hGroup:empty{display:none}
+.hSec{font-size:11.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);margin:20px 4px 8px}
+#hCols>.hSec:first-child{margin-top:6px}
+.hRow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--line);
+  padding:13px 14px;color:var(--fg);font:inherit;cursor:pointer}
+.hRow:last-child{border-bottom:none}
+.hRow:active{background:color-mix(in srgb,var(--gold) 8%,transparent)}
+.hRow .hx{flex:1;min-width:0;display:block}
+.hRow .hx b{display:block;font-size:15px;font-weight:600;line-height:1.35}
+.hRow .hx b+span{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+.hRow .hc{flex:none;font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hRow.had{align-items:flex-start}
+.hRow.had .hArrow{align-self:center}
+.hRow .ht{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;font-size:15px;line-height:1.5}
+.hRow .ht.ar{direction:rtl;text-align:right;font-family:var(--font-ar);font-size:18px;line-height:1.9}
+.hRow .hn{display:block;font-size:12px;font-weight:600;color:var(--gold);margin-top:5px}
+.hBar button{max-width:56%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hChipRow{display:flex;gap:8px;overflow-x:auto;margin:0 0 10px;padding-bottom:2px;scrollbar-width:none}
+.hChipRow:empty{display:none}
+.hChipRow::-webkit-scrollbar{display:none}
 .hCard mark{background:color-mix(in srgb,var(--gold) 32%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 .hArrow{flex:none;color:var(--gold);font-size:22px;line-height:1}
 #hChips{display:flex;gap:8px;overflow-x:auto;margin:0 0 10px;padding-bottom:2px;scrollbar-width:none}
@@ -295,7 +312,7 @@ details.credits a{color:var(--gold)}
 #hChips::-webkit-scrollbar{display:none}
 .hChip{flex:none;background:var(--card);border:1px solid var(--line2);color:var(--muted);border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
 .hChip.on{color:var(--gold);border-color:var(--gold)}
-.hMore{text-align:center!important}
+.hGroup .hMore{display:block;width:100%;margin:0;border:none;border-radius:0;background:none;text-align:center!important;color:var(--gold);padding:13px 14px}
 #hStatus{font-size:12.5px;color:var(--muted);margin:2px 2px 10px}
 #hStatus:empty{display:none}
 #hPageNo{flex:none;align-self:center;font-size:12.5px;color:var(--muted);padding:0 4px}
@@ -834,16 +851,17 @@ details.more[open]>summary::after{transform:rotate(180deg)}
         <div id="hChips"></div>
         <div id="hStatus"></div>
         <div id="hCols"></div>
-        <div id="hResults"></div>
+        <div id="hResults" class="hGroup"></div>
       </div>
       <div id="hCol" hidden>
-        <div class="hBar"><button id="hColBack">← Recueils</button><span id="hColName"></span></div>
+        <div class="hBar"><button id="hColBack">‹ Hadiths</button><span id="hColName"></span></div>
         <form id="hGoForm"><input id="hGo" type="text" inputmode="numeric" placeholder="Aller au n°" autocomplete="off" aria-label="Numéro du hadith"><button type="submit">Aller</button></form>
-        <div id="hItems"></div>
-        <div id="hPager"><button id="hPrevP">← Précédents</button><span id="hPageNo"></span><button id="hNextP">Suivants →</button></div>
+        <div id="hSubs" class="hChipRow"></div>
+        <div id="hItems" class="hGroup"></div>
+        <div id="hPager"><button id="hPrevP">‹ Précédents</button><span id="hPageNo"></span><button id="hNextP">Suivants ›</button></div>
       </div>
       <div id="hOne" hidden>
-        <div class="hBar"><button id="hOneBack">← Retour</button><span id="hOneName"></span></div>
+        <div class="hBar"><button id="hOneBack">‹ Retour</button><span id="hOneName"></span></div>
         <div id="hOneBody"></div>
         <div id="hNav"><button id="hPrev"></button><button id="hNext"></button></div>
       </div>
@@ -1006,7 +1024,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=73;
+const APP_VERSION=74;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -2988,61 +3006,97 @@ function hxChunk(col,lang,k){ // une tranche entière de textes (la même mémoi
   const key=col+"/"+lang+"-"+k;
   return hxText[key]||(hxText[key]=fetch("hadith/"+key+".json").then(r=>{ if(!r.ok)throw 0; return r.json(); }).catch(()=>{ delete hxText[key]; return null; }));
 }
-const hLabel=(c,idx)=>c.enc?(ENC.a[idx]||"HadeethEnc")+(ENC.g[idx]?" · "+ENC.g[idx]:""):c.name+" · n° "+c.n[idx]+((c.by&&H_BY[c.by[idx]])?" ("+H_BY[c.by[idx]]+")":"");
+/* Libellés épurés : « La foi dans les Anges. » sans son point, « Rapporté par X - Rapporté par Y »
+   en « X, Y », et le degré d'authenticité en un mot dans les listes. */
+const hTitle=t=>String(t||"").replace(/\s*[.:]\s*$/,"");
+const hAttr=a=>String(a||"").replace(/Rapporté par\s+/gi,"").replace(/\s+-\s+/g,", ");
+const hGrade=g=>/^bon/i.test(g)?"Bon":/authentique/i.test(g)?"Authentique":String(g||"");
+const hLabel=(c,idx)=>c.enc?(hAttr(ENC.a[idx])||"HadeethEnc")+(ENC.g[idx]?" · "+hGrade(ENC.g[idx]):""):c.name+" · n° "+c.n[idx]+((c.by&&H_BY[c.by[idx]])?" ("+H_BY[c.by[idx]]+")":"");
 async function hGet(id){ const [X]=await Promise.all([hxLoad(),encLoad()]); return id==="enc"?(ENC&&ENC.col):((X&&X.cols.find(x=>x.id===id))||null); }
 let hStack=[]; // hadiths quittés pour lire une explication : « Retour » y ramène
-function hadCard(c,idx,prep){ // carte d'un hadith ; « prep » peut fournir l'extrait à montrer
-  const b=document.createElement("button"); b.className="hCard";
-  const n=document.createElement("span"); n.className="hn"; n.textContent=hLabel(c,idx);
-  const t=document.createElement("span"); t.className="ht"; b.append(n,t);
-  if(prep)prep(t); else hadText(c.id,idx).then(x=>{ t.textContent=x.t||"Texte indisponible hors connexion."; });
+/* Une ligne de liste, à la manière des Réglages de l'iPhone : titre, détail, nombre, chevron. */
+function hRow(title,sub,fn,count){
+  const b=document.createElement("button"); b.className="hRow";
+  const x=document.createElement("span"); x.className="hx"; const nm=document.createElement("b"); nm.textContent=title; x.append(nm);
+  if(sub){ const sb=document.createElement("span"); sb.textContent=sub; x.append(sb); }
+  b.append(x);
+  if(count!==undefined){ const n=document.createElement("span"); n.className="hc"; n.textContent=Number(count).toLocaleString("fr-FR"); b.append(n); }
+  const a=document.createElement("span"); a.className="hArrow"; a.textContent="›"; b.append(a); b.onclick=fn; return b;
+}
+const hSec=t=>{ const d=document.createElement("div"); d.className="hSec"; d.textContent=t; return d; };
+function hadCard(c,idx,prep,label){ // ligne d'un hadith : le texte d'abord, sa source dessous ; « prep » peut fournir l'extrait
+  const b=document.createElement("button"); b.className="hRow had hCard";
+  const x=document.createElement("span"); x.className="hx";
+  const t=document.createElement("span"); t.className="ht"; const n=document.createElement("span"); n.className="hn"; n.textContent=label||hLabel(c,idx);
+  x.append(t,n); const a=document.createElement("span"); a.className="hArrow"; a.textContent="›"; b.append(x,a);
+  if(prep)prep(t); else hadText(c.id,idx).then(r=>{ t.textContent=r.t||"Texte indisponible hors connexion."; });
   return b;
 }
-async function hadShow(){ if($("hHome").hidden&&hCur)return; hadHome(); } // on retrouve le hadith ou le recueil ouvert
+/* Les thèmes de HadeethEnc descendent sur cinq niveaux, souvent pour un ou deux hadiths. L'app n'en
+   montre que deux : le grand thème, puis ses sous-thèmes ; au-delà, tout est réuni dans une seule
+   liste, que des filtres permettent de resserrer. Trois écrans au plus. */
+function hKids(id){ if(!ENC._kids){ ENC._kids=new Map(); for(const c of ENC.cats.values()){ if(!ENC._kids.has(c.parent))ENC._kids.set(c.parent,[]); ENC._kids.get(c.parent).push(c); } }
+  return ENC._kids.get(id||"")||[]; }
+function hUnder(id){ ENC._sub=ENC._sub||new Map(); let st=ENC._sub.get(id); // le thème et tout ce qu'il contient
+  if(!st){ st=new Set([id]); for(const k of hKids(id))for(const x of hUnder(k.id))st.add(x); ENC._sub.set(id,st); } return st; }
+function hIn(id){ const st=hUnder(id), out=[]; ENC.c.forEach((cs,i)=>{ for(const c of cs)if(st.has(c)){ out.push(i); break; } }); return out; }
+function hBar(title,backLabel,backFn){ $("hColName").textContent=title; $("hColBack").textContent="‹ "+backLabel;
+  $("hColBack").onclick=()=>{ backFn(); $("hadView").scrollTop=0; }; }
+async function hadShow(){ if($("hHome").hidden&&hCur)return; hadHome(); } // on retrouve le hadith ou la liste ouverte
 async function hadHome(){
-  hView("home"); hBack="home"; hStack=[];
+  hView("home"); hBack="home"; hStack=[]; hCur=null;
   const box=$("hCols"); const [X]=await Promise.all([hxLoad(),encLoad()]);
   if(!X&&!ENC){ box.textContent=""; $("hStatus").textContent="Recueils indisponibles : il faut une première ouverture avec du réseau."; return; }
   box.textContent="";
-  const row=(name,sub,fn)=>{ const b=document.createElement("button"); b.className="qRow";
-    const t=document.createElement("span"); t.className="qt"; const nm=document.createElement("b"); nm.textContent=name;
-    const sb=document.createElement("span"); sb.textContent=sub; t.append(nm,sb);
-    const a=document.createElement("span"); a.className="hArrow"; a.textContent="›"; b.append(t,a); b.onclick=fn; box.append(b); };
-  if(ENC)row("Hadiths expliqués",ENC.n.length.toLocaleString("fr-FR")+" hadiths par thème · français relu, avec explication",()=>hadCat("",0));
-  if(X)for(const id of H_ORDER){ const c=X.cols.find(x=>x.id===id); if(!c)continue;
-    const n=ENC&&ENC.link[id]?[...ENC.link[id].values()].filter(v=>v[1]===2).length:0;
-    row(c.name,c.n.length.toLocaleString("fr-FR")+" hadiths · arabe, "+(H_FR[id]?"français":n?"français pour "+n+", anglais":"anglais"),()=>hadCol(id,0)); }
+  if(ENC){ box.append(hSec("Hadiths expliqués, par thème")); const g=document.createElement("div"); g.className="hGroup";
+    for(const r of hKids(""))g.append(hRow(hTitle(r.title),"",()=>hadTheme(r.id),r.count)); box.append(g); }
+  if(X){ box.append(hSec("Recueils complets")); const g=document.createElement("div"); g.className="hGroup";
+    for(const id of H_ORDER){ const c=X.cols.find(x=>x.id===id); if(!c)continue;
+      const n=ENC&&ENC.link[id]?[...ENC.link[id].values()].filter(v=>v[1]===2).length:0;
+      g.append(hRow(c.name,"Arabe, "+(H_FR[id]?"français":n?"français pour "+n+", anglais":"anglais"),()=>hadCol(id,0),c.n.length)); }
+    box.append(g); }
   hadSearch($("hSearch").value);
 }
-/* Les hadiths expliqués se parcourent par thème : sous-thèmes d'abord, puis les hadiths du thème. */
-async function hadCat(cat,page){
-  await Promise.all([hxLoad(),encLoad()]); if(!ENC)return;
-  const node=cat?ENC.cats.get(cat):null;
-  hView("col"); hBack="cat"; hStack=[]; $("hGoForm").hidden=true;
-  $("hColName").textContent=node?node.title:"Hadiths expliqués"; $("hColBack").textContent=node?"← Thèmes":"← Recueils";
-  $("hColBack").onclick=()=>{ if(node)hadCat(node.parent,0); else{ hCur=null; hadHome(); } $("hadView").scrollTop=0; };
+/* Un grand thème : ses sous-thèmes, et « Tout voir ». Un seul sous-thème : on va droit aux hadiths. */
+async function hadTheme(id){
+  await Promise.all([hxLoad(),encLoad()]); if(!ENC)return; const node=ENC.cats.get(id), kids=hKids(id); if(!node)return;
+  if(kids.length<2){ hadList(id,"",0); return; }
+  hView("col"); hBack="theme"; hStack=[]; hCur={col:"enc",theme:id};
+  hBar(hTitle(node.title),"Hadiths",hadHome); $("hGoForm").hidden=true; $("hPager").hidden=true; $("hSubs").textContent="";
   const box=$("hItems"); box.textContent="";
-  for(const sub of [...ENC.cats.values()].filter(x=>x.parent===(cat||""))){
-    const b=document.createElement("button"); b.className="qRow"; const t=document.createElement("span"); t.className="qt";
-    const nm=document.createElement("b"); nm.textContent=sub.title; const sb=document.createElement("span"); sb.textContent=sub.count+" hadith"+(sub.count>1?"s":"");
-    t.append(nm,sb); const a=document.createElement("span"); a.className="hArrow"; a.textContent="›"; b.append(t,a); b.onclick=()=>hadCat(sub.id,0); box.append(b); }
-  const idxs=cat?ENC.c.map((cs,i)=>cs.indexOf(cat)>=0?i:-1).filter(i=>i>=0):[], pages=Math.max(1,Math.ceil(idxs.length/H_PAGE));
-  page=Math.max(0,Math.min(pages-1,page||0)); hCur={col:"enc",cat:cat||"",page};
-  for(const idx of idxs.slice(page*H_PAGE,(page+1)*H_PAGE)){ const card=hadCard(ENC.col,idx,t=>{ t.textContent=ENC.t[idx]; }); card.onclick=()=>hadOne("enc",idx,"cat"); box.append(card); }
+  box.append(hRow("Tout voir","",()=>hadList(id,"",0),node.count));
+  for(const k of kids)box.append(hRow(hTitle(k.title),"",()=>hadList(k.id,"",0),k.count));
+  $("hadView").scrollTop=0;
+}
+/* Les hadiths d'un thème, sous-thèmes compris. Les sous-thèmes directs servent de filtres. */
+async function hadList(id,sub,page){
+  await Promise.all([hxLoad(),encLoad()]); if(!ENC)return; const node=ENC.cats.get(id); if(!node)return;
+  const kids=hKids(id), up=node.parent&&hKids(node.parent).length>=2?node.parent:"", self=!node.parent&&kids.length>=2; // « Tout voir » d'un grand thème
+  hView("col"); hBack="list"; hStack=[]; $("hGoForm").hidden=true;
+  if(self)hBar(hTitle(node.title),hTitle(node.title),()=>hadTheme(id));
+  else if(up)hBar(hTitle(node.title),hTitle(ENC.cats.get(up).title),()=>hadTheme(up));
+  else hBar(hTitle(node.title),"Hadiths",hadHome);
+  const chips=$("hSubs"); chips.textContent="";
+  if(kids.length>=2&&!self){ const chip=(cid,label,n)=>{ const b=document.createElement("button"); b.className="hChip"+((sub||"")===cid?" on":""); b.textContent=label+" "+n;
+      b.onclick=()=>hadList(id,cid,0); chips.append(b); };
+    chip("","Tout",node.count); for(const k of kids)chip(k.id,hTitle(k.title),k.count); }
+  const idxs=hIn(sub||id), pages=Math.max(1,Math.ceil(idxs.length/H_PAGE)); page=Math.max(0,Math.min(pages-1,page||0));
+  hCur={col:"enc",theme:id,sub:sub||"",page,list:idxs};
+  const box=$("hItems"); box.textContent="";
+  for(const idx of idxs.slice(page*H_PAGE,(page+1)*H_PAGE)){ const card=hadCard(ENC.col,idx,t=>{ t.textContent=ENC.t[idx]; }); card.onclick=()=>hadOne("enc",idx,"list"); box.append(card); }
   $("hPager").hidden=pages<2; $("hPrevP").disabled=page<=0; $("hNextP").disabled=page>=pages-1; $("hPageNo").textContent=(page+1)+" / "+pages;
-  $("hPrevP").onclick=()=>hadCat(cat,page-1); $("hNextP").onclick=()=>hadCat(cat,page+1);
+  $("hPrevP").onclick=()=>hadList(id,sub,page-1); $("hNextP").onclick=()=>hadList(id,sub,page+1);
   $("hadView").scrollTop=0;
 }
 const H_PAGE=25;
 async function hadCol(id,page){
   const c=await hGet(id); if(!c)return;
   hView("col"); hBack="col"; hStack=[]; hCur={col:id,page}; const ord=hOrd(c), pages=Math.ceil(ord.length/H_PAGE);
-  $("hGoForm").hidden=false; $("hPager").hidden=false; $("hColBack").textContent="← Recueils";
-  $("hColBack").onclick=()=>{ hCur=null; hadHome(); $("hadView").scrollTop=0; };
+  $("hGoForm").hidden=false; $("hPager").hidden=false; $("hSubs").textContent=""; hBar(c.name,"Hadiths",hadHome);
   page=Math.max(0,Math.min(pages-1,page)); hCur.page=page;
-  $("hColName").textContent=c.name; $("hGo").value="";
+  $("hGo").value="";
   const box=$("hItems"); box.textContent="";
-  for(const idx of ord.slice(page*H_PAGE,(page+1)*H_PAGE)){ const card=hadCard(c,idx); card.onclick=()=>hadOne(id,idx,"col"); box.append(card); }
+  for(const idx of ord.slice(page*H_PAGE,(page+1)*H_PAGE)){ const card=hadCard(c,idx,null,"n° "+c.n[idx]+((c.by&&H_BY[c.by[idx]])?" · "+H_BY[c.by[idx]]:"")); card.onclick=()=>hadOne(id,idx,"col"); box.append(card); }
   $("hPrevP").disabled=page<=0; $("hNextP").disabled=page>=pages-1; $("hPageNo").textContent=(page+1)+" / "+pages;
   $("hPrevP").onclick=()=>hadCol(id,page-1); $("hNextP").onclick=()=>hadCol(id,page+1);
   $("hadView").scrollTop=0;
@@ -3060,12 +3114,13 @@ $("hGoForm").onsubmit=async ev=>{ ev.preventDefault(); if(!hCur)return;
 async function hadOne(id,idx,back){
   const c=await hGet(id); if(!c||idx<0)return;
   if(back)hBack=back; hView("one"); hOrd(c);
-  const keep=hCur&&hCur.col===id?hCur:null;
-  hCur={col:id,idx,page:c.enc?(keep?keep.page:0):Math.floor(c._pos[idx]/H_PAGE),cat:c.enc?(keep?keep.cat:(ENC.c[idx][0]||"")):""};
-  $("hOneName").textContent=c.name;
-  $("hOneBack").textContent=(hStack.length||hFrom)?"← Retour":hBack==="col"?"← Liste":hBack==="cat"?"← Thème":$("hSearch").value.trim()?"← Résultats":"← Recueils";
+  const keep=c.enc&&hCur&&hCur.col==="enc"&&hCur.list&&hCur.list.indexOf(idx)>=0?hCur:null; // la liste d'où l'on vient
+  hCur=c.enc?{col:"enc",idx,theme:keep?keep.theme:"",sub:keep?keep.sub:"",page:keep?keep.page:0,list:keep?keep.list:null}:{col:id,idx,page:Math.floor(c._pos[idx]/H_PAGE)};
+  const from=keep&&ENC.cats.get(keep.sub||keep.theme);
+  $("hOneName").textContent=c.enc?"Hadith expliqué":c.name;
+  $("hOneBack").textContent="‹ "+((hStack.length||hFrom)?"Retour":hBack==="col"?c.name:hBack==="list"&&from?hTitle(from.title):$("hSearch").value.trim()?"Résultats":"Hadiths");
   const body=$("hOneBody"); body.textContent="";
-  const src=document.createElement("div"); src.className="hSrc"; src.textContent=hLabel(c,idx);
+  const src=document.createElement("div"); src.className="hSrc"; src.textContent=c.enc?(hAttr(ENC.a[idx])||"HadeethEnc")+(ENC.g[idx]?" · "+ENC.g[idx]:""):hLabel(c,idx);
   const ar=document.createElement("div"); ar.className="hAr"; ar.lang="ar";
   const tr=document.createElement("div"); tr.className="hTr"; const note=document.createElement("div"); note.className="hNote";
   body.append(src,ar,tr,note);
@@ -3093,17 +3148,18 @@ async function hadOne(id,idx,back){
     sp.textContent=ok?"Copié ✓":"Copie impossible"; setTimeout(()=>{ sp.textContent="Copier"; },2000); });
   body.append(acts);
   // précédent et suivant : dans le thème pour les hadiths expliqués, par numéro dans un recueil
-  const ord=c.enc?(hCur.cat?ENC.c.map((cs,i)=>cs.indexOf(hCur.cat)>=0?i:-1).filter(i=>i>=0):c.n.map((_,i)=>i)):hOrd(c), p=ord.indexOf(idx), pv=$("hPrev"), nx=$("hNext");
+  const ord=c.enc?(hCur.list||[]):hOrd(c), p=ord.indexOf(idx), pv=$("hPrev"), nx=$("hNext");
   const lab=i=>c.enc?"":"n° "+c.n[i];
-  pv.disabled=p<=0; pv.textContent=p>0?"← "+(lab(ord[p-1])||"Précédent"):""; pv.onclick=()=>hadOne(id,ord[p-1]);
-  nx.disabled=p<0||p>=ord.length-1; nx.textContent=p>=0&&p<ord.length-1?(lab(ord[p+1])||"Suivant")+" →":""; nx.onclick=()=>hadOne(id,ord[p+1]);
+  $("hNav").hidden=p<0||ord.length<2; // un hadith ouvert par la recherche ou par un lien n'a ni précédent ni suivant
+  pv.disabled=p<=0; pv.textContent=p>0?"‹ "+(lab(ord[p-1])||"Précédent"):""; pv.onclick=()=>hadOne(id,ord[p-1]);
+  nx.disabled=p<0||p>=ord.length-1; nx.textContent=p>=0&&p<ord.length-1?(lab(ord[p+1])||"Suivant")+" ›":""; nx.onclick=()=>hadOne(id,ord[p+1]);
   $("hadView").scrollTop=0;
 }
 $("hOneBack").onclick=()=>{
   if(hStack.length){ const p=hStack.pop(); hadOne(p.col,p.idx,p.back); return; }             // retour au hadith d'où vient l'explication
   if(hFrom){ const f=hFrom; hFrom=""; hCur=null; hView("home"); setTab(f,true); return; }  // retour à la khutba d'où l'on vient
   if(hBack==="col"&&hCur){ hadCol(hCur.col,hCur.page); return; }
-  if(hBack==="cat"&&hCur){ hadCat(hCur.cat,hCur.page); return; }
+  if(hBack==="list"&&hCur&&hCur.theme){ hadList(hCur.theme,hCur.sub,hCur.page); return; }
   hCur=null; hView("home");
 };
 /* Depuis un hadith reconnu sous une khutba, ou depuis « Références citées ». */
