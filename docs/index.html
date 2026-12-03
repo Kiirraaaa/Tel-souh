@@ -201,6 +201,7 @@ details.credits a{color:var(--gold)}
 .entry.summary .sumLi{position:relative;padding-left:18px;margin:6px 0;line-height:1.5}
 .entry.summary .sumLi::before{content:"•";position:absolute;left:3px;color:var(--gold)}
 .entry.summary .sumP{margin:6px 0;line-height:1.5}
+.entry.summary .sumRef{color:var(--gold);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer;white-space:nowrap}
 #finishBtn{flex:none;margin:0 auto 10px;display:none;background:color-mix(in srgb,var(--gold) 12%,transparent);
   border:1px solid var(--gold-dim);color:var(--gold);border-radius:999px;padding:10px 18px;
   font-size:13.5px;font-weight:600;cursor:pointer}
@@ -809,7 +810,7 @@ details.more[open]>summary::after{transform:rotate(180deg)}
         <span class="badge">Premium</span>
       </div>
       <div class="body">
-        <p>La traduction s'écrit pendant que l'imam parle. Consomme beaucoup de données mobiles. Éteint, elle arrive par blocs de 8 à 15 secondes.</p>
+        <p>La traduction s'écrit pendant que l'imam parle. Utilise plus de données mobiles : Wi-Fi conseillé. Éteint, elle arrive par blocs de 8 à 15 secondes.</p>
         <button class="switch on" id="instSwitch" role="switch" aria-checked="true" aria-label="Mode instantané"></button>
       </div>
       <div class="perks"><span>Mot après mot</span><span>Texte continu</span><span>Sans attente</span></div>
@@ -943,7 +944,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=68;
+const APP_VERSION=69;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -961,6 +962,7 @@ function gfetch(path,k,body){
   const headers={"x-goog-api-key":k};
   if(body)headers["Content-Type"]="application/json";
   const data=body?JSON.stringify(body):undefined;
+  if(data&&typeof stat==="object"&&stat)stat.upB=(stat.upB||0)+data.length;
   let signal;
   if(typeof AbortController!=="undefined"){ const ac=new AbortController(); signal=ac.signal;
     setTimeout(()=>ac.abort(),data&&data.length>15000?60000:25000); }
@@ -1198,6 +1200,8 @@ function statLines(){
   if(stat.inc&&stat.inc.length)L.push("Incidents ("+stat.inc.length+") :",...stat.inc.map(x=>"  "+x));
   else if(stat.audioS)L.push("Incidents : aucun");
   if(stat.ayah)L.push("Versets et hadiths reconnus par l'app, sans demande à Google : "+stat.ayah);
+  if(stat.upB||stat.dnB){ const mo=b=>((b||0)/1048576).toFixed(b>10485760?0:1)+" Mo";
+    L.push("Données échangées avec Google : "+mo(stat.upB)+" envoyés, "+mo(stat.dnB)+" reçus"+(stat.audioS>60?" (soit "+(((stat.upB||0)+(stat.dnB||0))/1048576/(stat.audioS/60)).toFixed(1)+" Mo par minute d'écoute)":"")); }
   if(stat.cuts)L.push("Micro interrompu par le téléphone puis repris tout seul : "+stat.cuts+" fois ("+stat.cutS+" s non écoutées)");
   if(stat.sumMs)L.push("Dernier résumé : "+sec(stat.sumMs)+" ("+stat.sumModel+")");
   if(stat.gapDb.length)L.push("Écart voix/creux dans les extraits : moyenne "+avg(stat.gapDb).toFixed(0)+" dB, minimum "+Math.min(...stat.gapDb)+" dB");
@@ -1977,6 +1981,21 @@ function sumClean(t){
   return String(t||"").replace(/\r/g,"").split("\n").map(l=>l.replace(/\*\*|__/g,"").replace(/^\s*#+\s*/,"")
     .replace(/^\s*[*\-–]\s+/,"• ").trimEnd()).join("\n").replace(/\n{3,}/g,"\n\n").trim();
 }
+/* Dans le résumé, « Coran 38:49-51 » se touche : la sourate s'ouvre à ce verset dans l'onglet Coran.
+   Le mot « Coran » est reconnu dans les langues de traduction ; un numéro impossible reste du texte. */
+const SUM_REF=/((?:Al-)?(?:Coran|Corán|Quran|Qur['’]an|Kur['’]an|Kuran|Koran|Коран))\s+(\d{1,3})\s*:\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?/gi;
+function sumFill(el,text){
+  let last=0, m; SUM_REF.lastIndex=0;
+  while((m=SUM_REF.exec(text))){
+    const num=+m[2], v=+m[3];
+    if(!(num>=1&&num<=114&&v>=1&&v<=Q_CNT[num-1]))continue;
+    if(m.index>last)el.append(document.createTextNode(text.slice(last,m.index)));
+    const a=document.createElement("a"); a.className="sumRef"; a.href="#"; a.setAttribute("role","button"); a.textContent=m[0];
+    a.onclick=ev=>{ ev.preventDefault(); quranGo(num,v); };
+    el.append(a); last=m.index+m[0].length;
+  }
+  if(last<text.length)el.append(document.createTextNode(text.slice(last)));
+}
 /* Résumé mis en forme : le thème en tête, les rubriques en petites capitales, une puce par idée. */
 function summaryNode(text){
   const c=document.createElement("div"); c.className="entry summary";
@@ -1986,11 +2005,11 @@ function summaryNode(text){
   if(lines.length<2)b.textContent=text;
   else lines.forEach((line,i)=>{
     const el=document.createElement("div"), m=line.match(/^([^—:–]{2,30}?)\s*[—:–]\s*(.*)$/);
-    if(line.startsWith("•")){ el.className="sumLi"; el.textContent=line.replace(/^•\s*/,""); }
+    if(line.startsWith("•")){ el.className="sumLi"; sumFill(el,line.replace(/^•\s*/,"")); }
     else if(i===0&&m&&m[2]){ el.className="sumT"; const k=document.createElement("span"); k.className="sumK"; k.textContent=m[1];
-      el.append(k,document.createTextNode(m[2])); }
+      el.append(k); sumFill(el,m[2]); }
     else if(line.length<=44&&(!/[.!?…»]$/.test(line)||(m&&!m[2]))){ el.className="sumH"; el.textContent=line.replace(/\s*[—:–]\s*$/,""); }
-    else{ el.className="sumP"; el.textContent=line; }
+    else{ el.className="sumP"; sumFill(el,line); }
     b.append(el);
   });
   c.append(h,b); return c;
@@ -2309,7 +2328,8 @@ function instConnect(asNext){
   c.ws.binaryType="arraybuffer";
   if(asNext)inst.next=c; else inst.conn=c;
   c.ws.onopen=()=>{ try{ c.ws.send(JSON.stringify({setup:instSetups()[inst.variant](instModel())})); }catch(e){} };
-  c.ws.onmessage=ev=>{ if(c.mute)return;
+  c.ws.onmessage=ev=>{ const raw=ev.data; stat.dnB=(stat.dnB||0)+(typeof raw==="string"?raw.length:(raw&&raw.byteLength)||0); // même muette, la session se télécharge
+    if(c.mute)return;
     let t=ev.data;
     try{ if(typeof t!=="string")t=new TextDecoder().decode(t); instMessage(c,JSON.parse(t)); }catch(e){} };
   c.ws.onerror=()=>{};
@@ -2506,7 +2526,7 @@ function instAudio(d,r,floor){
   for(let i=0;i<ds.length;i++){ const s=Math.max(-1,Math.min(1,ds[i]*g)); pcm[i]=s<0?s*0x8000:s*0x7FFF; }
   const msg='{"realtimeInput":{"audio":{"data":"'+b64(pcm.buffer)+'","mimeType":"audio/pcm;rate=16000"}}}';
   const now=Date.now(), n=inst.next;
-  stat.audioS=(stat.audioS||0)+d.length/ctx.sampleRate;
+  stat.audioS=(stat.audioS||0)+d.length/ctx.sampleRate; stat.upB=(stat.upB||0)+msg.length;
   if(n&&n.ready&&!n.dead&&(quietMs>=300||now>=inst.swapBy))instSwap(); // relais : de préférence dans un silence
   const c=inst.conn;
   inst.sent.push({t:now,msg,v:r>floor*SPEECH_RATIO}); while(inst.sent.length&&now-inst.sent[0].t>INST_REPLAY)inst.sent.shift();
