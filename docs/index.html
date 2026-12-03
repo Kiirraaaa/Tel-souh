@@ -349,11 +349,13 @@ details.credits a{color:var(--gold)}
 .impActs button{flex:1;min-width:92px;background:var(--card2);border:1px solid var(--line2);color:var(--fg);border-radius:999px;
   padding:9px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .impActs button.gold{color:var(--gold);border-color:var(--gold-dim)}
-#impMsg{font-size:13px;color:var(--warn);margin-top:8px;line-height:1.45}
+#impMsg{font-size:13px;color:var(--warn);margin-top:10px;line-height:1.45}
+#impText{margin-top:12px}
+#impBox p b{color:var(--gold)}
 #impMsg:empty{display:none}
 .histSec{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--gold);margin:18px 2px 8px}
 #histList>.histSec:first-child{margin-top:2px}
-#nameInput{width:9.5em;min-width:0;background:var(--card2);border:1px solid var(--line2);border-radius:10px;color:var(--fg);
+#nameInput{width:9.5em;min-width:0;max-width:62%;flex:none;background:var(--card2);border:1px solid var(--line2);border-radius:10px;color:var(--fg);
   font:inherit;font-size:16px;padding:7px 10px;text-align:right;-webkit-appearance:none;appearance:none}
 /* Glossaire des références d'une khutba, replié sous le résumé */
 .gloss{margin:0 0 18px;border:1px solid var(--line2);border-radius:14px;padding:0 14px}
@@ -743,10 +745,11 @@ details.more[open]>summary::after{transform:rotate(180deg)}
       <button id="histBack">← Retour à la liste</button>
       <div id="impRow"><button id="impBtn">＋ Importer une khutba reçue</button></div>
       <div id="impBox" hidden>
-        <p>Copie le message que ton frère t'a envoyé, puis colle-le ici.</p>
-        <textarea id="impText" rows="5" placeholder="Colle ici le message reçu" aria-label="Message reçu"></textarea>
-        <div class="impActs"><button id="impPaste">Coller</button><button id="impOk" class="gold">Importer</button><button id="impCancel">Annuler</button></div>
+        <p><b>1.</b> Copie le message que ton frère t'a envoyé.<br><b>2.</b> Touche « Coller le message » : l'iPhone affiche une petite bulle « Coller », touche-la pour confirmer.</p>
+        <div class="impActs"><button id="impPaste" class="gold">Coller le message</button><button id="impCancel">Annuler</button></div>
         <div id="impMsg"></div>
+        <textarea id="impText" rows="4" placeholder="Ou colle le message ici à la main" aria-label="Message reçu"></textarea>
+        <div class="impActs"><button id="impOk">Importer ce texte</button></div>
       </div>
       <p id="histHint" hidden>Glisse une khutba vers la gauche, ou reste appuyé dessus, pour la supprimer.</p>
       <div id="histList"></div>
@@ -927,7 +930,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=64;
+const APP_VERSION=65;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -2942,9 +2945,12 @@ function quranGo(num,verse){
 $("tabSet").onclick=()=>sheet.classList.add("open");
 
 function histTitle(s){
-  if(s.summary){const l=s.summary.split("\n").find(x=>x.trim());
-    // retire le libellé de rubrique (« Thème — », « Theme: », …) quelle que soit la langue
-    if(l)return l.replace(/^[#*\s]*[^—:–\n]{1,22}?[*\s]*(?:[—:–]|\s-\s)\s*/,"").replace(/\*+/g,"").slice(0,80)||"Khutba"}
+  if(s.summary){ const L=sumClean(s.summary).split("\n").map(x=>x.trim()).filter(Boolean);
+    // retire le libellé de rubrique (« Thème — », « Theme: », …) quelle que soit la langue ;
+    // si la première ligne n'est que ce libellé, le titre est sur la suivante
+    let t=(L[0]||"").replace(/^[^—:–\n]{1,22}?\s*(?:[—:–]|\s-\s)\s*/,"");
+    if(L.length>1&&(!t||(t===L[0]&&t.length<=22&&!/[.!?…]$/.test(t))))t=L[1].replace(/^•\s*/,"");
+    if(t)return t.slice(0,80); }
   const f=(s.entries[0]&&s.entries[0].fr)||""; return f.slice(0,80)||"Khutba";
 }
 function khutbaText(s){
@@ -2993,19 +2999,25 @@ function importShared(text,strict){
   return it;
 }
 async function clipText(){ try{ return (navigator.clipboard&&navigator.clipboard.readText)?await navigator.clipboard.readText():""; }catch(e){ return ""; } }
-$("impBtn").onclick=async()=>{ // d'abord ce qui vient d'être copié ; sinon on propose de coller à la main
-  const t=await clipText(), it=t&&importShared(t,true);
+/* Un seul geste à la fois : le bouton ouvre le panneau, et c'est « Coller le message » qui lit le
+   presse-papiers. L'iPhone demande alors confirmation par sa bulle « Coller » : sans le panneau
+   et son explication, cette bulle surgissait seule et l'on ne savait pas quoi en faire. */
+$("impBtn").onclick=()=>{ $("impBox").hidden=false; $("impRow").hidden=true; $("impText").value=""; $("impMsg").textContent=""; };
+$("impPaste").onclick=async()=>{
+  const t=await clipText(), msg=$("impMsg");
+  if(!t){ msg.textContent="Rien n'a été collé. Touche la bulle « Coller » quand elle apparaît, ou colle le message à la main ci-dessous."; return; }
+  const it=importShared(t,true);
   if(it){ showSharedDetail(it,"Khutba importée."); return; }
-  $("impBox").hidden=false; $("impRow").hidden=true; $("impText").value="";
-  $("impMsg").textContent=t?"Ce que tu as copié ne ressemble pas à un résumé partagé. Colle le message ci-dessus.":"";
+  $("impText").value=t; // ni en-tête ni signature de l'app : on laisse voir le texte avant de l'importer
+  msg.textContent="Ce texte ne ressemble pas à un résumé partagé depuis l'app. S'il s'agit bien d'un résumé, touche « Importer ce texte ».";
 };
-$("impPaste").onclick=async()=>{ const t=await clipText();
-  if(t){ $("impText").value=t; $("impMsg").textContent=""; } else $("impMsg").textContent="Collage refusé par le téléphone : appuie longuement dans la zone, puis « Coller »."; };
 $("impCancel").onclick=()=>{ $("impBox").hidden=true; $("impRow").hidden=false; };
 $("impOk").onclick=()=>{ const it=importShared($("impText").value,false);
-  if(it)showSharedDetail(it,"Khutba importée."); else $("impMsg").textContent="Ce texte est trop court pour être un résumé de khutba."; };
-$("nameInput").value=shareName;
-$("nameInput").oninput=function(){ shareName=this.value.replace(/[\n()]/g,"").trim().slice(0,24); try{localStorage.setItem("tk-name",shareName)}catch(e){} };
+  if(it)showSharedDetail(it,"Khutba importée.");
+  else $("impMsg").textContent=$("impText").value.trim()?"Ce texte est trop court pour être un résumé de khutba.":"Colle d'abord le message reçu."; };
+const nameFit=()=>{ const el=$("nameInput"), n=(el.value||el.placeholder).length; el.style.width="calc("+Math.max(4,n+1)+"ch + 24px)"; }; // la largeur suit le texte
+$("nameInput").value=shareName; nameFit();
+$("nameInput").oninput=function(){ nameFit(); shareName=this.value.replace(/[\n()]/g,"").trim().slice(0,24); try{localStorage.setItem("tk-name",shareName)}catch(e){} };
 /* Une khutba reçue : son résumé seul, à repartager ou à supprimer. */
 function showSharedDetail(x,note){
   const list=$("histList"),det=$("histDetail");
