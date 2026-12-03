@@ -193,6 +193,14 @@ details.credits a{color:var(--gold)}
 .entry.summary{border-color:var(--gold-dim);background:color-mix(in srgb,var(--gold) 7%,var(--card))}
 .entry.summary h3{font-size:12px;letter-spacing:1.6px;text-transform:uppercase;margin:0 0 8px;color:var(--gold)}
 .entry.summary .fr{font-size:calc(1.02em * var(--scale,1))}
+.entry.summary .sumT{font-weight:600;line-height:1.45;margin-bottom:4px}
+.entry.summary .sumK,.entry.summary .sumH{display:block;font-family:var(--font);font-size:11px;font-weight:700;letter-spacing:1.4px;
+  text-transform:uppercase;color:var(--gold)}
+.entry.summary .sumK{margin-bottom:4px}
+.entry.summary .sumH{margin:14px 0 6px}
+.entry.summary .sumLi{position:relative;padding-left:18px;margin:6px 0;line-height:1.5}
+.entry.summary .sumLi::before{content:"•";position:absolute;left:3px;color:var(--gold)}
+.entry.summary .sumP{margin:6px 0;line-height:1.5}
 #finishBtn{flex:none;margin:0 auto 10px;display:none;background:color-mix(in srgb,var(--gold) 12%,transparent);
   border:1px solid var(--gold-dim);color:var(--gold);border-radius:999px;padding:10px 18px;
   font-size:13.5px;font-weight:600;cursor:pointer}
@@ -329,6 +337,24 @@ details.credits a{color:var(--gold)}
 .ayah.hadith.open .aySrc.go::after{content:"  ▴"}
 .ayah.hadith.open .ayAr{display:block}
 .ayah .ayNote{font-size:11.5px;color:var(--faint);margin-top:6px}
+/* Historique : import d'un résumé reçu, et rubriques « Mes khutbas » / « Partagées avec moi » */
+#impRow{margin:0 0 12px}
+#impBtn{display:block;width:100%;background:none;border:1.5px dashed var(--line2);color:var(--gold);border-radius:14px;
+  padding:11px 14px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+#impBox{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+#impBox p{margin:0 0 10px;font-size:13.5px;color:var(--muted);line-height:1.5}
+#impText{display:block;width:100%;box-sizing:border-box;background:var(--card2);border:1px solid var(--line2);border-radius:12px;
+  color:var(--fg);font:inherit;font-size:16px;line-height:1.4;padding:10px;resize:vertical;-webkit-appearance:none;appearance:none}
+.impActs{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.impActs button{flex:1;min-width:92px;background:var(--card2);border:1px solid var(--line2);color:var(--fg);border-radius:999px;
+  padding:9px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.impActs button.gold{color:var(--gold);border-color:var(--gold-dim)}
+#impMsg{font-size:13px;color:var(--warn);margin-top:8px;line-height:1.45}
+#impMsg:empty{display:none}
+.histSec{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--gold);margin:18px 2px 8px}
+#histList>.histSec:first-child{margin-top:2px}
+#nameInput{width:9.5em;min-width:0;background:var(--card2);border:1px solid var(--line2);border-radius:10px;color:var(--fg);
+  font:inherit;font-size:16px;padding:7px 10px;text-align:right;-webkit-appearance:none;appearance:none}
 /* Glossaire des références d'une khutba, replié sous le résumé */
 .gloss{margin:0 0 18px;border:1px solid var(--line2);border-radius:14px;padding:0 14px}
 .gloss summary{cursor:pointer;padding:13px 0;font-size:13.5px;font-weight:600;color:var(--gold);list-style:none}
@@ -715,6 +741,13 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     <div id="histView">
       <h2>Historique</h2>
       <button id="histBack">← Retour à la liste</button>
+      <div id="impRow"><button id="impBtn">＋ Importer une khutba reçue</button></div>
+      <div id="impBox" hidden>
+        <p>Copie le message que ton frère t'a envoyé, puis colle-le ici.</p>
+        <textarea id="impText" rows="5" placeholder="Colle ici le message reçu" aria-label="Message reçu"></textarea>
+        <div class="impActs"><button id="impPaste">Coller</button><button id="impOk" class="gold">Importer</button><button id="impCancel">Annuler</button></div>
+        <div id="impMsg"></div>
+      </div>
       <p id="histHint" hidden>Glisse une khutba vers la gauche, ou reste appuyé dessus, pour la supprimer.</p>
       <div id="histList"></div>
       <div id="histDetail"></div>
@@ -796,6 +829,10 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     <div class="row">
       <span class="lab2">Formule</span>
       <span class="plan gold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.2 6.6a3 3 0 0 0 1.9 1.9l6.4 2-6.4 2a3 3 0 0 0-1.9 1.9L12 22.5l-2.2-6.6a3 3 0 0 0-1.9-1.9l-6.4-2 6.4-2a3 3 0 0 0 1.9-1.9z"/></svg>Premium</span>
+    </div>
+    <div class="row">
+      <span class="lab2">Prénom, pour signer tes partages</span>
+      <input id="nameInput" type="text" maxlength="24" placeholder="facultatif" autocomplete="given-name" autocapitalize="words" aria-label="Ton prénom">
     </div>
     <details class="keyBox" id="keyBox">
       <summary>Clé API</summary>
@@ -890,7 +927,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=63;
+const APP_VERSION=64;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -1919,21 +1956,57 @@ function restoreSession(){
   updateFinishBtn();
 }
 function updateFinishBtn(){ finishBtn.classList.toggle("show",entries.length>0||finishing); }
+/* Texte du résumé sans les marques laissées par le modèle (astérisques, dièses) : puces en « • ». */
+function sumClean(t){
+  return String(t||"").replace(/\r/g,"").split("\n").map(l=>l.replace(/\*\*|__/g,"").replace(/^\s*#+\s*/,"")
+    .replace(/^\s*[*\-–]\s+/,"• ").trimEnd()).join("\n").replace(/\n{3,}/g,"\n\n").trim();
+}
+/* Résumé mis en forme : le thème en tête, les rubriques en petites capitales, une puce par idée. */
 function summaryNode(text){
   const c=document.createElement("div"); c.className="entry summary";
   const h=document.createElement("h3"); h.textContent="Résumé de la khutba";
-  const b=document.createElement("div"); b.className="fr"; b.textContent=text;
+  const b=document.createElement("div"); b.className="fr";
+  const lines=sumClean(text).split("\n").map(x=>x.trim()).filter(Boolean);
+  if(lines.length<2)b.textContent=text;
+  else lines.forEach((line,i)=>{
+    const el=document.createElement("div"), m=line.match(/^([^—:–]{2,30}?)\s*[—:–]\s*(.*)$/);
+    if(line.startsWith("•")){ el.className="sumLi"; el.textContent=line.replace(/^•\s*/,""); }
+    else if(i===0&&m&&m[2]){ el.className="sumT"; const k=document.createElement("span"); k.className="sumK"; k.textContent=m[1];
+      el.append(k,document.createTextNode(m[2])); }
+    else if(line.length<=44&&(!/[.!?…»]$/.test(line)||(m&&!m[2]))){ el.className="sumH"; el.textContent=line.replace(/\s*[—:–]\s*$/,""); }
+    else{ el.className="sumP"; el.textContent=line; }
+    b.append(el);
+  });
   c.append(h,b); return c;
 }
 /* Demande le résumé ; rejette avec {msg} lisible. */
 async function genSummary(list,dl){
   const lang=langName(knownLang(dl)?dl:"fr").toLowerCase();
   const txt=list.filter(e=>e.fr).map(e=>"["+fmt(e.t||0)+"] "+e.fr).join("\n");
+  // le nombre de puces suit la longueur de la khutba : un extrait de deux minutes n'en mérite pas six
+  const bullets=txt.length<1800?"2 ou 3":txt.length<7000?"3 ou 4":"4 à 6";
+  // versets et hadiths confirmés par l'app, sans les plages déjà contenues dans une autre
+  const conf=glossary(list).filter(it=>it.r.type==="coran"?it.r.ok&&it.r.num:(it.r.type==="hadith"&&it.r.col));
+  const inside=(a,b)=>{ if(a===b||a.r.type!=="coran"||b.r.type!=="coran"||a.r.num!==b.r.num)return false;
+    const x=vRange(a.r.v), y=vRange(b.r.v); return !!(x&&y&&y[0]<=x[0]&&x[1]<=y[1]&&(y[1]-y[0]>x[1]-x[0]||conf.indexOf(b)<conf.indexOf(a))); };
+  const refs=conf.filter(a=>!conf.some(b=>inside(a,b))).slice(0,14)
+    .map(it=>"["+fmt(it.times[0]||0)+"] "+(it.r.type==="coran"?"Coran "+it.r.num+":"+it.r.v+(it.r.name?" ("+it.r.name+")":""):it.r.source+" n° "+it.r.n)).join(" ; ");
   const t0=Date.now(); let used=MODELS.full;
-  const call=(m,level)=>gen(m,{contents:[{parts:[{text:
-      "Voici la traduction, passage par passage, d'une khutba du vendredi. Rédige un résumé fidèle, sans rien inventer, entièrement en "+lang+" (titres des rubriques compris), avec ces trois rubriques :\n"
-      +"Thème — une phrase.\nPoints essentiels — 3 à 6 puces.\nÀ retenir — 1 ou 2 conseils pratiques donnés par l'imam.\n\n"+txt}]}],
-      generationConfig:{temperature:0.3}},level);
+  const prompt="Rédige le résumé fidèle d'une khutba (sermon du vendredi) pour un fidèle qui veut en retrouver l'essentiel en trente secondes de lecture. "
+    +"Sa traduction suit, passage par passage, chaque passage précédé de son heure.\n\n"
+    +"Règles :\n"
+    +"- Fidélité : uniquement ce que dit l'imam ; aucun ajout, aucune interprétation personnelle.\n"
+    +"- Synthèse : regroupe ce qui se répète ; une idée par puce, en une phrase de 22 mots au plus ; jamais deux puces pour la même idée ; ne recopie pas les phrases du texte.\n"
+    +"- Concret : garde en une phrase le récit, le personnage ou l'exemple marquant cité par l'imam, s'il y en a un.\n"
+    +"- Références : quand une puce s'appuie sur un verset ou un hadith de la liste « Références relevées », ajoute-le à la fin entre parenthèses, par exemple (Coran 2:153). N'en invente aucune.\n"
+    +"- Présentation : texte brut, sans astérisques, sans gras ni titres Markdown ; chaque puce commence par « • ».\n"
+    +"- Langue : entièrement en "+lang+", titres des rubriques compris.\n\n"
+    +"Format exact, trois rubriques séparées par une ligne vide :\n"
+    +"Thème — une phrase de 20 mots au plus.\n\n"
+    +"L'essentiel\n• "+bullets+" puces\n\n"
+    +"À retenir\n• 1 ou 2 actions concrètes demandées par l'imam ; s'il n'en donne aucune, la leçon principale en une phrase.\n\n"
+    +"Références relevées : "+(refs||"aucune")+"\n\nTexte de la khutba :\n"+txt;
+  const call=(m,level)=>gen(m,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.3}},level);
   let r;
   try{
     // au-delà de 20 s, ou si ce modèle est refusé, le modèle rapide prend le relais
@@ -1948,7 +2021,7 @@ async function genSummary(list,dl){
   const out=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("").trim();
   if(!out) throw {msg:"Résumé vide renvoyé par l'API."};
   stat.sumMs=Date.now()-t0; stat.sumModel=used; statSave();
-  return out;
+  return sumClean(out);
 }
 
 /* Terminer : arrêt, attente des traductions en cours, résumé, rangement, affichage. */
@@ -2876,7 +2949,7 @@ function histTitle(s){
 }
 function khutbaText(s){
   return "Khutba du "+frDate(s.d)+"\n\n"
-    +(s.summary?"════ Résumé ════\n"+s.summary+"\n\n════ Texte ════\n":"")
+    +(s.summary?"════ Résumé ════\n"+sumClean(s.summary)+"\n\n════ Texte ════\n":"")
     +s.entries.map(e=>"["+fmt(e.t||0)+"]\n"+(e.ar?e.ar+"\n":"")+(e.fr||"")
       +((e.refs||[]).some(r=>!(r&&r.dup))?"\n→ "+e.refs.filter(r=>!(r&&r.dup)).map(refLabel).join(" · "):"")).join("\n\n")
     +(g=>g.length?"\n\n════ Références citées ════\n"+g.map(it=>"• "+refLabel(it.r)
@@ -2889,8 +2962,75 @@ function exportTxt(s){
   a.download="khutba-"+d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+".txt";
   document.body.append(a); a.click(); a.remove();
 }
+/* ---------- khutbas partagées ----------
+   Pas de serveur ni de compte : le partage est un simple message texte, lisible par tous. Celui
+   qui le reçoit le copie, puis « Importer » le range dans « Partagées avec moi ». Seul le résumé
+   voyage ; tout reste sur les téléphones. */
+const SHARE_SIGN="— Résumé Tarjama Khutba";
+let shareName=""; try{ shareName=localStorage.getItem("tk-name")||""; }catch(e){}
+function shareText(s){
+  const by=s.from||shareName;
+  return "Khutba du "+frDate(s.d)+"\n"+(by?"Partagée par "+by+"\n":"")+"\n"+sumClean(s.summary)+"\n\n"+SHARE_SIGN;
+}
+function loadShared(){ try{ const a=JSON.parse(localStorage.getItem("tk-shared")||"[]"); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function saveShared(a){ try{ localStorage.setItem("tk-shared",JSON.stringify(a.slice(-80))); return true; }catch(e){ return false; } }
+/* Relit un message partagé. « sure » : il porte bien l'en-tête ou la signature de l'app. */
+function parseShared(text){
+  let t=String(text||"").replace(/\r/g,"").trim(), d=0, from="", sure=false;
+  const whole=t.match(/════ Résumé ════\n([\s\S]*?)\n\n════ Texte ════/);       // un export complet : on n'en garde que le résumé
+  const m=t.match(/^Khutba du (\d{1,2})\/(\d{1,2})\/(\d{4})[ \t]*\n/);
+  if(m){ const x=new Date(+m[3],+m[2]-1,+m[1],12).getTime(); if(!isNaN(x)){ d=x; sure=true; } t=t.slice(m[0].length); }
+  if(whole)t=whole[1];
+  const f=t.match(/^\s*\(?Partagée? par ([^\n)]{1,40})\)?[ \t]*\n/i); if(f){ from=f[1].trim(); t=t.slice(f[0].length); }
+  const i=t.lastIndexOf(SHARE_SIGN); if(i>=0){ sure=true; t=t.slice(0,i); }
+  t=sumClean(t).slice(0,6000);
+  return t.length<30?null:{d:d||Date.now(),from,summary:t,sure};
+}
+function importShared(text,strict){
+  const x=parseShared(text); if(!x||(strict&&!x.sure))return null;
+  const a=loadShared(); let it=a.find(y=>y.summary===x.summary);
+  if(!it){ it={id:"p"+Date.now(),d:x.d,from:x.from,summary:x.summary,at:Date.now()}; a.push(it); if(!saveShared(a))return null; }
+  return it;
+}
+async function clipText(){ try{ return (navigator.clipboard&&navigator.clipboard.readText)?await navigator.clipboard.readText():""; }catch(e){ return ""; } }
+$("impBtn").onclick=async()=>{ // d'abord ce qui vient d'être copié ; sinon on propose de coller à la main
+  const t=await clipText(), it=t&&importShared(t,true);
+  if(it){ showSharedDetail(it,"Khutba importée."); return; }
+  $("impBox").hidden=false; $("impRow").hidden=true; $("impText").value="";
+  $("impMsg").textContent=t?"Ce que tu as copié ne ressemble pas à un résumé partagé. Colle le message ci-dessus.":"";
+};
+$("impPaste").onclick=async()=>{ const t=await clipText();
+  if(t){ $("impText").value=t; $("impMsg").textContent=""; } else $("impMsg").textContent="Collage refusé par le téléphone : appuie longuement dans la zone, puis « Coller »."; };
+$("impCancel").onclick=()=>{ $("impBox").hidden=true; $("impRow").hidden=false; };
+$("impOk").onclick=()=>{ const it=importShared($("impText").value,false);
+  if(it)showSharedDetail(it,"Khutba importée."); else $("impMsg").textContent="Ce texte est trop court pour être un résumé de khutba."; };
+$("nameInput").value=shareName;
+$("nameInput").oninput=function(){ shareName=this.value.replace(/[\n()]/g,"").trim().slice(0,24); try{localStorage.setItem("tk-name",shareName)}catch(e){} };
+/* Une khutba reçue : son résumé seul, à repartager ou à supprimer. */
+function showSharedDetail(x,note){
+  const list=$("histList"),det=$("histDetail");
+  list.hidden=true; $("histHint").hidden=true; $("impRow").hidden=true; $("impBox").hidden=true; $("histBack").classList.add("show");
+  histShown="shared:"+x.id; det.innerHTML="";
+  const head=document.createElement("div"); head.className="dhead";
+  const h=document.createElement("h3"); h.textContent=histTitle({summary:x.summary,entries:[]});
+  const p=document.createElement("p");
+  p.textContent=new Date(x.d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+" · résumé reçu"+(x.from?" de "+x.from:"");
+  head.append(h,p);
+  if(note){ const pn=document.createElement("p"); pn.className="note"; pn.textContent=note; head.append(pn); }
+  det.append(head);
+  const acts=document.createElement("div"); acts.className="dactions";
+  const sh=document.createElement("button"); sh.textContent="Partager"; sh.onclick=()=>shareKhutba(x,sh); acts.append(sh);
+  const del=document.createElement("button"); del.className="del"; let armed=false;
+  del.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-trash"/></svg><span>Supprimer</span>';
+  del.onclick=()=>{ const lab=del.querySelector("span");
+    if(!armed){ armed=true; lab.textContent="Confirmer ?"; setTimeout(()=>{ armed=false; lab.textContent="Supprimer"; },4000); return; }
+    saveShared(loadShared().filter(y=>y.id!==x.id)); renderHist(); };
+  acts.append(del); det.append(acts);
+  det.append(summaryNode(x.summary));
+  $("histView").scrollTop=0;
+}
 async function shareKhutba(s,btn){
-  const text=s.summary?"Khutba du "+frDate(s.d)+"\n\n"+s.summary:khutbaText(s);
+  const text=s.summary?shareText(s):khutbaText(s);
   if(navigator.share){
     try{ await navigator.share({title:"Khutba du "+frDate(s.d),text}); return; }
     catch(e){ if(e&&e.name==="AbortError")return; }
@@ -2906,6 +3046,26 @@ function renderHist(){
   const items=[];
   if(entries.length)items.push({cur:true,s:sessionData()});
   for(const s of loadArchive().slice().reverse())items.push({cur:false,s});
+  const shared=loadShared().slice().reverse();
+  $("impRow").hidden=false; $("impBox").hidden=true;
+  const sec=t=>{ const h=document.createElement("div"); h.className="histSec"; h.textContent=t; list.append(h); };
+  const sharedCards=()=>{ if(!shared.length)return; sec("Partagées avec moi");
+    for(const x of shared){ const d=new Date(x.d);
+      const c=document.createElement("div"); c.className="histCard"; c.tabIndex=0; c.setAttribute("role","button");
+      const db=document.createElement("div"); db.className="dblock";
+      const dn=document.createElement("b"); dn.textContent=String(d.getDate()).padStart(2,"0");
+      const dm=document.createElement("span"); dm.textContent=d.toLocaleDateString("fr-FR",{month:"short"}).replace(".","");
+      db.append(dn,dm);
+      const body=document.createElement("div"); body.className="hbody"; body.style.minWidth="0";
+      const hd=document.createElement("div"); hd.className="hd";
+      const b=document.createElement("b"); b.textContent=histTitle({summary:x.summary,entries:[]});
+      const w=document.createElement("span"); w.className="when"; w.textContent=frDate(x.d); hd.append(b,w);
+      const sub=document.createElement("div"); sub.className="sub"; sub.textContent="Résumé reçu"+(x.from?" de "+x.from:"");
+      body.append(hd,sub); c.append(db,body);
+      c.onclick=()=>showSharedDetail(x); c.addEventListener("keydown",e=>{ if(e.key==="Enter")showSharedDetail(x); });
+      list.append(c); } };
+  if(!items.length&&shared.length){ sharedCards(); return; }
+  if(shared.length)sec("Mes khutbas");
   if(!items.length){
     list.innerHTML='<div id="histEmpty"><div class="micGhost"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg></div><h3>Aucune khutba pour l\'instant</h3><p>Chaque khutba terminée est rangée ici avec son résumé.</p></div>';
     return;
@@ -2950,6 +3110,7 @@ function renderHist(){
     c.addEventListener("keydown",e=>{ if(e.key==="Enter")open(); });
     list.append(row);
   }
+  sharedCards();
   $("histHint").hidden=false;
 }
 function closeRows(except){
@@ -2999,7 +3160,7 @@ function swipeable(row,card,onTap){
 }
 function showHistDetail(s,note){
   const list=$("histList"),det=$("histDetail");
-  list.hidden=true; $("histHint").hidden=true; $("histBack").classList.add("show");
+  list.hidden=true; $("histHint").hidden=true; $("impRow").hidden=true; $("impBox").hidden=true; $("histBack").classList.add("show");
   histShown=sid(s);
   det.innerHTML="";
   const n=s.entries.length;
@@ -3016,6 +3177,8 @@ function showHistDetail(s,note){
   const mk=(label,cls,fn)=>{const b=document.createElement("button");b.textContent=label;if(cls)b.className=cls;b.onclick=()=>fn(b);acts.append(b);return b;};
   if(!s.summary&&!summarizing.has(sid(s))&&s.entries.filter(e=>e.fr).length>=2)
     mk("Générer le résumé","gold",()=>{ summarizeLater(s); showHistDetail(s); });
+  if(s.summary&&!summarizing.has(sid(s))) // l'ancien résumé reste affiché jusqu'à l'arrivée du nouveau
+    mk("Refaire le résumé","",()=>{ summarizeLater(s); showHistDetail(s); });
   mk("Partager","",b=>shareKhutba(s,b));
   mk("Exporter .txt","",()=>exportTxt(s));
   let armed=false;
@@ -3027,7 +3190,8 @@ function showHistDetail(s,note){
   delBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-trash"/></svg><span>Supprimer</span>';
   det.append(acts);
 
-  if(s.summary)det.append(summaryNode(s.summary));
+  if(s.summary){ det.append(summaryNode(s.summary));
+    if(summarizing.has(sid(s))){ const w=document.createElement("p"); w.className="note"; w.textContent="Nouveau résumé en cours de rédaction…"; det.append(w); } }
   else if(summarizing.has(sid(s))){ const c=summaryNode("Rédaction"); c.querySelector(".fr").className="fr pending"; det.append(c); }
   const gl=glossaryNode(s.entries,s.dst); if(gl)det.append(gl);
   for(const e of s.entries){
