@@ -810,7 +810,7 @@ details.more[open]>summary::after{transform:rotate(180deg)}
         <span class="badge">Premium</span>
       </div>
       <div class="body">
-        <p>La traduction s'écrit pendant que l'imam parle. Consomme beaucoup de données mobiles. Éteint, elle arrive par blocs de 8 à 15 secondes.</p>
+        <p>La traduction s'écrit pendant que l'imam parle. Utilise plus de données mobiles : Wi-Fi conseillé. Éteint, elle arrive par blocs de 8 à 15 secondes.</p>
         <button class="switch on" id="instSwitch" role="switch" aria-checked="true" aria-label="Mode instantané"></button>
       </div>
       <div class="perks"><span>Mot après mot</span><span>Texte continu</span><span>Sans attente</span></div>
@@ -962,6 +962,7 @@ function gfetch(path,k,body){
   const headers={"x-goog-api-key":k};
   if(body)headers["Content-Type"]="application/json";
   const data=body?JSON.stringify(body):undefined;
+  if(data&&typeof stat==="object"&&stat)stat.upB=(stat.upB||0)+data.length;
   let signal;
   if(typeof AbortController!=="undefined"){ const ac=new AbortController(); signal=ac.signal;
     setTimeout(()=>ac.abort(),data&&data.length>15000?60000:25000); }
@@ -1199,6 +1200,8 @@ function statLines(){
   if(stat.inc&&stat.inc.length)L.push("Incidents ("+stat.inc.length+") :",...stat.inc.map(x=>"  "+x));
   else if(stat.audioS)L.push("Incidents : aucun");
   if(stat.ayah)L.push("Versets et hadiths reconnus par l'app, sans demande à Google : "+stat.ayah);
+  if(stat.upB||stat.dnB){ const mo=b=>((b||0)/1048576).toFixed(b>10485760?0:1)+" Mo";
+    L.push("Données échangées avec Google : "+mo(stat.upB)+" envoyés, "+mo(stat.dnB)+" reçus"+(stat.audioS>60?" (soit "+(((stat.upB||0)+(stat.dnB||0))/1048576/(stat.audioS/60)).toFixed(1)+" Mo par minute d'écoute)":"")); }
   if(stat.cuts)L.push("Micro interrompu par le téléphone puis repris tout seul : "+stat.cuts+" fois ("+stat.cutS+" s non écoutées)");
   if(stat.sumMs)L.push("Dernier résumé : "+sec(stat.sumMs)+" ("+stat.sumModel+")");
   if(stat.gapDb.length)L.push("Écart voix/creux dans les extraits : moyenne "+avg(stat.gapDb).toFixed(0)+" dB, minimum "+Math.min(...stat.gapDb)+" dB");
@@ -2325,7 +2328,8 @@ function instConnect(asNext){
   c.ws.binaryType="arraybuffer";
   if(asNext)inst.next=c; else inst.conn=c;
   c.ws.onopen=()=>{ try{ c.ws.send(JSON.stringify({setup:instSetups()[inst.variant](instModel())})); }catch(e){} };
-  c.ws.onmessage=ev=>{ if(c.mute)return;
+  c.ws.onmessage=ev=>{ const raw=ev.data; stat.dnB=(stat.dnB||0)+(typeof raw==="string"?raw.length:(raw&&raw.byteLength)||0); // même muette, la session se télécharge
+    if(c.mute)return;
     let t=ev.data;
     try{ if(typeof t!=="string")t=new TextDecoder().decode(t); instMessage(c,JSON.parse(t)); }catch(e){} };
   c.ws.onerror=()=>{};
@@ -2522,7 +2526,7 @@ function instAudio(d,r,floor){
   for(let i=0;i<ds.length;i++){ const s=Math.max(-1,Math.min(1,ds[i]*g)); pcm[i]=s<0?s*0x8000:s*0x7FFF; }
   const msg='{"realtimeInput":{"audio":{"data":"'+b64(pcm.buffer)+'","mimeType":"audio/pcm;rate=16000"}}}';
   const now=Date.now(), n=inst.next;
-  stat.audioS=(stat.audioS||0)+d.length/ctx.sampleRate;
+  stat.audioS=(stat.audioS||0)+d.length/ctx.sampleRate; stat.upB=(stat.upB||0)+msg.length;
   if(n&&n.ready&&!n.dead&&(quietMs>=300||now>=inst.swapBy))instSwap(); // relais : de préférence dans un silence
   const c=inst.conn;
   inst.sent.push({t:now,msg,v:r>floor*SPEECH_RATIO}); while(inst.sent.length&&now-inst.sent[0].t>INST_REPLAY)inst.sent.shift();
