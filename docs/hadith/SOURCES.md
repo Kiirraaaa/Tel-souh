@@ -54,3 +54,25 @@ matn retrouvée chez nous, pondérée par leur rareté, et ordre des mots) :
 463 hadiths de HadeethEnc ne figurent dans aucun de nos cinq recueils (ils viennent d'autres
 recueils : Abû Dâwud, at-Tirmidhî, Ahmad…). Ils se lisent dans l'onglet Hadiths, mais ne font pas
 encore partie de l'index de reconnaissance.
+
+## Table « même parole » (`same.json`)
+
+Une même parole figure souvent dans plusieurs recueils, et plusieurs fois dans un même recueil.
+`same.json` relie ces hadiths entre eux : `{"cols":[…],"g":[[recueil, position, recueil, position, …], …]}`,
+un tableau par groupe, les membres rangés al-Bukhari, Muslim, an-Nawawi, Riyad as-Salihin, qudsi.
+
+Elle est calculée hors de l'app, à partir des mots normalisés de `index.json` :
+
+- la chaîne de transmission en tête de chaque hadith est écartée, pour ne comparer que les paroles ;
+- deux hadiths sont reliés quand leurs paroles se recouvrent à 75 % au moins, du début à la fin :
+  une version nettement plus longue ou plus courte n'est pas reliée ;
+- les entrées qui renvoient au hadith précédent (« بهذا الإسناد مثله », « نحوه ») ne sont reliées à rien ;
+- chaque hadith rejoint le premier hadith du groupe auquel il ressemble le plus, jamais un hadith de
+  proche en proche : un groupe ne réunit que des textes comparés directement au même texte.
+
+Résultat : 1 482 groupes, 3 395 hadiths reliés, dont 1 019 groupes à cheval sur plusieurs recueils.
+La règle est volontairement prudente : deux versions proches mais pas identiques restent séparées.
+
+L'app s'en sert pour citer tous les recueils d'un hadith reconnu (« al-Bukhari n° 6018 · Muslim n° 47 b »),
+pour proposer « Même hadith dans » sur la page d'un hadith, et pour ne montrer qu'une fois une même
+parole dans la recherche. La reconnaissance pendant l'écoute n'en dépend pas.

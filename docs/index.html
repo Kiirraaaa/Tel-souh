@@ -301,6 +301,15 @@ details.credits a{color:var(--gold)}
 .hRow .ht{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;font-size:15px;line-height:1.5}
 .hRow .ht.ar{direction:rtl;text-align:right;font-family:var(--font-ar);font-size:18px;line-height:1.9}
 .hRow .hn{display:block;font-size:12px;font-weight:600;color:var(--gold);margin-top:5px}
+.hSec small{display:block;text-transform:none;letter-spacing:0;font-weight:400;font-size:12.5px;margin-top:3px}
+.hTiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.hTile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;text-align:left;background:var(--card);border:1.5px solid var(--line);
+  border-radius:14px;padding:12px 14px;color:var(--fg);font:inherit;cursor:pointer}
+.hTile:active{background:color-mix(in srgb,var(--gold) 8%,var(--card))}
+.hTile b{font-size:15px;font-weight:600;line-height:1.3}
+.hTile span{font-size:12.5px;color:var(--muted)}
+.hAlso{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 2px}
+.hAlso span{width:100%;font-size:11.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted)}
 .hBar button{max-width:56%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hChipRow{display:flex;gap:8px;overflow-x:auto;margin:0 0 10px;padding-bottom:2px;scrollbar-width:none}
 .hChipRow:empty{display:none}
@@ -1024,7 +1033,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=74;
+const APP_VERSION=75;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -1594,7 +1603,8 @@ function markDup(entry,list){
 function refLabel(r){
   if(typeof r==="string")return r;
   if(r.type==="coran")return "Coran — "+(r.name||"sourate")+(r.num?" ("+r.num+")":"")+(r.v?", v. "+r.v:"");
-  if(r.type==="hadith"&&r.col)return "Hadith — "+r.source+", n° "+r.n+(r.by?" ("+r.by+")":"");
+  if(r.type==="hadith"&&r.col){ const cite=hadCiteRef(r); // le même hadith dans plusieurs recueils : on les cite tous
+    return "Hadith — "+(cite?cite+(r.by&&!/Bukhari|Muslim/.test(cite)?" ("+r.by+")":""):r.source+", n° "+r.n+(r.by?" ("+r.by+")":"")); }
   if(r.type==="hadith")return "Hadith"+(r.source?" — "+r.source:"");
   return r.label||"";
 }
@@ -1616,7 +1626,7 @@ function glossary(list){
   for(const e of list)for(const raw of (e.refs||[])){
     const r=typeof raw==="string"?{type:"txt",label:raw}:raw; if(!r)continue;
     const key=r.type==="coran"?"c"+(r.num||(r.name||"").toLowerCase())+"|"+r.v
-      :r.type==="hadith"?(r.col?"H"+r.col+":"+r.n:"h"+(r.debut||r.source)):"t"+refLabel(r);
+      :r.type==="hadith"?(r.col?"H"+hadKeyRef(r):"h"+(r.debut||r.source)):"t"+refLabel(r);
     if(!map.has(key))map.set(key,{r,times:[]});
     else if(r.ok&&!map.get(key).r.ok)map.get(key).r=r; // garder la version confirmée
     const g=map.get(key); if(!g.times.includes(e.t||0))g.times.push(e.t||0);
@@ -1736,7 +1746,7 @@ function xStart(){
     if(m.hadith){ const d=m.hadith, X=idx(d); X.chunk=d.chunk; X.cols=d.cols; X.unitCol=[]; X.unitIdx=[];
       d.cols.forEach((c,ci)=>{ for(let k=0;k<c.n.length;k++){ X.unitCol.push(ci); X.unitIdx.push(k); } });
       for(const x of HX_FILL_WORDS){ const id=X.dict.get(x); if(id!==undefined)X.fill.add(id); }
-      HX=X; hxDone.set(X); xBusy=false; w.terminate(); show(QX?"Coran et hadiths prêts":"Hadiths prêts",100); return; }
+      HX=X; hxDone.set(X); sameLoad(); xBusy=false; w.terminate(); show(QX?"Coran et hadiths prêts":"Hadiths prêts",100); return; }
     if(m.hadithError){ hxDone.set(null); xBusy=false; w.terminate(); show(QX?"Coran prêt · hadiths indisponibles hors connexion":"Textes indisponibles hors connexion",100); }
   };
   w.onerror=()=>{ qxDone.set(null); hxDone.set(null); xBusy=false; try{w.terminate()}catch(e){} xWait=null; };
@@ -1758,10 +1768,10 @@ async function keepAll(){
   keepRun=true;
   try{
     const X=await hxLoad(); if(!X){ keepState="en attente des index"; return; }
-    const lang=qLang(), tag=TEXT_CACHE+"|"+lang+"|fr3"; // « fr2 » : les hadiths en français se sont ajoutés aux textes à garder
+    const lang=qLang(), tag=TEXT_CACHE+"|"+lang+"|fr4"; // « fr2 » : les hadiths en français se sont ajoutés aux textes à garder
     try{ if(localStorage.getItem("tk-keep")===tag){ keepState="complets"; return; } }catch(e){}
     if(navigator.connection&&navigator.connection.saveData){ keepState="en attente (économie de données activée)"; return; }
-    const urls=[];
+    const urls=["hadith/same.json"];
     for(let n=1;n<=114;n++)urls.push("quran/ar/"+n+".json","quran/"+lang+"/"+n+".json");
     for(const c of X.cols){ const k=Math.ceil(c.n.length/X.chunk);
       for(let i=0;i<k;i++){ urls.push("hadith/"+c.id+"/ar-"+i+".json","hadith/"+c.id+"/en-"+i+".json");
@@ -1980,6 +1990,39 @@ function encLoad(){
       return ENC=E; }).catch(()=>{ encWait=null; return null; }));
 }
 const encLink=(col,idx)=>(ENC&&ENC.link[col]&&ENC.link[col].get(idx))||null;
+/* « Même parole » : hadith/same.json relie les hadiths au texte identique d'un recueil à l'autre (et
+   les répétitions à l'intérieur d'un recueil). La table est préparée hors de l'app, en comparant les
+   paroles sans les chaînes de transmission ; l'app ne fait que la lire. Elle sert à citer tous les
+   recueils où se trouve un hadith, et à ne montrer qu'une fois une même parole dans la recherche. */
+let SAME=null, sameWait=null;
+function sameLoad(){
+  return sameWait||(sameWait=fetch("hadith/same.json").then(r=>r.ok?r.json():null).then(d=>{ if(!d)throw 0; const m=new Map();
+    for(const g of d.g){ const mem=[]; for(let i=0;i<g.length;i+=2)mem.push([d.cols[g[i]],g[i+1]]); for(const x of mem)m.set(x[0]+":"+x[1],mem); }
+    return SAME=m; }).catch(()=>{ sameWait=null; return null; }));
+}
+const H_CITE=["bukhari","muslim","nawawi","riyad","qudsi"]; // ordre de citation : les deux Sahih d'abord
+const H_SHORT={bukhari:"al-Bukhari",muslim:"Muslim",nawawi:"an-Nawawi",riyad:"Riyad as-Salihin",qudsi:"Hadiths qudsi"};
+const sameOf=(col,idx)=>(SAME&&SAME.get(col+":"+idx))||null;
+function hadBooks(col,idx){ // un numéro par recueil où se trouve ce hadith
+  const g=sameOf(col,idx); if(!g)return [[col,idx]];
+  const out=[]; for(const id of H_CITE){ const m=id===col?[col,idx]:g.find(x=>x[0]===id); if(m)out.push(m); } return out;
+}
+/* La version à montrer : celle que HadeethEnc a traduite et relue, sinon al-Bukhari, puis Muslim.
+   On ne quitte la version reconnue que pour une meilleure. */
+function hadPick(col,idx){
+  const g=sameOf(col,idx); if(!g)return [col,idx];
+  const rank=m=>{ const L=encLink(m[0],m[1]); return (L&&L[1]===2?0:10)+H_CITE.indexOf(m[0]); };
+  let best=[col,idx], rb=rank(best); for(const m of g){ const r=rank(m); if(r<rb){ best=m; rb=r; } } return best;
+}
+const hadNum=(col,idx)=>{ const c=HX&&HX.cols.find(x=>x.id===col); return c?H_SHORT[col]+" n° "+c.n[idx]:""; };
+function hadCite(col,idx,max){ const b=hadBooks(col,idx); return b.length<2?"":b.slice(0,max||9).map(m=>hadNum(m[0],m[1])).filter(Boolean).join(" · "); }
+function hadIdxRef(r){ const c=HX&&HX.cols.find(x=>x.id===r.col); return c?c.n.indexOf(String(r.n)):-1; }
+function hadCiteRef(r){ try{ const i=SAME?hadIdxRef(r):-1; return i<0?"":hadCite(r.col,i,2); }catch(e){ return ""; } }
+function hadKeyRef(r){ try{ const i=SAME?hadIdxRef(r):-1, g=i<0?null:sameOf(r.col,i); if(g)return g[0][0]+":"+g[0][1]+"g"; }catch(e){} return r.col+":"+r.n; }
+function hKey(col,idx){ // une clé par parole : le hadith expliqué quand il existe, sinon le premier du groupe
+  if(col==="enc")return "e"+idx; const g=sameOf(col,idx)||[[col,idx]];
+  for(const m of g){ const L=encLink(m[0],m[1]); if(L&&L[1]===2)return "e"+L[0]; } return g[0][0]+":"+g[0][1];
+}
 const ENC_NOTE="Traduction : HadeethEnc.com, encyclopédie des paroles prophétiques traduites.";
 /* La traduction à montrer pour un hadith, dans l'ordre des langues demandées : pour le français,
    celle de HadeethEnc quand il a le même texte, sinon celle de la base ouverte. */
@@ -2003,11 +2046,16 @@ function hadithNode(r,lang){
   src.textContent=refLabel(r);
   box.append(ar,tr,src);
   hxLoad().then(async X=>{
-    const c=X&&X.cols.find(x=>x.id===r.col), idx=c?c.n.indexOf(String(r.n)):-1;
-    if(idx<0){ ar.remove(); tr.remove(); return; }
-    hxTextLoad(r.col,"ar",idx).then(t=>{ if(t)ar.textContent=t; else ar.remove(); });
+    const c0=X&&X.cols.find(x=>x.id===r.col), i0=c0?c0.n.indexOf(String(r.n)):-1;
+    if(i0<0){ ar.remove(); tr.remove(); return; }
+    await Promise.all([sameLoad(),encLoad()]);
+    // le même hadith figure souvent dans plusieurs recueils : on les cite, et on montre la version la mieux traduite
+    let col=r.col, idx=i0, all="";
+    try{ const pk=hadPick(r.col,i0); if(X.cols.find(x=>x.id===pk[0])){ col=pk[0]; idx=pk[1]; } src.textContent=refLabel(r); all=hadCite(r.col,i0); }catch(e){}
+    const num=X.cols.find(x=>x.id===col).n[idx];
+    hxTextLoad(col,"ar",idx).then(t=>{ if(t)ar.textContent=t; else ar.remove(); });
     // la traduction affiché d'office : celle de la langue choisie, quand elle existe pour ce hadith
-    const x0=await hadText(r.col,idx,lang==="en"?["en"]:lang==="fr"?["fr"]:[]), t0=x0.t, own=x0.lang;
+    const x0=await hadText(col,idx,lang==="en"?["en"]:lang==="fr"?["fr"]:[]), t0=x0.t, own=x0.lang;
     if(t0){ tr.textContent=t0; if(own!=="en")box.classList.add("frTr"); } else tr.remove();
     // un appui sur la source déplie le texte complet : l'arabe, la traduction en entier, et sa provenance
     let asked=false;
@@ -2016,9 +2064,10 @@ function hadithNode(r,lang){
       if(!on||asked)return; asked=true;
       const note=t=>{ const n=document.createElement("div"); n.className="ayNote"; n.textContent=t; box.insertBefore(n,src); };
       const go=document.createElement("button"); go.type="button"; go.className="ayMore"; go.textContent="Ouvrir dans l'onglet Hadiths ›";
-      go.onclick=()=>hadGo(r.col,r.n); box.insertBefore(go,src);
+      go.onclick=()=>hadGo(col,num); box.insertBefore(go,src);
+      if(all&&all.split(" · ").length>2)note("Même hadith dans : "+all+".");
       if(t0){ if(own==="fr")note(H_FR_NOTE); else if(own==="enc")note(ENC_NOTE); return; }
-      hxTextLoad(r.col,"en",idx).then(t=>{ if(!t)return; // pas de version dans la langue choisie : l'anglais, à défaut
+      hxTextLoad(col,"en",idx).then(t=>{ if(!t)return; // pas de version dans la langue choisie : l'anglais, à défaut
         tr.textContent=t; box.insertBefore(tr,src); note("Traduction anglaise : pas de version "+(lang==="fr"?"française":"dans ta langue")+" pour ce hadith."); }); };
   });
   return box;
@@ -3012,7 +3061,7 @@ const hTitle=t=>String(t||"").replace(/\s*[.:]\s*$/,"");
 const hAttr=a=>String(a||"").replace(/Rapporté par\s+/gi,"").replace(/\s+-\s+/g,", ");
 const hGrade=g=>/^bon/i.test(g)?"Bon":/authentique/i.test(g)?"Authentique":String(g||"");
 const hLabel=(c,idx)=>c.enc?(hAttr(ENC.a[idx])||"HadeethEnc")+(ENC.g[idx]?" · "+hGrade(ENC.g[idx]):""):c.name+" · n° "+c.n[idx]+((c.by&&H_BY[c.by[idx]])?" ("+H_BY[c.by[idx]]+")":"");
-async function hGet(id){ const [X]=await Promise.all([hxLoad(),encLoad()]); return id==="enc"?(ENC&&ENC.col):((X&&X.cols.find(x=>x.id===id))||null); }
+async function hGet(id){ const [X]=await Promise.all([hxLoad(),encLoad(),sameLoad()]); return id==="enc"?(ENC&&ENC.col):((X&&X.cols.find(x=>x.id===id))||null); }
 let hStack=[]; // hadiths quittés pour lire une explication : « Retour » y ramène
 /* Une ligne de liste, à la manière des Réglages de l'iPhone : titre, détail, nombre, chevron. */
 function hRow(title,sub,fn,count){
@@ -3023,7 +3072,15 @@ function hRow(title,sub,fn,count){
   if(count!==undefined){ const n=document.createElement("span"); n.className="hc"; n.textContent=Number(count).toLocaleString("fr-FR"); b.append(n); }
   const a=document.createElement("span"); a.className="hArrow"; a.textContent="›"; b.append(a); b.onclick=fn; return b;
 }
-const hSec=t=>{ const d=document.createElement("div"); d.className="hSec"; d.textContent=t; return d; };
+const hSec=(t,sub)=>{ const d=document.createElement("div"); d.className="hSec"; d.textContent=t; if(sub){ const x=document.createElement("small"); x.textContent=sub; d.append(x); } return d; };
+/* Les sujets de tous les jours, reliés aux thèmes de HadeethEnc. Ses grands thèmes sont ceux des
+   savants (« La jurisprudence des adorations ») : on y cherche rarement « la prière ». L'arbre complet
+   reste proposé sous « Tous les thèmes ». hVia dit par où l'on est entré, pour le retour. */
+const H_SUBJ=[["134","La prière"],["133","La purification"],["137","Le jeûne"],["136","L'aumône (zakât)"],["138","Le pèlerinage"],["1","Le Coran"],
+  ["3","La foi"],["63","L'au-delà"],["266","Le comportement"],["267","Les bonnes manières"],["268","Les invocations"],["269","Le cœur et le rappel"],
+  ["124","La famille"],["122","Le commerce"],["367","La vie du Prophète"],["265","Les mérites des œuvres"]];
+let hVia="";
+const hName=id=>{ const sj=hVia==="home"&&H_SUBJ.find(x=>x[0]===id), n=ENC&&ENC.cats.get(id); return sj?sj[1]:n?hTitle(n.title):""; };
 function hadCard(c,idx,prep,label){ // ligne d'un hadith : le texte d'abord, sa source dessous ; « prep » peut fournir l'extrait
   const b=document.createElement("button"); b.className="hRow had hCard";
   const x=document.createElement("span"); x.className="hx";
@@ -3048,21 +3105,36 @@ async function hadHome(){
   const box=$("hCols"); const [X]=await Promise.all([hxLoad(),encLoad()]);
   if(!X&&!ENC){ box.textContent=""; $("hStatus").textContent="Recueils indisponibles : il faut une première ouverture avec du réseau."; return; }
   box.textContent="";
-  if(ENC){ box.append(hSec("Hadiths expliqués, par thème")); const g=document.createElement("div"); g.className="hGroup";
-    for(const r of hKids(""))g.append(hRow(hTitle(r.title),"",()=>hadTheme(r.id),r.count)); box.append(g); }
-  if(X){ box.append(hSec("Recueils complets")); const g=document.createElement("div"); g.className="hGroup";
+  if(ENC){ box.append(hSec("Par sujet",ENC.t.length.toLocaleString("fr-FR")+" hadiths choisis, traduits et expliqués"));
+    const g=document.createElement("div"); g.className="hTiles";
+    for(const [id,label] of H_SUBJ){ const n=ENC.cats.get(id); if(!n)continue;
+      const b=document.createElement("button"); b.className="hTile"; const t=document.createElement("b"); t.textContent=label;
+      const k=document.createElement("span"); k.textContent=n.count+" hadith"+(n.count>1?"s":""); b.append(t,k);
+      b.onclick=()=>{ hVia="home"; hadList(id,"",0); }; g.append(b); }
+    box.append(g); const all=document.createElement("div"); all.className="hGroup"; all.append(hRow("Tous les thèmes","",hadThemes)); box.append(all); }
+  if(X){ box.append(hSec("Par livre","Les recueils en entier, avec leurs numéros")); const g=document.createElement("div"); g.className="hGroup";
     for(const id of H_ORDER){ const c=X.cols.find(x=>x.id===id); if(!c)continue;
       const n=ENC&&ENC.link[id]?[...ENC.link[id].values()].filter(v=>v[1]===2).length:0;
       g.append(hRow(c.name,"Arabe, "+(H_FR[id]?"français":n?"français pour "+n+", anglais":"anglais"),()=>hadCol(id,0),c.n.length)); }
     box.append(g); }
   hadSearch($("hSearch").value);
 }
+/* L'arbre complet de HadeethEnc : ses sept grands thèmes. */
+async function hadThemes(){
+  await Promise.all([hxLoad(),encLoad()]); if(!ENC)return;
+  hVia="tree"; hView("col"); hBack="themes"; hStack=[]; hCur={col:"enc"};
+  hBar("Tous les thèmes","Hadiths",hadHome); $("hGoForm").hidden=true; $("hPager").hidden=true; $("hSubs").textContent="";
+  const box=$("hItems"); box.textContent="";
+  for(const r of hKids(""))box.append(hRow(hTitle(r.title),"",()=>hadTheme(r.id),r.count));
+  $("hadView").scrollTop=0;
+}
 /* Un grand thème : ses sous-thèmes, et « Tout voir ». Un seul sous-thème : on va droit aux hadiths. */
 async function hadTheme(id){
   await Promise.all([hxLoad(),encLoad()]); if(!ENC)return; const node=ENC.cats.get(id), kids=hKids(id); if(!node)return;
+  hVia="tree";
   if(kids.length<2){ hadList(id,"",0); return; }
   hView("col"); hBack="theme"; hStack=[]; hCur={col:"enc",theme:id};
-  hBar(hTitle(node.title),"Hadiths",hadHome); $("hGoForm").hidden=true; $("hPager").hidden=true; $("hSubs").textContent="";
+  hBar(hTitle(node.title),"Thèmes",hadThemes); $("hGoForm").hidden=true; $("hPager").hidden=true; $("hSubs").textContent="";
   const box=$("hItems"); box.textContent="";
   box.append(hRow("Tout voir","",()=>hadList(id,"",0),node.count));
   for(const k of kids)box.append(hRow(hTitle(k.title),"",()=>hadList(k.id,"",0),k.count));
@@ -3071,11 +3143,13 @@ async function hadTheme(id){
 /* Les hadiths d'un thème, sous-thèmes compris. Les sous-thèmes directs servent de filtres. */
 async function hadList(id,sub,page){
   await Promise.all([hxLoad(),encLoad()]); if(!ENC)return; const node=ENC.cats.get(id); if(!node)return;
-  const kids=hKids(id), up=node.parent&&hKids(node.parent).length>=2?node.parent:"", self=!node.parent&&kids.length>=2; // « Tout voir » d'un grand thème
+  const home=hVia==="home"&&H_SUBJ.some(x=>x[0]===id); // ouvert depuis un sujet de l'accueil : on y revient
+  const kids=hKids(id), up=node.parent&&hKids(node.parent).length>=2?node.parent:"", self=!home&&!node.parent&&kids.length>=2; // « Tout voir » d'un grand thème
   hView("col"); hBack="list"; hStack=[]; $("hGoForm").hidden=true;
-  if(self)hBar(hTitle(node.title),hTitle(node.title),()=>hadTheme(id));
+  if(home)hBar(hName(id),"Hadiths",hadHome);
+  else if(self)hBar(hTitle(node.title),hTitle(node.title),()=>hadTheme(id));
   else if(up)hBar(hTitle(node.title),hTitle(ENC.cats.get(up).title),()=>hadTheme(up));
-  else hBar(hTitle(node.title),"Hadiths",hadHome);
+  else hBar(hTitle(node.title),"Thèmes",hadThemes);
   const chips=$("hSubs"); chips.textContent="";
   if(kids.length>=2&&!self){ const chip=(cid,label,n)=>{ const b=document.createElement("button"); b.className="hChip"+((sub||"")===cid?" on":""); b.textContent=label+" "+n;
       b.onclick=()=>hadList(id,cid,0); chips.append(b); };
@@ -3116,26 +3190,33 @@ async function hadOne(id,idx,back){
   if(back)hBack=back; hView("one"); hOrd(c);
   const keep=c.enc&&hCur&&hCur.col==="enc"&&hCur.list&&hCur.list.indexOf(idx)>=0?hCur:null; // la liste d'où l'on vient
   hCur=c.enc?{col:"enc",idx,theme:keep?keep.theme:"",sub:keep?keep.sub:"",page:keep?keep.page:0,list:keep?keep.list:null}:{col:id,idx,page:Math.floor(c._pos[idx]/H_PAGE)};
-  const from=keep&&ENC.cats.get(keep.sub||keep.theme);
+  const from=keep&&keep.theme?hName(keep.sub||keep.theme):"";
   $("hOneName").textContent=c.enc?"Hadith expliqué":c.name;
-  $("hOneBack").textContent="‹ "+((hStack.length||hFrom)?"Retour":hBack==="col"?c.name:hBack==="list"&&from?hTitle(from.title):$("hSearch").value.trim()?"Résultats":"Hadiths");
+  $("hOneBack").textContent="‹ "+((hStack.length||hFrom)?"Retour":hBack==="col"?c.name:hBack==="list"&&from?from:$("hSearch").value.trim()?"Résultats":"Hadiths");
   const body=$("hOneBody"); body.textContent="";
   const src=document.createElement("div"); src.className="hSrc"; src.textContent=c.enc?(hAttr(ENC.a[idx])||"HadeethEnc")+(ENC.g[idx]?" · "+ENC.g[idx]:""):hLabel(c,idx);
   const ar=document.createElement("div"); ar.className="hAr"; ar.lang="ar";
   const tr=document.createElement("div"); tr.className="hTr"; const note=document.createElement("div"); note.className="hNote";
   body.append(src,ar,tr,note);
-  const [a,x,ex]=await Promise.all([hxTextLoad(id,"ar",idx),hadText(id,idx),c.enc?hxChunk("enc","ex",Math.floor(idx/400)):null]);
+  const L=c.enc?null:encLink(id,idx), ei=c.enc?idx:L&&L[1]===2?L[0]:-1; // l'explication : la sienne, ou celle du même texte chez HadeethEnc
+  const [a,x,ex]=await Promise.all([hxTextLoad(id,"ar",idx),hadText(id,idx),ei>=0?hxChunk("enc","ex",Math.floor(ei/400)):null]);
   if(!hCur||hCur.col!==id||hCur.idx!==idx)return;
   if(a)ar.textContent=a; else ar.remove();
   tr.textContent=x.t||(a?"":"Texte indisponible hors connexion.");
   note.textContent=x.lang==="enc"?ENC_NOTE:x.lang==="fr"?H_FR_NOTE:x.lang==="en"&&dstLang!=="en"?"Traduction anglaise : pas de version française pour ce hadith.":"";
   const sect=(title,fill)=>{ const h=document.createElement("h4"); h.textContent=title; const d=document.createElement("div"); d.className="hEx"; fill(d); body.append(h,d); };
-  const e=ex&&ex[idx-Math.floor(idx/400)*400];
+  // les autres recueils où se trouve ce hadith : un appui y mène, « Retour » en revient
+  const twins=c.enc?null:sameOf(id,idx);
+  if(twins&&twins.length>1&&HX){ const w=document.createElement("div"); w.className="hAlso"; const lb=document.createElement("span"); lb.textContent="Même hadith dans"; w.append(lb);
+    for(const m of twins){ if(m[0]===id&&m[1]===idx)continue; const label=hadNum(m[0],m[1]); if(!label)continue;
+      const b=document.createElement("button"); b.className="hChip"; b.textContent=label;
+      b.onclick=()=>{ hStack.push({col:id,idx,back:hBack}); hadOne(m[0],m[1]); }; w.append(b); }
+    if(w.children.length>1)body.append(w); }
+  const e=ex&&ex[ei-Math.floor(ei/400)*400];
   if(e&&e[0])sect("Explication",d=>{ d.textContent=e[0]; });
   if(e&&e[1]&&e[1].length)sect("Ce qu'on en retient",d=>{ for(const t of e[1]){ const li=document.createElement("div"); li.className="hHint"; li.textContent=t; d.append(li); } });
-  const L=c.enc?null:encLink(id,idx);
-  if(L){ const b=document.createElement("button"); b.className="hLink";
-    b.textContent=L[1]===2?"Lire l'explication de ce hadith ›":"Ce hadith expliqué, dans une version proche ›";
+  if(L&&L[1]!==2){ const b=document.createElement("button"); b.className="hLink";
+    b.textContent="Ce hadith expliqué, dans une version proche ›";
     b.onclick=()=>{ hStack.push({col:id,idx,back:hBack}); hadOne("enc",L[0]); }; body.append(b); }
   const acts=document.createElement("div"); acts.className="dactions lean";
   const text=()=>hLabel(c,idx)+"\n\n"+(x.t?x.t+"\n\n":"")+(a||"")+(x.lang==="enc"?"\n\nSource : HadeethEnc.com":"");
@@ -3188,7 +3269,7 @@ async function hadSearch(raw){
   const seq=++hSeq, q=String(raw||"").trim(), box=$("hResults"), st=$("hStatus"), chips=$("hChips");
   $("hCols").hidden=!!q; box.textContent=""; st.textContent=""; chips.textContent=""; hHits=[]; hShown=0; hFilter="";
   if(!q)return;
-  const [X]=await Promise.all([hxLoad(),encLoad()]); if(seq!==hSeq)return;
+  const [X]=await Promise.all([hxLoad(),encLoad(),sameLoad()]); if(seq!==hSeq)return;
   if(!X&&!ENC){ st.textContent="Recueils indisponibles : il faut une première ouverture avec du réseau."; return; }
   const own=X?H_ORDER.map(id=>X.cols.find(x=>x.id===id)).filter(Boolean):[], cols=(ENC?[ENC.col]:[]).concat(own), CHK=(X&&X.chunk)||400;
   if(/^\d+\s*[a-z]?$/i.test(q)){ // un numéro : ce hadith dans chaque recueil
@@ -3216,18 +3297,23 @@ async function hadSearch(raw){
     }
     if(seq===hSeq)st.textContent="Recherche… "+hits.length+" trouvé"+(hits.length>1?"s":"");
   }
-  hits.sort((a,b)=>b.score-a.score); hHits=hits;
+  hits.sort((a,b)=>b.score-a.score);
+  /* Une même parole figure dans plusieurs recueils : une seule ligne, la mieux classée. « alt » garde,
+     pour chaque recueil, la version qui s'y trouve : c'est elle que montre le filtre de ce recueil. */
+  const seen=new Map(), uniq=[];
+  for(const h of hits){ const k=hKey(h.c.id,h.idx); let f=seen.get(k); if(!f){ f=h; h.alt={}; seen.set(k,h); uniq.push(h); } if(!f.alt[h.c.id])f.alt[h.c.id]=h; }
+  hHits=uniq;
   if(!hits.length){ st.textContent="Aucun hadith ne contient "+(hTerms.length>1?"tous ces mots":"ce mot")+(isAr?".":" dans la traduction. Essaie un autre mot, ou en arabe."); return; }
   // filtres par recueil
-  const count=new Map(); for(const h of hits)count.set(h.c.id,(count.get(h.c.id)||0)+1);
+  const count=new Map(); for(const h of uniq)for(const id in h.alt)count.set(id,(count.get(id)||0)+1);
   const chip=(id,label,n)=>{ const b=document.createElement("button"); b.className="hChip"+(id===hFilter?" on":""); b.textContent=label+" "+n.toLocaleString("fr-FR");
     b.onclick=()=>{ hFilter=id; chips.querySelectorAll(".hChip").forEach(x=>x.classList.remove("on")); b.classList.add("on"); box.textContent=""; hShown=0; hadMore(); }; chips.append(b); };
-  if(count.size>1){ chip("","Tous",hits.length); for(const c of cols)if(count.get(c.id))chip(c.id,c.enc?"Expliqués":c.name.replace(/^Sahih |^Les 40 hadiths d'|^40 hadiths /,""),count.get(c.id)); }
+  if(count.size>1){ chip("","Tous",uniq.length); for(const c of cols)if(count.get(c.id))chip(c.id,c.enc?"Expliqués":c.name.replace(/^Sahih |^Les 40 hadiths d'|^40 hadiths /,""),count.get(c.id)); }
   hadMore();
 }
 /* Affiche les 40 résultats suivants ; l'extrait montre l'endroit trouvé, tous les mots surlignés. */
 function hadMore(){
-  const box=$("hResults"), st=$("hStatus"), list=hFilter?hHits.filter(h=>h.c.id===hFilter):hHits;
+  const box=$("hResults"), st=$("hStatus"), list=hFilter?hHits.filter(h=>h.alt[hFilter]).map(h=>h.alt[hFilter]):hHits;
   const old=box.querySelector(".hMore"); if(old)old.remove();
   for(const h of list.slice(hShown,hShown+40)){
     const card=hadCard(h.c,h.idx,t=>{ if(hIsAr){ t.classList.add("ar"); t.textContent=h.o; return; }
@@ -3237,7 +3323,7 @@ function hadMore(){
           marks.push([p,e]); p=h.f.indexOf(term,e); } }
       marks.sort((x,y)=>x[0]-y[0]); let cur=a;
       for(const [m0,m1] of marks){ if(m0<cur)continue; t.append(h.o.slice(cur,m0)); const mk=document.createElement("mark"); mk.textContent=h.o.slice(m0,Math.min(m1,end)); t.append(mk); cur=Math.min(m1,end); }
-      t.append(h.o.slice(cur,end)); });
+      t.append(h.o.slice(cur,end)); },h.c.enc||hFilter?"":hadCite(h.c.id,h.idx,3));
     card.onclick=()=>hadOne(h.c.id,h.idx,"home"); box.append(card); }
   hShown=Math.min(list.length,hShown+40);
   st.textContent=list.length.toLocaleString("fr-FR")+" hadith"+(list.length>1?"s":"")+(hShown<list.length?" · "+hShown+" affichés":"");
