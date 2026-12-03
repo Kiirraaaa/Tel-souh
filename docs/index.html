@@ -362,8 +362,8 @@ details.credits a{color:var(--gold)}
 #impMsg:empty{display:none}
 .histSec{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--gold);margin:18px 2px 8px}
 #histList>.histSec:first-child{margin-top:2px}
-#nameInput{width:9.5em;min-width:0;max-width:62%;flex:none;background:var(--card2);border:1px solid var(--line2);border-radius:10px;color:var(--fg);
-  font:inherit;font-size:16px;padding:7px 10px;text-align:right;-webkit-appearance:none;appearance:none}
+#nameInput{width:9.5em;min-width:0;max-width:62%;flex:none;box-sizing:border-box;background:var(--card2);border:1px solid var(--line2);border-radius:10px;color:var(--fg);
+  font:inherit;font-size:16px;padding:7px 12px;text-align:center;-webkit-appearance:none;appearance:none}
 /* Glossaire des références d'une khutba, replié sous le résumé */
 .gloss{margin:0 0 18px;border:1px solid var(--line2);border-radius:14px;padding:0 14px}
 .gloss summary{cursor:pointer;padding:13px 0;font-size:13.5px;font-weight:600;color:var(--gold);list-style:none}
@@ -943,7 +943,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=67;
+const APP_VERSION=68;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -2958,7 +2958,7 @@ function quranGo(num,verse){
   qFrom=curTab==="hist"?"hist":"live"; $("qSearch").value="";
   setTab("quran",true); quranRead(num,verse||1,true);
 }
-$("tabSet").onclick=()=>sheet.classList.add("open");
+$("tabSet").onclick=()=>{ sheet.classList.add("open"); nameFit(); };
 
 function histTitle(s){
   if(s.summary){ const L=sumClean(s.summary).split("\n").map(x=>x.trim()).filter(Boolean);
@@ -3030,7 +3030,19 @@ $("impCancel").onclick=()=>{ $("impBox").hidden=true; $("impRow").hidden=false; 
 $("impOk").onclick=()=>{ const it=importShared($("impText").value,false);
   if(it)showSharedDetail(it);
   else $("impMsg").textContent=$("impText").value.trim()?"Ce texte est trop court pour être un résumé de khutba.":"Colle d'abord le message reçu."; };
-const nameFit=()=>{ const el=$("nameInput"), n=(el.value||el.placeholder).length; el.style.width="calc("+Math.max(4,n+1)+"ch + 24px)"; }; // la largeur suit le texte
+/* La case épouse le texte : on mesure la largeur réelle des lettres dans la même police, au
+   lieu de compter les caractères (un « i » et un « m » n'ont pas la même largeur). */
+let nameRuler=null;
+function nameFit(){
+  const el=$("nameInput"), cs=getComputedStyle(el);
+  if(!nameRuler){ nameRuler=document.createElement("span");
+    nameRuler.style.cssText="position:absolute;left:-9999px;top:0;visibility:hidden;white-space:pre"; document.body.append(nameRuler); }
+  nameRuler.style.font=cs.font; nameRuler.style.letterSpacing=cs.letterSpacing;
+  nameRuler.textContent=el.value||el.placeholder;
+  const pad=parseFloat(cs.paddingLeft)+parseFloat(cs.paddingRight)+parseFloat(cs.borderLeftWidth)+parseFloat(cs.borderRightWidth);
+  el.style.width=Math.ceil(nameRuler.getBoundingClientRect().width+pad+3)+"px"; // 3 px : la place du curseur
+}
+try{ document.fonts.ready.then(nameFit); }catch(e){} // la police arrive parfois après l'ouverture
 $("nameInput").value=shareName; nameFit();
 $("nameInput").oninput=function(){ nameFit(); shareName=this.value.replace(/[\n()]/g,"").trim().slice(0,24); try{localStorage.setItem("tk-name",shareName)}catch(e){} };
 /* Feuille d'actions montant du bas, comme sur iPhone : [libellé, action, dangereux ?]. */
