@@ -944,7 +944,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=69;
+const APP_VERSION=70;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -1561,6 +1561,12 @@ function glossaryNode(list,lang){
         const rg=d&&t&&qRange(it.r.v,d.v.length); if(!rg){ g.remove(); return; }
         g.textContent="« "+t.slice(rg[0]-1,rg[1]).join(" ")+" » — trad. "+Q_TR[lang]; });
     }
+    if(it.r.type==="hadith"&&it.r.col&&lang==="fr"&&H_FR[it.r.col]){ // traduction française du hadith reconnu
+      const g=document.createElement("div"); g.className="gtr"; row.append(g);
+      hxLoad().then(X=>{ const c=X&&X.cols.find(x=>x.id===it.r.col), i=c?c.n.indexOf(String(it.r.n)):-1;
+        if(i<0){ g.remove(); return; }
+        hxTextLoad(it.r.col,"fr",i).then(t=>{ if(t)g.textContent="« "+(t.length>420?t.slice(0,400).replace(/\s+\S*$/,"")+"…":t)+" » — trad. non officielle"; else g.remove(); }); });
+    }
     const sm2=document.createElement("small"); sm2.textContent="Cité à "+it.times.map(fmt).join(", "); row.append(sm2);
     const url=refLink(it.r);
     if(it.r.type==="coran"&&it.r.num>=1&&it.r.num<=114){ // le verset s'ouvre dans l'onglet Coran de l'app, pas sur un site
@@ -1669,13 +1675,14 @@ async function keepAll(){
   keepRun=true;
   try{
     const X=await hxLoad(); if(!X){ keepState="en attente des index"; return; }
-    const lang=qLang(), tag=TEXT_CACHE+"|"+lang;
+    const lang=qLang(), tag=TEXT_CACHE+"|"+lang+"|fr2"; // « fr2 » : les hadiths en français se sont ajoutés aux textes à garder
     try{ if(localStorage.getItem("tk-keep")===tag){ keepState="complets"; return; } }catch(e){}
     if(navigator.connection&&navigator.connection.saveData){ keepState="en attente (économie de données activée)"; return; }
     const urls=[];
     for(let n=1;n<=114;n++)urls.push("quran/ar/"+n+".json","quran/"+lang+"/"+n+".json");
     for(const c of X.cols){ const k=Math.ceil(c.n.length/X.chunk);
-      for(let i=0;i<k;i++)urls.push("hadith/"+c.id+"/ar-"+i+".json","hadith/"+c.id+"/en-"+i+".json"); }
+      for(let i=0;i<k;i++){ urls.push("hadith/"+c.id+"/ar-"+i+".json","hadith/"+c.id+"/en-"+i+".json");
+        if(H_FR[c.id])urls.push("hadith/"+c.id+"/fr-"+i+".json"); } }
     const cache=await caches.open(TEXT_CACHE); let done=0, failed=0, next=0, shown=false;
     const one=async()=>{
       while(next<urls.length&&failed<3){
@@ -1874,6 +1881,10 @@ function ayahNode(r,lang){
 }
 /* Hadith reconnu dans un recueil : recueil et numéro exact, texte arabe si demandé, et la
    traduction publiée quand elle existe dans la langue choisie (l'anglais pour l'instant). */
+/* Recueils dont une traduction française est fournie (fichiers fr-K.json, rangés dans le même
+   ordre que l'arabe). Riyad as-Salihin n'en a pas : l'anglais reste proposé à la demande. */
+const H_FR={bukhari:1,muslim:1,nawawi:1,qudsi:1};
+const H_FR_NOTE="Traduction française non officielle, issue d'une base ouverte : à confronter à l'arabe.";
 function hadithNode(r,lang){
   const box=document.createElement("div"); box.className="ayah hadith";
   const ar=document.createElement("div"); ar.className="ayAr";
@@ -1881,19 +1892,23 @@ function hadithNode(r,lang){
   const src=document.createElement("div"); src.className="aySrc";
   src.textContent=refLabel(r);
   box.append(ar,tr,src);
-  hxLoad().then(X=>{
+  hxLoad().then(async X=>{
     const c=X&&X.cols.find(x=>x.id===r.col), idx=c?c.n.indexOf(String(r.n)):-1;
     if(idx<0){ ar.remove(); tr.remove(); return; }
     hxTextLoad(r.col,"ar",idx).then(t=>{ if(t)ar.textContent=t; else ar.remove(); });
-    if(lang==="en")hxTextLoad(r.col,"en",idx).then(t=>{ if(t)tr.textContent=t; else tr.remove(); }); else tr.remove();
-    // un appui sur la source déplie le texte complet : l'arabe, et l'anglais faute de traduction française
-    let asked=lang==="en";
+    // la traduction affiché d'office : celle de la langue choisie, quand elle existe pour ce hadith
+    const own=lang==="en"?"en":(lang==="fr"&&H_FR[r.col])?"fr":"";
+    const t0=own?await hxTextLoad(r.col,own,idx):"";
+    if(t0){ tr.textContent=t0; if(own==="fr")box.classList.add("frTr"); } else tr.remove();
+    // un appui sur la source déplie le texte complet : l'arabe, la traduction en entier, et sa provenance
+    let asked=false;
     src.classList.add("go"); src.setAttribute("role","button");
     src.onclick=()=>{ const on=box.classList.toggle("open");
       if(!on||asked)return; asked=true;
-      hxTextLoad(r.col,"en",idx).then(t=>{ if(!t)return;
-        tr.textContent=t; box.insertBefore(tr,src);
-        const note=document.createElement("div"); note.className="ayNote"; note.textContent="Traduction anglaise : pas encore de version française de ce recueil."; box.insertBefore(note,src); }); };
+      const note=t=>{ const n=document.createElement("div"); n.className="ayNote"; n.textContent=t; box.insertBefore(n,src); };
+      if(t0){ if(own==="fr")note(H_FR_NOTE); return; }
+      hxTextLoad(r.col,"en",idx).then(t=>{ if(!t)return; // pas de version dans la langue choisie : l'anglais, à défaut
+        tr.textContent=t; box.insertBefore(tr,src); note("Traduction anglaise : pas de version "+(lang==="fr"?"française":"dans ta langue")+" pour ce hadith."); }); };
   });
   return box;
 }

@@ -17,3 +17,18 @@ Le texte arabe des hadiths appartient au domaine public. Les traductions anglais
 propriété de leurs traducteurs et éditeurs : elles sont reproduites telles quelles, pour un usage
 personnel et non commercial, et devront faire l'objet d'une vérification des droits avant toute
 diffusion publique de l'application.
+
+## Traductions françaises
+
+`<recueil>/fr-N.json` : traduction française de Sahih al-Bukhari, Sahih Muslim, des 40 hadiths
+d'an-Nawawi et des 40 hadiths qudsi, tirée de [hadith-api](https://github.com/fawazahmed0/hadith-api)
+(fawazahmed0, base placée dans le domaine public par son auteur). Riyad as-Salihin n'y figure pas.
+
+Les fichiers suivent le même ordre que `ar-N.json` : chaque hadith de la base a été rapproché du
+nôtre par son texte arabe, et non par son numéro, les deux numérotations divergeant dans environ
+5 % des cas. Résultat du rapprochement : 7 207 hadiths sur 7 277 pour al-Bukhari, 7 021 sur 7 368
+pour Muslim, 42 sur 42 et 40 sur 40 pour les deux petits recueils ; les autres restent vides.
+
+Le traducteur n'est pas indiqué par la base, et le texte paraît dérivé des traductions anglaises.
+L'app le présente donc comme une traduction non officielle. Droits à vérifier avant toute diffusion
+publique, comme pour l'anglais.
