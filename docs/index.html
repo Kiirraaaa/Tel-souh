@@ -339,6 +339,15 @@ details.credits a{color:var(--gold)}
 .ayah .ayNote{font-size:11.5px;color:var(--faint);margin-top:6px}
 /* Historique : import d'un résumé reçu, et rubriques « Mes khutbas » / « Partagées avec moi » */
 #impRow{margin:0 0 12px}
+#impHint{font-size:12px;color:var(--faint);margin:7px 2px 0;text-align:center}
+/* Sous le titre d'une khutba : deux actions visibles, le reste dans « ⋯ » */
+.dactions.lean{flex-wrap:nowrap;align-items:center}
+.dactions.lean button{display:flex;align-items:center;justify-content:center;gap:8px}
+.dactions.lean button svg{width:17px;height:17px;flex:none}
+.dactions.lean .wide{flex:1;min-width:0}
+.dactions.lean .dot{flex:none;width:44px;height:44px;padding:0;border-radius:50%}
+.dactions.lean .dot svg{width:20px;height:20px}
+#langList button.danger{color:var(--del)}
 #impBtn{display:block;width:100%;background:none;border:1.5px dashed var(--line2);color:var(--gold);border-radius:14px;
   padding:11px 14px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
 #impBox{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
@@ -349,9 +358,7 @@ details.credits a{color:var(--gold)}
 .impActs button{flex:1;min-width:92px;background:var(--card2);border:1px solid var(--line2);color:var(--fg);border-radius:999px;
   padding:9px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .impActs button.gold{color:var(--gold);border-color:var(--gold-dim)}
-#impMsg{font-size:13px;color:var(--warn);margin-top:10px;line-height:1.45}
-#impText{margin-top:12px}
-#impBox p b{color:var(--gold)}
+#impMsg{font-size:13px;color:var(--warn);margin-bottom:10px;line-height:1.45}
 #impMsg:empty{display:none}
 .histSec{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--gold);margin:18px 2px 8px}
 #histList>.histSec:first-child{margin-top:2px}
@@ -668,6 +675,13 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     <g id="g-book" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 6.6C10.3 5.2 7.6 4.6 4 4.8v13c3.6-.2 6.3.4 8 1.8 1.7-1.4 4.4-2 8-1.8v-13c-3.6-.2-6.3.4-8 1.8Zm0 0v13"/>
     </g>
+    <g id="g-share" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 15V3.5M8 7l4-4 4 4M6.5 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-.5"/>
+    </g>
+    <g id="g-copy" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/>
+    </g>
+    <g id="g-more"><circle cx="5" cy="12" r="1.9" fill="currentColor"/><circle cx="12" cy="12" r="1.9" fill="currentColor"/><circle cx="19" cy="12" r="1.9" fill="currentColor"/></g>
     <g id="g-gear">
       <path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.3 2.5a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" fill="currentColor" transform="translate(-1 -1.5)"/>
     </g>
@@ -743,15 +757,12 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     <div id="histView">
       <h2>Historique</h2>
       <button id="histBack">← Retour à la liste</button>
-      <div id="impRow"><button id="impBtn">＋ Importer une khutba reçue</button></div>
+      <div id="impRow"><button id="impBtn">＋ Importer une khutba reçue</button>
+        <p id="impHint">Copie le message reçu, touche « Importer », puis « Coller ».</p></div>
       <div id="impBox" hidden>
-        <p><b>1.</b> Copie le message que ton frère t'a envoyé.<br><b>2.</b> Touche « Coller le message » : l'iPhone affiche une petite bulle « Coller », touche-la pour confirmer.</p>
-        <div class="impActs"><button id="impPaste" class="gold">Coller le message</button><button id="impCancel">Annuler</button></div>
         <div id="impMsg"></div>
-        <div id="impManual" hidden>
-          <textarea id="impText" rows="4" placeholder="Colle le message ici : appui long, puis « Coller »" aria-label="Message reçu"></textarea>
-          <div class="impActs"><button id="impOk">Importer ce texte</button></div>
-        </div>
+        <textarea id="impText" rows="4" placeholder="Colle le message ici : appui long, puis « Coller »" aria-label="Message reçu"></textarea>
+        <div class="impActs"><button id="impOk" class="gold">Importer</button><button id="impCancel">Annuler</button></div>
       </div>
       <p id="histHint" hidden>Glisse une khutba vers la gauche, ou reste appuyé dessus, pour la supprimer.</p>
       <div id="histList"></div>
@@ -932,7 +943,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=65;
+const APP_VERSION=66;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -3001,27 +3012,49 @@ function importShared(text,strict){
   return it;
 }
 async function clipText(){ try{ return (navigator.clipboard&&navigator.clipboard.readText)?await navigator.clipboard.readText():""; }catch(e){ return ""; } }
-/* Un seul geste à la fois : le bouton ouvre le panneau, et c'est « Coller le message » qui lit le
-   presse-papiers. L'iPhone demande alors confirmation par sa bulle « Coller » : sans le panneau
-   et son explication, cette bulle surgissait seule et l'on ne savait pas quoi en faire.
-   Un seul bouton pour importer ; la zone de collage à la main n'apparaît que s'il n'a pas suffi. */
-$("impBtn").onclick=()=>{ $("impBox").hidden=false; $("impRow").hidden=true; $("impManual").hidden=true; $("impText").value=""; $("impMsg").textContent=""; };
-$("impPaste").onclick=async()=>{
-  const t=await clipText(), msg=$("impMsg");
-  if(!t){ $("impManual").hidden=false;
-    msg.textContent="Rien n'a été collé. Réessaie en touchant la bulle « Coller » quand elle apparaît, ou colle le message à la main ci-dessous."; return; }
-  const it=importShared(t,true);
-  if(it){ showSharedDetail(it,"Khutba importée."); return; }
-  $("impManual").hidden=false; $("impText").value=t; // ni en-tête ni signature de l'app : on laisse voir le texte avant de l'importer
-  msg.textContent="Ce texte ne ressemble pas à un résumé partagé depuis l'app. S'il s'agit bien d'un résumé, touche « Importer ce texte ».";
+/* Un seul geste : « Importer » lit ce qui vient d'être copié (l'iPhone demande confirmation par
+   sa bulle « Coller ») et la khutba s'ouvre aussitôt. La zone de collage à la main n'apparaît
+   que si rien n'a pu être lu, ou si le texte copié n'a rien d'un résumé. */
+$("impBtn").onclick=async()=>{
+  const t=await clipText(), x=t&&parseShared(t);
+  const it=x&&(x.sure||x.summary.length>=120)?importShared(t,false):null;
+  if(it){ showSharedDetail(it); return; }
+  $("impBox").hidden=false; $("impRow").hidden=true; $("impText").value=t||"";
+  $("impMsg").textContent=t?"Ce que tu as copié ne ressemble pas à un résumé de khutba. Colle le bon message ci-dessous."
+    :"Rien n'a été collé. Copie d'abord le message, ou colle-le ci-dessous à la main.";
 };
 $("impCancel").onclick=()=>{ $("impBox").hidden=true; $("impRow").hidden=false; };
 $("impOk").onclick=()=>{ const it=importShared($("impText").value,false);
-  if(it)showSharedDetail(it,"Khutba importée.");
+  if(it)showSharedDetail(it);
   else $("impMsg").textContent=$("impText").value.trim()?"Ce texte est trop court pour être un résumé de khutba.":"Colle d'abord le message reçu."; };
 const nameFit=()=>{ const el=$("nameInput"), n=(el.value||el.placeholder).length; el.style.width="calc("+Math.max(4,n+1)+"ch + 24px)"; }; // la largeur suit le texte
 $("nameInput").value=shareName; nameFit();
 $("nameInput").oninput=function(){ nameFit(); shareName=this.value.replace(/[\n()]/g,"").trim().slice(0,24); try{localStorage.setItem("tk-name",shareName)}catch(e){} };
+/* Feuille d'actions montant du bas, comme sur iPhone : [libellé, action, dangereux ?]. */
+function actionSheet(title,items){
+  $("langTitle").textContent=title; const list=$("langList"); list.innerHTML="";
+  for(const [label,fn,danger] of items.concat([["Annuler",null]])){
+    const b=document.createElement("button"); b.textContent=label; if(danger)b.className="danger";
+    b.onclick=()=>{ langSheet.classList.remove("open"); if(fn)setTimeout(fn,180); };
+    list.append(b);
+  }
+  langSheet.classList.add("open");
+}
+/* Les deux actions de tous les jours, puis « ⋯ » pour le reste. */
+function leanActions(s,more){
+  const acts=document.createElement("div"); acts.className="dactions lean";
+  const btn=(icon,label,cls,fn)=>{ const b=document.createElement("button"); b.className=cls;
+    b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-'+icon+'"/></svg>';
+    if(label){ const t=document.createElement("span"); t.textContent=label; b.append(t); } else b.setAttribute("aria-label","Autres actions");
+    b.onclick=()=>fn(b); acts.append(b); return b; };
+  btn("share","Partager","wide",b=>shareKhutba(s,b.querySelector("span")));
+  btn("copy","Copier","wide",async b=>{ const t=b.querySelector("span"); let ok=false;
+    try{ await navigator.clipboard.writeText(s.summary?shareText(s):khutbaText(s)); ok=true; }catch(e){}
+    t.textContent=ok?"Copié ✓":"Copie impossible"; setTimeout(()=>{ t.textContent="Copier"; },2000); });
+  btn("more","","dot",()=>actionSheet("Autres actions",more));
+  return acts;
+}
+const confirmDelete=(what,fn)=>actionSheet("Supprimer "+what+" ?",[["Supprimer",fn,true]]);
 /* Une khutba reçue : son résumé seul, à repartager ou à supprimer. */
 function showSharedDetail(x,note){
   const list=$("histList"),det=$("histDetail");
@@ -3034,14 +3067,7 @@ function showSharedDetail(x,note){
   head.append(h,p);
   if(note){ const pn=document.createElement("p"); pn.className="note"; pn.textContent=note; head.append(pn); }
   det.append(head);
-  const acts=document.createElement("div"); acts.className="dactions";
-  const sh=document.createElement("button"); sh.textContent="Partager"; sh.onclick=()=>shareKhutba(x,sh); acts.append(sh);
-  const del=document.createElement("button"); del.className="del"; let armed=false;
-  del.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-trash"/></svg><span>Supprimer</span>';
-  del.onclick=()=>{ const lab=del.querySelector("span");
-    if(!armed){ armed=true; lab.textContent="Confirmer ?"; setTimeout(()=>{ armed=false; lab.textContent="Supprimer"; },4000); return; }
-    saveShared(loadShared().filter(y=>y.id!==x.id)); renderHist(); };
-  acts.append(del); det.append(acts);
+  det.append(leanActions(x,[["Supprimer",()=>confirmDelete("ce résumé reçu",()=>{ saveShared(loadShared().filter(y=>y.id!==x.id)); renderHist(); }),true]]));
   det.append(summaryNode(x.summary));
   $("histView").scrollTop=0;
 }
@@ -3051,7 +3077,7 @@ async function shareKhutba(s,btn){
     try{ await navigator.share({title:"Khutba du "+frDate(s.d),text}); return; }
     catch(e){ if(e&&e.name==="AbortError")return; }
   }
-  try{ await navigator.clipboard.writeText(text); btn.textContent="Copié ✓"; }
+  try{ await navigator.clipboard.writeText(text); btn.textContent="Copié ✓"; } // pas de feuille de partage sur cet appareil
   catch(e){ btn.textContent="Partage indisponible"; }
   setTimeout(()=>{btn.textContent="Partager"},2200);
 }
@@ -3189,22 +3215,16 @@ function showHistDetail(s,note){
   if(note){const pn=document.createElement("p");pn.className="note";pn.textContent=note;head.append(pn);}
   det.append(head);
 
-  const acts=document.createElement("div"); acts.className="dactions";
-  const mk=(label,cls,fn)=>{const b=document.createElement("button");b.textContent=label;if(cls)b.className=cls;b.onclick=()=>fn(b);acts.append(b);return b;};
-  if(!s.summary&&!summarizing.has(sid(s))&&s.entries.filter(e=>e.fr).length>=2)
-    mk("Générer le résumé","gold",()=>{ summarizeLater(s); showHistDetail(s); });
-  if(s.summary&&!summarizing.has(sid(s))) // l'ancien résumé reste affiché jusqu'à l'arrivée du nouveau
-    mk("Refaire le résumé","",()=>{ summarizeLater(s); showHistDetail(s); });
-  mk("Partager","",b=>shareKhutba(s,b));
-  mk("Exporter .txt","",()=>exportTxt(s));
-  let armed=false;
-  const delBtn=mk("","del",b=>{
-    const lab=b.querySelector("span");
-    if(!armed){ armed=true; lab.textContent="Confirmer ?"; setTimeout(()=>{armed=false;lab.textContent="Supprimer"},4000); return; }
-    saveArchive(loadArchive().filter(x=>sid(x)!==sid(s))); renderHist();
-  });
-  delBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-trash"/></svg><span>Supprimer</span>';
-  det.append(acts);
+  const busy=summarizing.has(sid(s)), canSum=s.entries.filter(e=>e.fr).length>=2;
+  if(!s.summary&&!busy&&canSum){ // pas encore de résumé : c'est l'action principale
+    const g=document.createElement("div"); g.className="dactions";
+    const gb=document.createElement("button"); gb.className="gold"; gb.textContent="Générer le résumé";
+    gb.onclick=()=>{ summarizeLater(s); showHistDetail(s); }; g.append(gb); det.append(g); }
+  const more=[];
+  if(s.summary&&!busy&&canSum)more.push(["Refaire le résumé",()=>{ summarizeLater(s); showHistDetail(s); }]); // l'ancien reste affiché en attendant
+  more.push(["Exporter le texte complet",()=>exportTxt(s)]);
+  more.push(["Supprimer",()=>confirmDelete("cette khutba",()=>{ saveArchive(loadArchive().filter(x=>sid(x)!==sid(s))); renderHist(); }),true]);
+  det.append(leanActions(s,more));
 
   if(s.summary){ det.append(summaryNode(s.summary));
     if(summarizing.has(sid(s))){ const w=document.createElement("p"); w.className="note"; w.textContent="Nouveau résumé en cours de rédaction…"; det.append(w); } }
