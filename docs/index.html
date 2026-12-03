@@ -290,6 +290,12 @@ details.credits a{color:var(--gold)}
 .hCard .ht.ar{direction:rtl;text-align:right;font-family:var(--font-ar);font-size:18px;line-height:1.9}
 .hCard mark{background:color-mix(in srgb,var(--gold) 32%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 .hArrow{flex:none;color:var(--gold);font-size:22px;line-height:1}
+#hChips{display:flex;gap:8px;overflow-x:auto;margin:0 0 10px;padding-bottom:2px;scrollbar-width:none}
+#hChips:empty{display:none}
+#hChips::-webkit-scrollbar{display:none}
+.hChip{flex:none;background:var(--card);border:1px solid var(--line2);color:var(--muted);border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.hChip.on{color:var(--gold);border-color:var(--gold)}
+.hMore{text-align:center!important}
 #hStatus{font-size:12.5px;color:var(--muted);margin:2px 2px 10px}
 #hStatus:empty{display:none}
 #hPageNo{flex:none;align-self:center;font-size:12.5px;color:var(--muted);padding:0 4px}
@@ -824,7 +830,8 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     <div id="hadView">
       <div id="hHome">
         <h2>Hadiths</h2>
-        <input id="hSearch" type="search" placeholder="Chercher un mot, ou un numéro" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Chercher un hadith">
+        <input id="hSearch" type="search" placeholder="Chercher des mots, une expression, un numéro" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Chercher un hadith">
+        <div id="hChips"></div>
         <div id="hStatus"></div>
         <div id="hCols"></div>
         <div id="hResults"></div>
@@ -3100,9 +3107,17 @@ function hadFold(col,lang,k){ const key=col+"/"+lang+"-"+k;
   return hFolded[key]||(hFolded[key]=hxChunk(col,lang,k).then(a=>a?a.map(lang==="ar"?hFoldAr:hFoldFr):null)); }
 let hTimer=null;
 $("hSearch").addEventListener("input",()=>{ clearTimeout(hTimer); hTimer=setTimeout(()=>hadSearch($("hSearch").value),280); });
+/* Recherche façon « Ctrl+F », avec le tri d'un moteur de recherche :
+   - plusieurs mots : tous doivent s'y trouver, dans n'importe quel ordre ; accents et majuscules ignorés ;
+   - un mot trouve aussi son pluriel et son féminin (« prière » trouve « prières ») ;
+   - "entre guillemets" : l'expression exacte ;
+   - les hadiths expliqués d'abord, puis ceux où les mots sont proches les uns des autres ;
+   - un filtre par recueil, et la suite des résultats à la demande. */
+const hStem=w=>{ let x=w; if(x.length>=5&&/[sx]$/.test(x))x=x.slice(0,-1); if(x.length>=5&&/e$/.test(x))x=x.slice(0,-1); return x; };
+let hHits=[], hFilter="", hShown=0, hTerms=[], hIsAr=false;
 async function hadSearch(raw){
-  const seq=++hSeq, q=String(raw||"").trim(), box=$("hResults"), st=$("hStatus");
-  $("hCols").hidden=!!q; box.textContent=""; st.textContent="";
+  const seq=++hSeq, q=String(raw||"").trim(), box=$("hResults"), st=$("hStatus"), chips=$("hChips");
+  $("hCols").hidden=!!q; box.textContent=""; st.textContent=""; chips.textContent=""; hHits=[]; hShown=0; hFilter="";
   if(!q)return;
   const [X]=await Promise.all([hxLoad(),encLoad()]); if(seq!==hSeq)return;
   if(!X&&!ENC){ st.textContent="Recueils indisponibles : il faut une première ouverture avec du réseau."; return; }
@@ -3110,28 +3125,54 @@ async function hadSearch(raw){
   if(/^\d+\s*[a-z]?$/i.test(q)){ // un numéro : ce hadith dans chaque recueil
     let n=0; for(const c of own){ const i=hadFind(c,q); if(i<0)continue; n++; const card=hadCard(c,i); card.onclick=()=>hadOne(c.id,i,"home"); box.append(card); }
     st.textContent=n?"Hadith n° "+q+" dans "+n+" recueil"+(n>1?"s":""):"Aucun hadith ne porte ce numéro."; return; }
-  if(q.length<3){ st.textContent="Tape au moins trois lettres."; return; }
-  const isAr=/[\u0621-\u064a]/.test(q), words=(isAr?hFoldAr(q):hFoldFr(q)).split(/\s+/).filter(Boolean), MAX=60;
-  st.textContent="Recherche…"; let total=0, shown=0;
+  if(q.replace(/["«»\s]/g,"").length<3){ st.textContent="Tape au moins trois lettres."; return; }
+  const isAr=/[\u0621-\u064a]/.test(q), fold=isAr?hFoldAr:hFoldFr, terms=[];
+  // expressions entre guillemets, puis mots isolés
+  const rest=q.replace(/["«]\s*([^"»]+?)\s*["»]/g,(m,p)=>{ const f=fold(p).replace(/\s+/g," ").trim(); if(f)terms.push({t:f,exact:true}); return " "; });
+  for(const w of fold(rest).split(/[^a-z0-9\u0621-\u064a']+/i))if(w.length>=2)terms.push({t:isAr?w:hStem(w),exact:false});
+  if(!terms.length){ st.textContent="Tape au moins trois lettres."; return; }
+  hTerms=terms.map(x=>x.t); hIsAr=isAr;
+  st.textContent="Recherche…"; const hits=[];
   for(const c of cols){
-    const lang=isAr?"ar":c.enc?"fr":hPref().find(l=>l!=="fr"||H_FR[c.id]), K=Math.ceil(c.n.length/CHK);
+    const lang=isAr?"ar":c.enc?"fr":hPref().find(l=>l!=="fr"||H_FR[c.id]), K=Math.ceil(c.n.length/CHK), base=c.enc?3:0;
     for(let k=0;k<K;k++){
-      const [fold,orig]=await Promise.all([hadFold(c.id,lang,k),hxChunk(c.id,lang,k)]); if(seq!==hSeq)return;
-      if(!fold||!orig)continue;
-      for(let j=0;j<fold.length;j++){ const f=fold[j]; if(!f)continue;
-        let ok=true; for(const w of words)if(f.indexOf(w)<0){ ok=false; break; }
-        if(!ok)continue; total++; if(shown>=MAX)continue; shown++;
-        const idx=k*CHK+j, o=orig[j], at=isAr?-1:f.indexOf(words[0]);
-        const card=hadCard(c,idx,t=>{ if(isAr){ t.classList.add("ar"); t.textContent=o; return; }
-          let a=Math.max(0,at-70); if(a>0){ const sp=o.indexOf(" ",a); if(sp>=0&&sp<at)a=sp+1; t.append("… "); } // l'extrait commence sur un mot entier
-          t.append(o.slice(a,at));
-          const m=document.createElement("mark"); m.textContent=o.slice(at,at+words[0].length); t.append(m,o.slice(at+words[0].length,at+260)); });
-        card.onclick=()=>hadOne(c.id,idx,"home"); box.append(card); }
+      const [fo,orig]=await Promise.all([hadFold(c.id,lang,k),hxChunk(c.id,lang,k)]); if(seq!==hSeq)return;
+      if(!fo||!orig)continue;
+      for(let j=0;j<fo.length;j++){ const f=fo[j]; if(!f)continue;
+        let ok=true, lo=1e9, hi=-1; for(const t of hTerms){ const at=f.indexOf(t); if(at<0){ ok=false; break; } if(at<lo)lo=at; if(at>hi)hi=at; }
+        if(!ok)continue;
+        // pertinence : source de référence, mots proches, texte court
+        const score=base+(hTerms.length>1?(hi-lo<90?2:hi-lo<300?1:0):0)+1/(1+f.length/900);
+        hits.push({c,idx:k*CHK+j,o:orig[j],f,at:lo,score}); }
     }
-    if(seq===hSeq)st.textContent="Recherche… "+total+" trouvé"+(total>1?"s":"");
+    if(seq===hSeq)st.textContent="Recherche… "+hits.length+" trouvé"+(hits.length>1?"s":"");
   }
-  st.textContent=total?total.toLocaleString("fr-FR")+" hadith"+(total>1?"s":"")+(total>MAX?" · les "+MAX+" premiers sont affichés, précise ta recherche":"")
-    :"Aucun hadith ne contient "+(words.length>1?"tous ces mots":"ce mot")+(isAr?".":" dans la traduction. Essaie un autre mot, ou en arabe.");
+  hits.sort((a,b)=>b.score-a.score); hHits=hits;
+  if(!hits.length){ st.textContent="Aucun hadith ne contient "+(hTerms.length>1?"tous ces mots":"ce mot")+(isAr?".":" dans la traduction. Essaie un autre mot, ou en arabe."); return; }
+  // filtres par recueil
+  const count=new Map(); for(const h of hits)count.set(h.c.id,(count.get(h.c.id)||0)+1);
+  const chip=(id,label,n)=>{ const b=document.createElement("button"); b.className="hChip"+(id===hFilter?" on":""); b.textContent=label+" "+n.toLocaleString("fr-FR");
+    b.onclick=()=>{ hFilter=id; chips.querySelectorAll(".hChip").forEach(x=>x.classList.remove("on")); b.classList.add("on"); box.textContent=""; hShown=0; hadMore(); }; chips.append(b); };
+  if(count.size>1){ chip("","Tous",hits.length); for(const c of cols)if(count.get(c.id))chip(c.id,c.enc?"Expliqués":c.name.replace(/^Sahih |^Les 40 hadiths d'|^40 hadiths /,""),count.get(c.id)); }
+  hadMore();
+}
+/* Affiche les 40 résultats suivants ; l'extrait montre l'endroit trouvé, tous les mots surlignés. */
+function hadMore(){
+  const box=$("hResults"), st=$("hStatus"), list=hFilter?hHits.filter(h=>h.c.id===hFilter):hHits;
+  const old=box.querySelector(".hMore"); if(old)old.remove();
+  for(const h of list.slice(hShown,hShown+40)){
+    const card=hadCard(h.c,h.idx,t=>{ if(hIsAr){ t.classList.add("ar"); t.textContent=h.o; return; }
+      let a=Math.max(0,h.at-70); if(a>0){ const sp=h.o.indexOf(" ",a); if(sp>=0&&sp<h.at)a=sp+1; t.append("… "); } // l'extrait commence sur un mot entier
+      const end=Math.min(h.o.length,a+330), marks=[];
+      for(const term of hTerms){ let p=h.f.indexOf(term,a); while(p>=0&&p<end){ let e=p+term.length; while(e<end&&/[a-z0-9]/.test(h.f[e]))e++; // jusqu'à la fin du mot
+          marks.push([p,e]); p=h.f.indexOf(term,e); } }
+      marks.sort((x,y)=>x[0]-y[0]); let cur=a;
+      for(const [m0,m1] of marks){ if(m0<cur)continue; t.append(h.o.slice(cur,m0)); const mk=document.createElement("mark"); mk.textContent=h.o.slice(m0,Math.min(m1,end)); t.append(mk); cur=Math.min(m1,end); }
+      t.append(h.o.slice(cur,end)); });
+    card.onclick=()=>hadOne(h.c.id,h.idx,"home"); box.append(card); }
+  hShown=Math.min(list.length,hShown+40);
+  st.textContent=list.length.toLocaleString("fr-FR")+" hadith"+(list.length>1?"s":"")+(hShown<list.length?" · "+hShown+" affichés":"");
+  if(hShown<list.length){ const b=document.createElement("button"); b.className="hMore hLink"; b.textContent="Afficher les suivants ("+(list.length-hShown).toLocaleString("fr-FR")+" restants)"; b.onclick=hadMore; box.append(b); }
 }
 
 /* ---------- onglet Coran ----------
