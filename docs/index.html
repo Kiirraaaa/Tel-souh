@@ -1048,7 +1048,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=77;
+const APP_VERSION=78;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -3159,7 +3159,7 @@ async function hadHome(){
   if(X){ box.append(hSec("Par livre","Les recueils en entier, avec leurs numéros")); const g=document.createElement("div"); g.className="hGroup";
     for(const id of H_ORDER){ const c=X.cols.find(x=>x.id===id); if(!c)continue;
       const n=ENC&&ENC.link[id]?[...ENC.link[id].values()].filter(v=>v[1]===2).length:0;
-      g.append(hRow(c.name,"Arabe, "+(H_FR[id]?"français":n?"français pour "+n+", anglais":"anglais"),()=>hadCol(id,0),c.n.length)); }
+      g.append(hRow(c.name,"Arabe, "+(H_FR[id]?"français":n?"français pour "+n+", anglais":"anglais")+(H_PARTS[id]?" · "+H_PARTS[id].length+" livres":""),()=>hadParts(id),c.n.length)); }
     box.append(g); }
   hadSearch($("hSearch").value);
 }
@@ -3207,16 +3207,42 @@ async function hadList(id,sub,page){
   $("hadView").scrollTop=0;
 }
 const H_PAGE=25;
-async function hadCol(id,page){
+/* Les livres de l'auteur dans les deux grands recueils : premier numéro de chaque livre et son titre.
+   Découpage et numéros de sunnah.com (jeu « hadith-api ») ; titres traduits en français pour l'app.
+   Un hadith est rangé dans le livre dont la plage contient son numéro. */
+const H_PARTS={
+ bukhari:[[1,"La révélation"],[8,"La foi"],[59,"La science"],[135,"Les ablutions (wudu)"],[248,"Le bain rituel (ghusl)"],[294,"Les menstrues"],[334,"Les ablutions sèches (tayammum)"],[349,"La prière"],[522,"Les heures de la prière"],[603,"L'appel à la prière (adhan)"],[876,"La prière du vendredi"],[942,"La prière de la peur"],[948,"Les deux fêtes (Aïd)"],[990,"La prière du witr"],[1005,"La demande de pluie (istisqa)"],[1040,"Les éclipses"],[1067,"La prosternation de la récitation du Coran"],[1080,"Le raccourcissement de la prière"],[1120,"La prière de nuit (tahajjud)"],[1188,"Le mérite de la prière dans les mosquées de La Mecque et de Médine"],[1198,"Les gestes pendant la prière"],[1224,"L'oubli dans la prière"],[1237,"Les funérailles"],[1395,"L'aumône obligatoire (zakat)"],[1513,"Le pèlerinage (hajj)"],[1773,"Le petit pèlerinage (umra)"],[1806,"Le pèlerin empêché d'achever son pèlerinage"],[1821,"La compensation de la chasse pendant le pèlerinage"],[1867,"Les mérites de Médine"],[1891,"Le jeûne"],[2008,"La prière des nuits de Ramadan (tarawih)"],[2014,"Le mérite de la nuit du Destin"],[2025,"La retraite spirituelle (i'tikaf)"],[2047,"Les ventes et le commerce"],[2239,"La vente à livraison différée (salam)"],[2257,"Le droit de préemption (shuf'a)"],[2260,"La location et le salariat"],[2287,"Le transfert de dette (hawala)"],[2290,"Le cautionnement (kafala)"],[2299,"La procuration"],[2320,"L'agriculture"],[2351,"Le partage de l'eau"],[2385,"Les prêts, le remboursement des dettes et la faillite"],[2410,"Les litiges"],[2426,"Les objets trouvés (luqata)"],[2440,"Les injustices"],[2483,"L'association"],[2508,"Le gage"],[2517,"L'affranchissement des esclaves"],[2560,"L'affranchissement par contrat (mukataba)"],[2566,"Les dons"],[2637,"Les témoignages"],[2690,"La conciliation"],[2712,"Les conditions"],[2738,"Les testaments"],[2782,"Le combat dans le sentier d'Allah (jihad)"],[3091,"Le cinquième du butin (khumus)"],[3157,"La jizya et les trêves"],[3190,"Le début de la création"],[3326,"Les prophètes"],[3489,"Les mérites du Prophète et de ses compagnons"],[3649,"Les compagnons du Prophète"],[3776,"Les mérites des Ansar de Médine"],[3949,"Les expéditions du Prophète (maghazi)"],[4474,"Le commentaire du Coran (tafsir)"],[4979,"Les mérites du Coran"],[5063,"Le mariage"],[5251,"Le divorce"],[5351,"L'entretien de la famille"],[5373,"La nourriture et les repas"],[5467,"Le sacrifice pour une naissance (aqiqa)"],[5475,"La chasse et l'abattage"],[5545,"Le sacrifice de l'Aïd al-Adha"],[5575,"Les boissons"],[5640,"Les malades"],[5678,"La médecine"],[5783,"Les vêtements"],[5970,"Les bonnes manières (adab)"],[6227,"La demande de permission"],[6304,"Les invocations"],[6412,"L'attendrissement des cœurs (riqaq)"],[6594,"Le destin (qadar)"],[6621,"Les serments et les vœux"],[6708,"L'expiation des serments non tenus"],[6723,"Les règles de l'héritage"],[6772,"Les peines fixées par Allah (hudud)"],[6861,"Le prix du sang (diya)"],[6918,"Les apostats"],[6940,"La contrainte"],[6953,"Les ruses"],[6982,"L'interprétation des rêves"],[7048,"Les troubles et la fin des temps"],[7137,"Les jugements"],[7226,"Les souhaits"],[7246,"L'information rapportée par une personne digne de confiance"],[7268,"L'attachement au Coran et à la Sunna"],[7371,"L'unicité d'Allah (tawhid)"]],
+ muslim:[[8,"La foi"],[223,"La purification"],[293,"Les menstrues"],[377,"La prière"],[520,"Les mosquées et les lieux de prière"],[685,"La prière du voyageur"],[844,"La prière du vendredi"],[884,"La prière des deux fêtes"],[894,"La prière pour la pluie"],[901,"La prière de l'éclipse"],[916,"Les funérailles"],[979,"La zakat"],[1079,"Le jeûne"],[1171,"La retraite spirituelle (i'tikaf)"],[1177,"Le pèlerinage"],[1400,"Le mariage"],[1444,"L'allaitement"],[1471,"Le divorce"],[1492,"Le serment d'anathème (li'an)"],[1501,"L'affranchissement des esclaves"],[1511,"Les ventes"],[1551,"Le contrat d'irrigation (musaqa)"],[1614,"Les règles de l'héritage"],[1620,"Les dons"],[1627,"Les testaments"],[1638,"Les vœux"],[1646,"Les serments"],[1669,"Le serment collectif, les brigands, le talion et le prix du sang"],[1684,"Les peines légales (hudud)"],[1711,"Les jugements"],[1722,"Les objets trouvés"],[1730,"Le jihad et les expéditions"],[1818,"Le gouvernement"],[1929,"La chasse, l'abattage et les animaux licites"],[1960,"Les sacrifices"],[1979,"Les boissons"],[2065,"Les vêtements et la parure"],[2131,"Les bonnes manières"],[2160,"Le salut (salam)"],[2246,"Le choix des mots justes"],[2255,"La poésie"],[2261,"Les rêves"],[2276,"Les mérites du Prophète et des prophètes"],[2381,"Les mérites des compagnons"],[2548,"La bonté, les bonnes manières et les liens de parenté"],[2643,"Le destin"],[2665,"La science"],[2675,"Le rappel d'Allah, l'invocation, le repentir et la demande de pardon"],[2736,"L'attendrissement des cœurs"],[2744,"Le repentir"],[2772,"Les hypocrites"],[2785,"Le Jour du Jugement, le Paradis et l'Enfer"],[2822,"Le Paradis, ses délices et ses habitants"],[2880,"Les troubles et les signes de l'Heure"],[2956,"Le renoncement et l'attendrissement des cœurs (zuhd)"],[3015,"Le commentaire du Coran"]]};
+function hParts(c){ // les livres d'un recueil, chacun avec ses hadiths rangés par numéro
+  const def=H_PARTS[c.id]; if(!def)return null;
+  if(!c._parts){ const ps=def.map(d=>({title:d[1],list:[]})); c._part=new Int16Array(c.n.length); let p=0;
+    for(const i of hOrd(c)){ const k=hNumKey(c.n[i])[0]; while(p+1<def.length&&def[p+1][0]<=k)p++; ps[p].list.push(i); c._part[i]=p; }
+    c._parts=ps; }
+  return c._parts;
+}
+/* Un grand recueil s'ouvre sur la liste de ses livres ; « Tout voir » garde la liste entière. */
+async function hadParts(id){
+  const c=await hGet(id); if(!c)return; const ps=hParts(c); if(!ps){ hadCol(id,0); return; }
+  hView("col"); hBack="parts"; hStack=[]; hCur={col:id,menu:true};
+  hBar(c.name,"Hadiths",hadHome); $("hGoForm").hidden=false; $("hGo").value=""; $("hPager").hidden=true; $("hSubs").textContent="";
+  const box=$("hItems"); box.textContent="";
+  box.append(hRow("Tout voir","",()=>hadCol(id,0,-1),c.n.length));
+  ps.forEach((p,k)=>{ if(!p.list.length)return; const a=hNumKey(c.n[p.list[0]])[0], b=hNumKey(c.n[p.list[p.list.length-1]])[0];
+    box.append(hRow(p.title,"n° "+a+(b>a?" à "+b:""),()=>hadCol(id,0,k),p.list.length)); });
+  $("hadView").scrollTop=0;
+}
+async function hadCol(id,page,part){
   const c=await hGet(id); if(!c)return;
-  hView("col"); hBack="col"; hStack=[]; hCur={col:id,page}; const ord=hOrd(c), pages=Math.ceil(ord.length/H_PAGE);
-  $("hGoForm").hidden=false; $("hPager").hidden=false; $("hSubs").textContent=""; hBar(c.name,"Hadiths",hadHome);
+  const ps=hParts(c), P=ps&&part>=0?ps[part]:null; if(ps&&!P)part=-1; // -1 : le recueil entier
+  hView("col"); hBack="col"; hStack=[]; hCur={col:id,page,part:ps?part:undefined}; const ord=P?P.list:hOrd(c), pages=Math.max(1,Math.ceil(ord.length/H_PAGE));
+  $("hGoForm").hidden=false; $("hPager").hidden=pages<2; $("hSubs").textContent="";
+  if(ps)hBar(P?P.title:c.name,H_SHORT[id]||c.name,()=>hadParts(id)); else hBar(c.name,"Hadiths",hadHome);
   page=Math.max(0,Math.min(pages-1,page)); hCur.page=page;
   $("hGo").value="";
   const box=$("hItems"); box.textContent="";
   for(const idx of ord.slice(page*H_PAGE,(page+1)*H_PAGE)){ const card=hadCard(c,idx,null,"n° "+c.n[idx]+((c.by&&H_BY[c.by[idx]])?" · "+H_BY[c.by[idx]]:"")); card.onclick=()=>hadOne(id,idx,"col"); box.append(card); }
   $("hPrevP").disabled=page<=0; $("hNextP").disabled=page>=pages-1; $("hPageNo").textContent=(page+1)+" / "+pages;
-  $("hPrevP").onclick=()=>hadCol(id,page-1); $("hNextP").onclick=()=>hadCol(id,page+1);
+  $("hPrevP").onclick=()=>hadCol(id,page-1,part); $("hNextP").onclick=()=>hadCol(id,page+1,part);
   $("hadView").scrollTop=0;
 }
 function hadFind(c,q){ // « 190 », « 190 a », « 190a »
@@ -3233,10 +3259,12 @@ async function hadOne(id,idx,back){
   const c=await hGet(id); if(!c||idx<0)return;
   if(back)hBack=back; hView("one"); hOrd(c);
   const keep=c.enc&&hCur&&hCur.col==="enc"&&hCur.list&&hCur.list.indexOf(idx)>=0?hCur:null; // la liste d'où l'on vient
-  hCur=c.enc?{col:"enc",idx,theme:keep?keep.theme:"",sub:keep?keep.sub:"",page:keep?keep.page:0,list:keep?keep.list:null}:{col:id,idx,page:Math.floor(c._pos[idx]/H_PAGE)};
+  const ps=c.enc?null:hParts(c), part=!ps?undefined:(hCur&&hCur.col===id&&hCur.part===-1)?-1:c._part[idx]; // le livre du hadith, sauf si on lit le recueil entier
+  hCur=c.enc?{col:"enc",idx,theme:keep?keep.theme:"",sub:keep?keep.sub:"",page:keep?keep.page:0,list:keep?keep.list:null}
+    :{col:id,idx,part,page:Math.floor((part>=0?ps[part].list.indexOf(idx):c._pos[idx])/H_PAGE)};
   const from=keep&&keep.theme?hName(keep.sub||keep.theme):"";
   $("hOneName").textContent=c.enc?"Hadith expliqué":c.name;
-  $("hOneBack").textContent="‹ "+((hStack.length||hFrom)?"Retour":hBack==="col"?c.name:hBack==="list"&&from?from:$("hSearch").value.trim()?"Résultats":"Hadiths");
+  $("hOneBack").textContent="‹ "+((hStack.length||hFrom)?"Retour":hBack==="col"?(part>=0?ps[part].title:c.name):hBack==="list"&&from?from:$("hSearch").value.trim()?"Résultats":"Hadiths");
   const body=$("hOneBody"); body.textContent="";
   const src=document.createElement("div"); src.className="hSrc"; src.textContent=c.enc?(hAttr(ENC.a[idx])||"HadeethEnc")+(ENC.g[idx]?" · "+ENC.g[idx]:""):hLabel(c,idx);
   const ar=document.createElement("div"); ar.className="hAr"; ar.lang="ar";
@@ -3254,14 +3282,14 @@ async function hadOne(id,idx,back){
   if(twins&&twins.length>1&&HX){ const w=document.createElement("div"); w.className="hAlso"; const lb=document.createElement("span"); lb.textContent="Même hadith dans"; w.append(lb);
     for(const m of twins){ if(m[0]===id&&m[1]===idx)continue; const label=hadNum(m[0],m[1]); if(!label)continue;
       const b=document.createElement("button"); b.className="hChip"; b.textContent=label;
-      b.onclick=()=>{ hStack.push({col:id,idx,back:hBack}); hadOne(m[0],m[1]); }; w.append(b); }
+      b.onclick=()=>{ hStack.push({col:id,idx,back:hBack,part:hCur.part}); hadOne(m[0],m[1]); }; w.append(b); }
     if(w.children.length>1)body.append(w); }
   const e=ex&&ex[ei-Math.floor(ei/400)*400];
   if(e&&e[0])sect("Explication",d=>{ d.textContent=e[0]; });
   if(e&&e[1]&&e[1].length)sect("Ce qu'on en retient",d=>{ for(const t of e[1]){ const li=document.createElement("div"); li.className="hHint"; li.textContent=t; d.append(li); } });
   if(L){ const b=document.createElement("button"); b.className="hLink slim"; // en tête de page : visible sans faire défiler un long hadith
     b.textContent=L[1]===2?"Lire l'explication (HadeethEnc) ›":"Version proche expliquée (HadeethEnc) ›";
-    b.onclick=()=>{ hStack.push({col:id,idx,back:hBack}); hadOne("enc",L[0]); }; src.after(b); }
+    b.onclick=()=>{ hStack.push({col:id,idx,back:hBack,part:hCur.part}); hadOne("enc",L[0]); }; src.after(b); }
   const acts=document.createElement("div"); acts.className="dactions lean";
   const text=()=>hLabel(c,idx)+"\n\n"+(x.t?x.t+"\n\n":"")+(a||"")+(x.lang==="enc"?"\n\nSource : HadeethEnc.com":"");
   const mk=(icon,label,fn)=>{ const b=document.createElement("button"); b.className="wide";
@@ -3281,9 +3309,9 @@ async function hadOne(id,idx,back){
   $("hadView").scrollTop=0;
 }
 $("hOneBack").onclick=()=>{
-  if(hStack.length){ const p=hStack.pop(); hadOne(p.col,p.idx,p.back); return; }             // retour au hadith d'où vient l'explication
+  if(hStack.length){ const p=hStack.pop(); hCur={col:p.col,part:p.part}; hadOne(p.col,p.idx,p.back); return; }             // retour au hadith d'où vient l'explication
   if(hFrom){ const f=hFrom; hFrom=""; hCur=null; hView("home"); setTab(f,true); return; }  // retour à la khutba d'où l'on vient
-  if(hBack==="col"&&hCur){ hadCol(hCur.col,hCur.page); return; }
+  if(hBack==="col"&&hCur){ hadCol(hCur.col,hCur.page,hCur.part); return; }
   if(hBack==="list"&&hCur&&hCur.theme){ hadList(hCur.theme,hCur.sub,hCur.page); return; }
   hCur=null; hView("home");
 };

@@ -76,3 +76,20 @@ La règle est volontairement prudente : deux versions proches mais pas identique
 L'app s'en sert pour citer tous les recueils d'un hadith reconnu (« al-Bukhari n° 6018 · Muslim n° 47 b »),
 pour proposer « Même hadith dans » sur la page d'un hadith, et pour ne montrer qu'une fois une même
 parole dans la recherche. La reconnaissance pendant l'écoute n'en dépend pas.
+
+## Les livres d'al-Bukhari et de Muslim
+
+Dans l'onglet Hadiths, Sahih al-Bukhari s'ouvre sur ses 97 livres et Sahih Muslim sur ses 56 livres
+(l'introduction de Muslim n'est pas dans l'app). Le découpage est celui de sunnah.com, repris des
+métadonnées du jeu « hadith-api » (`sections` et `section_details`) : premier numéro de chaque livre.
+Les titres sont traduits en français pour l'app : ce n'est pas une traduction officielle.
+
+La table est dans `index.html` (`H_PARTS`). Un hadith est rangé dans le livre dont la plage contient
+son numéro :
+
+- al-Bukhari : la plage et le livre indiqué pour chaque hadith concordent partout (7 278 vérifiés) ;
+- Muslim : environ 200 hadiths sur 7 219 (2,8 %) portent le numéro d'un hadith placé plus tôt dans le
+  recueil (une reprise, comme « 389 f » imprimé dans le livre des mosquées). L'app les range avec le
+  numéro qu'ils portent, donc à côté du hadith qu'ils reprennent, et non là où ils sont imprimés.
+
+Riyad as-Salihin n'est pas découpé : ses chapitres ne figurent pas dans les données de l'app.
