@@ -184,6 +184,15 @@ body:not(.showAr) .ayah.hadith .ayAr+.aySrc{margin-top:0}
 .ayah.hadith .ayAr{font-size:calc(1.05em * var(--scale,1));line-height:1.9}
 .ayah.hadith .ayTr{font-size:calc(.95em * var(--scale,1))}
 .gloss .gi .gtr{font-size:13.5px;line-height:1.5;color:var(--fg);margin:3px 0 2px}
+.near{order:4;margin-top:9px;padding:10px 12px;border:1px dashed var(--muted);border-radius:10px;font-style:normal}
+.near .nearTag{font-size:10.5px;font-weight:700;letter-spacing:1.3px;text-transform:uppercase;color:var(--muted)}
+.near .nearTag::before{content:"?";display:inline-block;width:15px;height:15px;line-height:15px;margin-right:6px;border:1px solid var(--muted);border-radius:50%;text-align:center;font-size:10px;letter-spacing:0}
+.near .nearTr{margin-top:6px;font-size:13.5px;line-height:1.5;color:var(--muted)}
+.near .nearGo{display:block;margin-top:8px;padding:0;background:none;border:none;color:var(--fg);font:inherit;font-size:12.5px;font-weight:600;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.near .nearSrc{margin-top:4px;font-size:12px;color:var(--muted)}
+.near .nearSrc::before{content:"— "}
+.near .nearNote{margin-top:8px;font-size:11.5px;line-height:1.45;color:var(--faint)}
+.gloss .gi .near{margin:8px 0 4px}
 details.credits{margin:6px 0 10px;font-size:12.5px;color:var(--muted);line-height:1.6}
 details.credits summary{cursor:pointer;color:var(--gold);font-weight:600;padding:6px 0}
 details.credits a{color:var(--gold)}
@@ -1048,7 +1057,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=78;
+const APP_VERSION=79;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -1690,6 +1699,7 @@ function glossaryNode(list,lang){
       a.onclick=ev=>{ ev.preventDefault(); hadGo(it.r.col,it.r.n); }; row.append(a); }
     else if(url){ const a=document.createElement("a"); a.href=url; a.target="_blank"; a.rel="noopener";
       a.textContent="Vérifier ce hadith"; row.append(a); }
+    if(it.r.type==="hadith"&&!it.r.col&&it.r.near)row.append(nearNode(it.r,lang));
     d.append(row);
   }
   if(items.some(it=>it.r.type==="hadith"&&!it.r.col)){
@@ -1895,16 +1905,32 @@ const H_BY={bm:"al-Bukhari, Muslim",b:"al-Bukhari",m:"Muslim",t:"at-Tirmidhi",d:
 const H_LINK={riyad:"riyadussalihin",nawawi:"nawawi40",qudsi:"qudsi40",bukhari:"bukhari",muslim:"muslim"};
 const HX_MIN=6;
 const HX_FILL_WORDS=qWords("عن رضي الله عنه عنها عنهما عنهم قال قالت قالوا قلت قلنا يقول سمعت رسول النبي صلى عليه وسلم وسلم أن أبي أبو ابن بن بنت عبد تعالى سبحانه عز وجل رواه متفق حديث وفي رواية حدثنا حدثني أخبرنا أخبرني");
+/* Formules que tout imam prononce pour lui-même (attestation de foi, louange d'ouverture, demande de
+   pardon) : elles figurent mot pour mot dans des hadiths, mais les dire n'est pas citer ces hadiths.
+   Leurs mots ne comptent pas parmi les mots propres au hadith. Un « و » initial est ignoré. */
+const hxBare=w=>w.length>3&&w[0]==="و"?w.slice(1):w;
+const HX_FORMULAS=["أشهد أن لا إله إلا الله","لا إله إلا الله","وحده لا شريك له","أشهد أن محمدا عبده ورسوله","أن محمدا عبده ورسوله","محمدا عبده ورسوله","محمد عبده ورسوله",
+  "سيدنا محمدا عبده ورسوله","إن الحمد لله","الحمد لله نحمده ونستعينه","نحمده ونستعينه ونستغفره","نحمده ونستعينه","ونستغفره ونتوب إليه","ونعوذ بالله من شرور أنفسنا","ومن سيئات أعمالنا",
+  "من يهده الله فلا مضل له","ومن يضلل فلا هادي له","الحمد لله رب العالمين","أقول قولي هذا","وأستغفر الله لي ولكم","أستغفر الله العظيم","لا حول ولا قوة إلا بالله",
+  "صلى الله عليه وسلم","عليه الصلاة والسلام","صلوات ربي وسلامه عليه","اللهم صل وسلم على نبينا محمد","أما بعد"].map(t=>qWords(t).map(hxBare));
+function hxCover(H){
+  const B=H.map(hxBare), cv=new Uint8Array(H.length);
+  for(const f of HX_FORMULAS)for(let i=0;i+f.length<=B.length;i++){ let k=0; while(k<f.length&&B[i+k]===f[k])k++; if(k===f.length)cv.fill(1,i,i+f.length); }
+  return cv;
+}
 function hxFind(H,from){
   const X=HX; if(!X)return [];
-  const runs=xRuns(X,xIds(X,H),from,HX_MIN-1); runs.sort((a,b)=>b.n-a.n||a.q0-b.q0);
+  const ids=xIds(X,H), cv=hxCover(H);
+  const runs=xRuns(X,ids,from,HX_MIN-1); runs.sort((a,b)=>b.n-a.n||a.q0-b.q0);
+  // mots entendus qui ne sont ni des mots de chaîne ni des mots de formule
+  const own=r=>{ let c=0; for(let h=r.h0;h<r.h1;h++)if(ids[h]>=0&&!X.fill.has(ids[h])&&!cv[h])c++; return c; };
   /* Mots des chaînes de transmission et des formules : ils ne désignent aucun hadith. Il en faut
      au moins quatre autres dans la suite reconnue. */
   const content=r=>{ let c=0; for(let q=r.q0;q<r.q1;q++)if(!X.fill.has(X.W[q]))c++; return c; };
   const out=[], dead=[];
   for(const r of runs){
     if(out.length>=3)break;
-    if(r.n<HX_MIN||r.q1-r.qf<4||content(r)<4)continue;                         // trop peu de mots propres au hadith dans ce passage
+    if(r.n<HX_MIN||r.q1-r.qf<4||content(r)<4||own(r)<4)continue;               // trop peu de mots propres au hadith dans ce passage
     if(out.some(o=>r.h0<o.h1&&o.h0<r.h1)||dead.some(o=>r.h0>=o.h0&&r.h1<=o.h1&&r.n<=o.n))continue;
     /* La même suite dans d'autres hadiths : un hadith célèbre figure souvent dans plusieurs
        chapitres ou recueils (on garde le plus complet, puis le premier) ; au-delà de huit,
@@ -2114,9 +2140,117 @@ function hadithNode(r,lang,lean){
   });
   return box;
 }
+/* ---------- ressemblance incertaine ----------
+   L'imam cite souvent un hadith de mémoire, ou dans une version que l'app n'a pas : aucun lien
+   mot pour mot n'est alors possible. Pour les hadiths que l'IA signale sans que l'app les ait
+   reconnus, on cherche parmi tous les textes de l'app (les cinq recueils et HadeethEnc) celui
+   qui partage avec le passage plusieurs mots rares, proches les uns des autres. Ce n'est qu'une
+   ressemblance : elle est affichée à part, sous ce nom, jamais comme une référence, jamais dans
+   le résumé ni dans le texte partagé. Calculée seulement à l'ouverture d'une khutba terminée ou
+   reçue : jamais pendant l'écoute. Seuils réglés sur des citations simulées (voir SOURCES.md). */
+const FZ_VER=1, FZ_IDF=4, FZ_WIN=30, FZ_K=4, FZ_SCORE=22;
+const NEAR_TAG="Ressemblance incertaine";
+const NEAR_NOTE="Trouvé par ressemblance de mots, pas mot pour mot. Ce n'est peut-être pas le hadith que l'imam a cité : ne t'y fie pas sans comparer.";
+/* Radical approximatif d'un mot déjà normalisé par qWords : sans les terminaisons ni les
+   particules accolées les plus courantes. Grossier, mais identique des deux côtés. */
+function fzStem(w){
+  let s=w;
+  for(;;){ const n=s.length; if(n<=3)break; const two=s.slice(-2);
+    if(n>=5&&(two==="هم"||two==="كم"||two==="هن"||two==="ين"||two==="ون")){ s=s.slice(0,-2); continue; }
+    const c=s[n-1]; if(c==="ه"||c==="ي"||c==="ن"||c==="ت"||c==="و"){ s=s.slice(0,-1); continue; }
+    break; }
+  while(s.length>3&&"وفبكل".includes(s[0]))s=s.slice(1);
+  return s;
+}
+let FZ=null, fzWait=null;
+function fzLoad(){
+  if(listening)return Promise.resolve(null);
+  return fzWait||(fzWait=(async()=>{
+    const [X,E]=await Promise.all([hxLoad(),encLoad()]); if(!X)throw 0;
+    const sidx=new Map(), idOf=t=>{ let i=sidx.get(t); if(i===undefined){ i=sidx.size; sidx.set(t,i); } return i; };
+    const ws=new Uint32Array(X.dict.size); for(const [w,i] of X.dict)ws[i]=idOf(fzStem(w));
+    await sleep(0);
+    const encU=[];
+    if(E){ const k=Math.ceil(E.n.length/400), parts=await Promise.all(Array.from({length:k},(_,i)=>hxChunk("enc","ar",i)));
+      if(parts.every(Boolean))for(const a of parts){ for(const t of a)encU.push(Uint32Array.from(qWords(t),w=>idOf(fzStem(w)))); await sleep(0); } }
+    const n=sidx.size, df=new Uint32Array(n), last=new Int32Array(n).fill(-1), W=X.W, S=X.S, nU=X.unitCol.length;
+    for(let p=0;p<W.length;p++){ const t=ws[W[p]], u=S[p]; if(last[t]!==u){ last[t]=u; df[t]++; } }
+    encU.forEach((a,k)=>{ const u=nU+k; for(const t of a)if(last[t]!==u){ last[t]=u; df[t]++; } });
+    return FZ={sidx,ws,encU,df,N:nU+encU.length,nU};
+  })().catch(()=>{ fzWait=null; return null; }));
+}
+/* Le texte de l'app qui ressemble le plus à ces mots entendus, s'il leur ressemble assez. */
+function fzFind(F,words){
+  const X=HX, q=new Map();
+  for(const w of words){ const t=F.sidx.get(fzStem(w)); if(t===undefined||!F.df[t])continue; const v=Math.log(F.N/F.df[t]); if(v>=FZ_IDF)q.set(t,v); }
+  if(q.size<FZ_K)return null;
+  const qv=new Float32Array(F.sidx.size); for(const [t,v] of q)qv[t]=v;
+  let best=null, hp=[], hs=[];
+  const close=u=>{ // les mots rares communs, dans la fenêtre la plus dense du texte u
+    if(hp.length>=FZ_K){ let bs=0, bk=0;
+      for(let i=0;i<hp.length;i++){ const seen=new Set(); let sc=0;
+        for(let j=i;j<hp.length&&hp[j]-hp[i]<FZ_WIN;j++)if(!seen.has(hs[j])){ seen.add(hs[j]); sc+=qv[hs[j]]; }
+        if(sc>bs){ bs=sc; bk=seen.size; } }
+      if(bk>=FZ_K&&bs>=FZ_SCORE&&(!best||bs>best.sc))best={u,sc:bs,k:bk}; }
+    hp=[]; hs=[]; };
+  const W=X.W, S=X.S, ws=F.ws; let cu=-1;
+  for(let p=0;p<W.length;p++){ const t=ws[W[p]]; if(!qv[t])continue; if(S[p]!==cu){ close(cu); cu=S[p]; } hp.push(p); hs.push(t); }
+  close(cu);
+  F.encU.forEach((a,k)=>{ for(let p=0;p<a.length;p++)if(qv[a[p]]){ hp.push(p); hs.push(a[p]); } close(F.nU+k); });
+  if(!best)return null;
+  if(best.u>=F.nU)return {col:"enc",n:String(ENC.n[best.u-F.nU]),sc:Math.round(best.sc)};
+  const c=X.cols[X.unitCol[best.u]]; return {col:c.id,n:String(c.n[X.unitIdx[best.u]]),sc:Math.round(best.sc)};
+}
+/* Cherche une ressemblance pour chaque hadith signalé sans lien. Les mots d'un verset reconnu et
+   ceux des formules de l'imam sont écartés : ils figurent dans trop de hadiths. */
+async function nearScan(list){
+  if(listening)return false;
+  const todo=[]; list.forEach((e,i)=>{ if((e.refs||[]).some(r=>r&&r.type==="hadith"&&r.col))return;
+    for(const r of e.refs||[])if(r&&typeof r==="object"&&r.type==="hadith"&&!r.col&&r.nv!==FZ_VER)todo.push([e,i,r]); });
+  if(!todo.length)return false;
+  const F=await fzLoad(); if(!F||listening)return false;
+  await Promise.all([qxLoad(),sameLoad()]);
+  let changed=false;
+  for(const [e,i,r] of todo){
+    if(listening)break;
+    const heard=(i>0?qWords(list[i-1].ar).slice(-12):[]).concat(qWords(e.ar),i+1<list.length?qWords(list[i+1].ar):[]);
+    const drop=hxCover(heard); if(QX)for(const m of qxFind(heard,0))drop.fill(1,m.h0,m.h1);
+    const words=heard.filter((w,k)=>!drop[k]).concat(qWords(r.debut||""));
+    const m=fzFind(F,words);
+    r.nv=FZ_VER; if(m)r.near={col:m.col,n:m.n}; else delete r.near; changed=true;
+    await sleep(0);
+  }
+  return changed;
+}
+async function nearGet(nr){
+  const [X,E]=await Promise.all([hxLoad(),encLoad(),sameLoad()]);
+  if(nr.col==="enc"){ const idx=E?E.n.findIndex(x=>String(x)===String(nr.n)):-1; if(idx<0)return null;
+    return {col:"enc",idx,label:"Hadiths expliqués (HadeethEnc)"}; }
+  const c=X&&X.cols.find(x=>x.id===nr.col), i=c?c.n.indexOf(String(nr.n)):-1; if(i<0)return null;
+  let col=nr.col, idx=i; try{ const pk=hadPick(col,i); if(X.cols.find(x=>x.id===pk[0])){ col=pk[0]; idx=pk[1]; } }catch(e){}
+  return {col,idx,label:hadNum(col,idx)};
+}
+/* L'encadré « Ressemblance incertaine » : en pointillés et en gris, rien de l'or des références sûres. */
+function nearNode(r,lang){
+  const box=document.createElement("div"); box.className="near";
+  const tag=document.createElement("div"); tag.className="nearTag"; tag.textContent=NEAR_TAG;
+  const tr=document.createElement("div"); tr.className="nearTr";
+  const src=document.createElement("div"); src.className="nearSrc";
+  const go=document.createElement("button"); go.type="button"; go.className="nearGo";
+  const note=document.createElement("div"); note.className="nearNote"; note.textContent=NEAR_NOTE;
+  box.append(tag,tr,src,note,go);
+  nearGet(r.near).then(async x=>{
+    if(!x){ box.remove(); return; }
+    go.textContent="Comparer avec ce hadith ›"; src.textContent=x.label;
+    go.onclick=async()=>{ const c=await hGet(x.col); if(!c)return; hFrom=curTab==="hist"?"hist":"live"; hStack=[]; setTab("hadith",true); hadOne(x.col,x.idx,"home"); };
+    const t=(await hadText(x.col,x.idx,lang==="en"&&x.col!=="enc"?["en"]:["fr","en"])).t||await hxTextLoad(x.col,"ar",x.idx);
+    if(t)tr.textContent=t.length>230?t.slice(0,220).replace(/\s+\S*$/,"")+"…":t; else tr.remove();
+  }).catch(()=>box.remove());
+  return box;
+}
 /* Sous un passage : les versets confirmés avec leur texte, le reste en simple mention. */
 function addRefs(div,refs,lang){
-  div.querySelectorAll(".refs,.ayah").forEach(n=>n.remove());
+  div.querySelectorAll(".refs,.ayah,.near").forEach(n=>n.remove());
   if(!refs||!refs.length)return;
   refs=refs.filter(r=>!(r&&r.dup)); // déjà affiché juste au-dessus
   const isAyah=r=>r&&typeof r==="object"&&r.type==="coran"&&r.ok;
@@ -2126,6 +2260,7 @@ function addRefs(div,refs,lang){
   for(const r of refs){ if(isAyah(r))div.append(ayahNode(r,lang||dstLang)); else if(isHad(r))div.append(hadithNode(r,lang||dstLang,lean)); }
   if(plain.length){ const w=document.createElement("div"); w.className="refs";
     w.textContent=plain.map(refLabel).join(" · "); div.append(w); }
+  if(!lean)for(const r of plain)if(r&&r.near&&r.type==="hadith"){ div.append(nearNode(r,lang||dstLang)); break; } // une seule par passage
 }
 function markLatest(){
   feed.querySelectorAll(".entry.latest").forEach(n=>n.classList.remove("latest"));
@@ -2290,7 +2425,7 @@ async function genSummary(list,dl){
   const out=(((j.candidates||[])[0]||{}).content||{parts:[]}).parts.map(p=>p.text||"").join("").trim();
   if(!out) throw {msg:"Résumé vide renvoyé par l'API."};
   stat.sumMs=Date.now()-t0; stat.sumModel=used; statSave();
-  return sumClean(out);
+  return pbuh(sumClean(out),dl||dstLang);
 }
 
 /* Terminer : arrêt, attente des traductions en cours, résumé, rangement, affichage. */
@@ -2309,7 +2444,7 @@ async function summarizeLater(s){
   let note="";
   try{ s.summary=await genSummary(s.entries,s.dst); }catch(e){ note=(e&&e.msg)||"Résumé non généré."; }
   summarizing.delete(id);
-  if(s.summary){ const a=loadArchive(), k=a.findIndex(x=>sid(x)===id); if(k>=0){ a[k].summary=s.summary; saveArchive(a); } }
+  if(s.summary){ if(s.full)keepKhutba(s); else{ const a=loadArchive(), k=a.findIndex(x=>sid(x)===id); if(k>=0){ a[k].summary=s.summary; saveArchive(a); } } }
   if(histShown===id&&!viewHist.hidden)showHistDetail(s,note);
 }
 async function finishKhutba(){
@@ -2439,7 +2574,7 @@ async function translate(entry){
     if(!r.ok) throw {friendly:"Erreur de l'API ("+r.status+")."};
     const parsed=replyJSON(await r.json());
     if(!entry.text)entry.ar=String(parsed.orig||parsed.ar||"").trim();
-    entry.fr=String(parsed.trad||parsed.fr||"").trim();
+    entry.fr=pbuh(String(parsed.trad||parsed.fr||"").trim(),dstLang);
     entry.refs=Array.isArray(parsed.refs)?parsed.refs.map(normRef).filter(Boolean).slice(0,6):[];
     if(!entry.text){
       let rest=entry.last?"":String(parsed.reste||parsed.rest||"").trim();
@@ -2732,7 +2867,7 @@ async function translatePiece(job){
     if(r.status===400||r.status===403)throw {friendly:"Clé API refusée ("+r.status+"). Vérifie-la dans les Réglages."};
     if(!r.ok)throw {friendly:"Erreur de l'API ("+r.status+")."};
     const parsed=replyJSON(await r.json());
-    part.fr=String(parsed.trad||parsed.fr||"").trim(); part.done=true;
+    part.fr=pbuh(String(parsed.trad||parsed.fr||"").trim(),dstLang); part.done=true;
     stat.lat.push(Date.now()-t0); stat.wait.push(Date.now()-part.cutAt); statSave();
     if(!entries.includes(entry))return;
     if(!part.fr){ // bruit transcrit par erreur : le segment disparaît
@@ -2901,7 +3036,7 @@ function instDrainNow(){
 /* ---------- traduction directe : affichage au fil de l'eau ---------- */
 function flowRender(e){
   setOrig(e.arEl,e.ar.trim());
-  const fr=e.closed?e.fr.trim():addGloss(e.fr.trim(),dstLang);
+  const fr=e.closed?e.fr.trim():pbuh(addGloss(e.fr.trim(),dstLang),dstLang,true);
   if(fr){ e.frEl.className="fr"+(e.closed?"":" more"); e.frEl.textContent=fr; }
   else{ e.frEl.className="fr pending"; e.frEl.textContent="Écoute"; }
 }
@@ -2912,7 +3047,7 @@ function flowPara(){
 }
 function flowClose(){
   const e=inst.para; if(!e||!e.flow||e.closed)return;
-  e.closed=true; inst.para=null; e.fr=addGloss(e.fr.trim(),dstLang); e.ar=e.ar.trim(); // le sens des termes arabes est enregistré avec le texte
+  e.closed=true; inst.para=null; e.fr=pbuh(addGloss(e.fr.trim(),dstLang),dstLang); e.ar=e.ar.trim(); // le sens des termes arabes et le signe ﷺ sont enregistrés avec le texte
   if(!entries.includes(e))return;
   if(!e.fr){
     if(e.ar.length<12){ instRemove(e); return; }
@@ -2969,6 +3104,53 @@ const GLOSS=[
  ["kibr","l'orgueil","arrogance"],["akhlaq","le bon comportement","good character"],["ibada ibadah","l'adoration","worship"],
  ["sahaba","les compagnons du Prophète","the Prophet's companions"],["jahannam","l'Enfer","Hell"],["jannah janna","le Paradis","Paradise"]
 ];
+/* ---------- ﷺ ----------
+   La formule de salutation qui suit le nom du Prophète revient à chaque phrase et mange de la
+   place : on la remplace par le signe arabe consacré, ﷺ (« que la prière et la paix d'Allah soient
+   sur lui »). Réglage « Garder les termes arabes ». La formule courte (« que la paix soit sur
+   lui ») se dit aussi des autres prophètes : elle n'est remplacée que juste après « le Prophète »,
+   « le Messager d'Allah » ou « Muhammad ». Une formule qui ouvre une phrase, ou qui se prolonge
+   (« … et sur sa famille »), est une invocation de l'imam : on n'y touche pas. */
+const PBUH="ﷺ", PB_OF="(?:\\s+d[e'’]\\s*(?:allah|dieu)|\\s+de\\s+mon\\s+seigneur)?";
+const PB={fr:{
+  long:["que\\s+la\\s+paix\\s+et\\s+(?:les?\\s+|la\\s+)?(?:bénédictions?|salut|prières?)"+PB_OF+"\\s+soi(?:en)?t\\s+sur\\s+lui",
+    "que\\s+(?:la\\s+|les?\\s+)?(?:prières?|bénédictions?|salut)\\s+et\\s+(?:la\\s+|les?\\s+)?(?:paix|salut|bénédictions?)"+PB_OF+"\\s+soi(?:en)?t\\s+sur\\s+lui",
+    "(?:qu[e'’]\\s*)?(?:allah|dieu)\\s+(?:le\\s+bénisse\\s+et\\s+le\\s+salue|prie\\s+sur\\s+lui\\s+et\\s+le\\s+salue|le\\s+bénisse\\s+et\\s+lui\\s+accorde\\s+(?:la\\s+paix|le\\s+salut))",
+    "(?:la\\s+)?paix\\s+et\\s+(?:les\\s+)?(?:bénédictions?|salut)"+PB_OF+"\\s+(?:soient\\s+)?sur\\s+lui",
+    "(?:la\\s+)?prière\\s+et\\s+(?:le\\s+)?salut"+PB_OF+"\\s+(?:soient\\s+)?sur\\s+lui",
+    "sur\\s+lui\\s+(?:la\\s+paix\\s+et\\s+(?:le\\s+salut|les\\s+bénédictions)|la\\s+prière\\s+et\\s+(?:le\\s+salut|la\\s+paix)|les\\s+prières\\s+et\\s+la\\s+paix)",
+    "sall?a\\s*ll?ah[ou]+\\s*['’ʿ]?alay?hi\\s+wa\\s*sall?am","صلى\\s+الله\\s+عليه\\s+وسلم"],
+  short:["que\\s+la\\s+paix\\s+soit\\s+sur\\s+lui","(?:la\\s+)?paix\\s+(?:soit\\s+)?sur\\s+lui","sur\\s+lui\\s+(?:la\\s+paix|le\\s+salut)"],
+  abbr:"saws?|s\\.a\\.w\\.?(?:s\\.?)?|pbsl|psl|bsdl",
+  who:"(?:(?:le|du|au|notre)\\s+proph[eè]te|(?:le|du|au|notre)\\s+(?:messager|envoy[ée])(?:\\s+d[e'’]\\s*(?:allah|dieu))?|m[ou]{1,2}hamm[ae]d|mohamed)",
+  go:"et\\s+sur|ainsi\\s+que|jusqu"},
+ en:{
+  long:["(?:may\\s+)?(?:allah['’]s\\s+)?(?:the\\s+)?peace\\s+and\\s+blessings(?:\\s+of\\s+allah)?\\s+be\\s+upon\\s+him",
+    "(?:may\\s+)?(?:allah['’]s\\s+)?(?:the\\s+)?blessings\\s+and\\s+peace(?:\\s+of\\s+allah)?\\s+be\\s+upon\\s+him",
+    "may\\s+allah\\s+bless\\s+him\\s+and\\s+(?:grant|give)\\s+him\\s+peace",
+    "sall?a\\s*ll?ahu\\s*['’ʿ]?alay?hi\\s+wa\\s*sall?am","صلى\\s+الله\\s+عليه\\s+وسلم"],
+  short:["(?:may\\s+)?peace\\s+be\\s+upon\\s+him"],
+  abbr:"pbuh|saws?|s\\.a\\.w\\.?(?:s\\.?)?",
+  who:"(?:(?:the|our)\\s+prophet|(?:the|our)\\s+messenger(?:\\s+of\\s+(?:allah|god))?|muhammad|mohammed)",
+  go:"and\\s+(?:up)?on|as\\s+well|until"}};
+for(const k in PB){ const d=PB[k], mk=a=>new RegExp("([\\s\\u00a0]*[,(]?[\\s\\u00a0]*)("+a.join("|")+")(?![\\p{L}\\-])([\\s\\u00a0]*[,)])?","giu");
+  d.reLong=mk(d.long.concat("\\((?:"+d.abbr+")\\)")); d.reShort=mk(d.short);
+  d.reWho=new RegExp(d.who+"$","iu"); d.reGo=new RegExp("^[\\s\\u00a0]+(?:"+d.go+")","iu"); }
+/* open : paragraphe encore en cours d'écriture ; une formule tout au bout du texte attend la suite. */
+function pbuh(text,lang,open){
+  const d=PB[lang]; if(!d||!keepTerms||!text)return text;
+  const pass=(t,re,short)=>t.replace(re,(m,pre,f,post,at)=>{
+    const before=t.slice(0,at).trimEnd(), after=t.slice(at+m.length);
+    if(!before||/[.!?…:;«"“]$/.test(before))return m;            // en tête de phrase : une invocation, pas une incise
+    if(d.reGo.test(after))return m;                              // « … et sur sa famille »
+    if(open&&!after.trim())return m;
+    if(short&&!d.reWho.test(before))return m;
+    const par=pre.includes("("), cut=par||pre.includes(","), end=(post||"").trim();
+    if(par!==(end===")")&&!/^\(/.test(f))return m;               // parenthèse dépareillée
+    return " "+PBUH+(end===","&&!cut?",":"");
+  });
+  return pass(pass(text,d.reLong,false),d.reShort,true).replace(/\(\s*ﷺ\s*\)/g,PBUH).replace(/ﷺ(?:\s*ﷺ)+/g,PBUH);
+}
 const GLOSS_COL={fr:1,en:2}, glossMap={};
 const plain=w=>w.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/['’ʿʾ`\-]/g,"");
 for(const g of GLOSS)for(const k of g[0].split(" "))glossMap[k]=g;
@@ -3583,6 +3765,67 @@ function parseShared(text){
   t=sumClean(t).slice(0,6000);
   return t.length<30?null:{d:d||Date.now(),from,summary:t,sure};
 }
+/* Une transcription complète (une khutba partagée ou exportée avec tout son texte) se reconnaît à ses
+   repères de temps. Elle redevient une vraie khutba : passages, références, et un résumé à demander.
+   Les hadiths numérotés ne sont pas repris tels quels : l'app les reconnaît elle-même dans l'arabe
+   reçu, comme pour une khutba écoutée ici ; les versets sont revérifiés de la même façon. */
+function parseKhutba(text){
+  const t=String(text||"").replace(/\r/g,"").replace(/[\u200e\u200f]/g,"").trim();
+  const marks=[]; const re=/^\[(?:(\d{1,2}):)?(\d{1,3}):(\d{2})\][ \t]*$/gm; let m;
+  while((m=re.exec(t)))marks.push([m.index,m.index+m[0].length,(+(m[1]||0))*3600+(+m[2])*60+(+m[3])]);
+  if(marks.length<3)return null;
+  let d=0; const dm=t.match(/^Khutba du (\d{1,2})\/(\d{1,2})\/(\d{4})/m);
+  if(dm){ const x=new Date(+dm[3],+dm[2]-1,+dm[1],12).getTime(); if(!isNaN(x))d=x; }
+  const sm=t.match(/════ Résumé ════\n([\s\S]*?)\n\n════ Texte ════/);
+  const cut=t.indexOf("════ Références citées ════"), body=cut>=0?t.slice(0,cut):t;
+  // premiers mots des hadiths, donnés dans la liste finale : « • Hadith — Source : début… (06:00) »
+  const debut=new Map();
+  if(cut>=0)for(const l of t.slice(cut).split("\n")){ const x=l.match(/^•\s*(Hadith.*?)\s:\s(.+?)…\s*\(([\d:,\s]+)\)\s*$/);
+    if(x)for(const tm of x[3].split(","))debut.set(x[1].trim()+"@"+tm.trim(),x[2].trim()); }
+  const refsOf=(line,at)=>{ const out=[];
+    for(const raw of line.split(" · ")){ const l=raw.trim(); if(!l)continue;
+      const c=l.match(/^Coran — (.+?)(?: \((\d{1,3})\))?(?:, v\. ?([\d\s–—-]+))?$/);
+      if(c){ const num=+c[2]||0; if(num>=1&&num<=114)out.push({type:"coran",name:c[1],num,v:(c[3]||"").replace(/\s/g,"").replace(/[–—]/g,"-")}); else out.push(l); continue; }
+      if(/n° ?\d/.test(l))continue;                       // hadith numéroté, ou la suite de ses recueils : reconnu à nouveau ici
+      const h=l.match(/^Hadith(?: — (.+))?$/);
+      if(h){ const r={type:"hadith",source:(h[1]||"").trim()}, db=debut.get(l+"@"+at); if(db)r.debut=db; if(r.source||r.debut)out.push(r); continue; }
+      out.push(l); }
+    return out; };
+  const hasAr=x=>(x.match(/[\u0621-\u064a]/g)||[]).length*2>x.replace(/\s/g,"").length;
+  const entries=[];
+  marks.forEach((k,i)=>{
+    const lines=body.slice(k[1],i+1<marks.length?marks[i+1][0]:body.length).split("\n").map(x=>x.trim()).filter(Boolean);
+    const txt=[], refs=[];
+    for(const l of lines){ if(l[0]==="→")refs.push(...refsOf(l.slice(1),fmt(k[2]))); else if(!/^════/.test(l))txt.push(l); }
+    let ar="", fr="";
+    if(txt.length>1){ ar=txt[0]; fr=txt.slice(1).join(" "); }           // l'original d'abord, sa traduction ensuite
+    else if(txt.length){ if(hasAr(txt[0]))ar=txt[0]; else fr=txt[0]; }
+    if(ar||fr)entries.push({t:k[2],ar,fr:pbuh(fr,dstLang),refs:refs.slice(0,8)});
+  });
+  if(entries.length<2)return null;
+  const fm=t.slice(0,marks[0][0]).match(/^\s*\(?Partagée? par ([^\n)]{1,40})\)?[ \t]*$/im);
+  return {d:d||Date.now(),elapsed:entries[entries.length-1].t,src:"ar",dst:dstLang,entries,summary:sm?sumClean(sm[1]).slice(0,6000):"",from:fm?fm[1].trim():""};
+}
+/* Rangée dans « Partagées avec moi » ; la même transcription collée deux fois n'y figure qu'une fois. */
+function importKhutba(text){
+  const s=parseKhutba(text); if(!s)return null;
+  const a=loadShared(), n=s.entries.length, sig=x=>(x.ar||"")+"|"+(x.fr||"");
+  let it=a.find(y=>y.full&&y.entries&&y.entries.length===n&&sig(y.entries[0])===sig(s.entries[0])&&sig(y.entries[n-1])===sig(s.entries[n-1]));
+  if(it)return it;
+  it=Object.assign({id:"p"+Date.now(),full:true,at:Date.now()},s); a.push(it);
+  return saveShared(a)?it:{err:"Le stockage du téléphone est plein : supprime une ancienne khutba, puis réessaie."};
+}
+/* Une khutba reçue en entier vit dans « Partagées avec moi » ; les autres dans l'Historique. */
+function keepKhutba(s){
+  if(s.full){ const a=loadShared(), k=a.findIndex(x=>x.id===s.id); if(k>=0){ a[k]=s; saveShared(a); } }
+  else{ const a=loadArchive(), k=a.findIndex(x=>sid(x)===sid(s)); if(k>=0){ a[k]=s; saveArchive(a); } }
+}
+function dropKhutba(s){ if(s.full)saveShared(loadShared().filter(x=>x.id!==s.id)); else saveArchive(loadArchive().filter(x=>sid(x)!==sid(s))); }
+const FULL_NOTE="Transcription complète reçue. « Générer le résumé » en donne l'essentiel, avec ses versets et hadiths.";
+function openImported(k){
+  if(k.err){ $("impBox").hidden=false; $("impRow").hidden=true; $("impMsg").textContent=k.err; return; }
+  showHistDetail(k,k.summary?"":FULL_NOTE);
+}
 function importShared(text,strict){
   const x=parseShared(text); if(!x||(strict&&!x.sure))return null;
   const a=loadShared(); let it=a.find(y=>y.summary===x.summary);
@@ -3594,7 +3837,9 @@ async function clipText(){ try{ return (navigator.clipboard&&navigator.clipboard
    sa bulle « Coller ») et la khutba s'ouvre aussitôt. La zone de collage à la main n'apparaît
    que si rien n'a pu être lu, ou si le texte copié n'a rien d'un résumé. */
 $("impBtn").onclick=async()=>{
-  const t=await clipText(), x=t&&parseShared(t);
+  const t=await clipText(), k=t&&importKhutba(t);
+  if(k){ openImported(k); return; }
+  const x=t&&parseShared(t);
   const it=x&&(x.sure||x.summary.length>=120)?importShared(t,false):null;
   if(it){ showSharedDetail(it); return; }
   $("impBox").hidden=false; $("impRow").hidden=true; $("impText").value=t||"";
@@ -3602,7 +3847,8 @@ $("impBtn").onclick=async()=>{
     :"Rien n'a été collé. Copie d'abord le message, ou colle-le ci-dessous à la main.";
 };
 $("impCancel").onclick=()=>{ $("impBox").hidden=true; $("impRow").hidden=false; };
-$("impOk").onclick=()=>{ const it=importShared($("impText").value,false);
+$("impOk").onclick=()=>{ const k=importKhutba($("impText").value); if(k){ openImported(k); return; }
+  const it=importShared($("impText").value,false);
   if(it)showSharedDetail(it);
   else $("impMsg").textContent=$("impText").value.trim()?"Ce texte est trop court pour être un résumé de khutba.":"Colle d'abord le message reçu."; };
 /* La case épouse le texte : on mesure la largeur réelle des lettres dans la même police, au
@@ -3690,11 +3936,13 @@ function renderHist(){
       db.append(dn,dm);
       const body=document.createElement("div"); body.className="hbody"; body.style.minWidth="0";
       const hd=document.createElement("div"); hd.className="hd";
-      const b=document.createElement("b"); b.textContent=histTitle({summary:x.summary,entries:[]});
+      const b=document.createElement("b"); b.textContent=histTitle(x.full?x:{summary:x.summary,entries:[]});
       const w=document.createElement("span"); w.className="when"; w.textContent=frDate(x.d); hd.append(b,w);
-      const sub=document.createElement("div"); sub.className="sub"; sub.textContent="Résumé reçu"+(x.from?" de "+x.from:"");
+      const sub=document.createElement("div"); sub.className="sub";
+      sub.textContent=x.full?"Khutba reçue · "+x.entries.length+" passages · "+fmt(x.elapsed||0)+(x.summary?" · résumé ✓":""):"Résumé reçu"+(x.from?" de "+x.from:"");
       body.append(hd,sub); c.append(db,body);
-      c.onclick=()=>showSharedDetail(x); c.addEventListener("keydown",e=>{ if(e.key==="Enter")showSharedDetail(x); });
+      const open=()=>x.full?showHistDetail(x):showSharedDetail(x);
+      c.onclick=open; c.addEventListener("keydown",e=>{ if(e.key==="Enter")open(); });
       list.append(c); } };
   if(!items.length&&shared.length){ sharedCards(); return; }
   if(shared.length)sec("Mes khutbas");
@@ -3800,7 +4048,7 @@ function showHistDetail(s,note){
   const h=document.createElement("h3"); h.textContent=histTitle(s);
   const p=document.createElement("p");
   p.textContent=new Date(s.d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})
-    +" · "+n+(n>1?" passages · ":" passage · ")+fmt(s.elapsed||0);
+    +" · "+n+(n>1?" passages · ":" passage · ")+fmt(s.elapsed||0)+(s.full?" · reçue"+(s.from?" de "+s.from:""):"");
   head.append(h,p);
   if(note){const pn=document.createElement("p");pn.className="note";pn.textContent=note;head.append(pn);}
   det.append(head);
@@ -3813,7 +4061,7 @@ function showHistDetail(s,note){
   const more=[];
   if(s.summary&&!busy&&canSum)more.push(["Refaire le résumé",()=>{ summarizeLater(s); showHistDetail(s); }]); // l'ancien reste affiché en attendant
   more.push(["Exporter le texte complet",()=>exportTxt(s)]);
-  more.push(["Supprimer",()=>confirmDelete("cette khutba",()=>{ saveArchive(loadArchive().filter(x=>sid(x)!==sid(s))); renderHist(); }),true]);
+  more.push(["Supprimer",()=>confirmDelete("cette khutba",()=>{ dropKhutba(s); renderHist(); }),true]);
   det.append(leanActions(s,more));
 
   if(s.summary){ det.append(summaryNode(s.summary));
@@ -3828,9 +4076,11 @@ function showHistDetail(s,note){
   }
   $("histView").scrollTop=0;
   // khutbas enregistrées avant cette fonction : on vérifie leurs versets à l'ouverture
-  Promise.all(s.entries.map(e=>qVerify(e,s.entries))).then(res=>{
-    if(!res.some(Boolean))return;
-    const a=loadArchive(), k=a.findIndex(x=>sid(x)===sid(s)); if(k>=0){ a[k]=s; saveArchive(a); }
+  Promise.all(s.entries.map(e=>qVerify(e,s.entries))).then(async res=>{
+    let ch=res.some(Boolean);
+    try{ if(await nearScan(s.entries))ch=true; }catch(e){}   // ressemblances incertaines : après coup, jamais en direct
+    if(!ch)return;
+    keepKhutba(s);
     if(!det.hidden&&det.contains(head))showHistDetail(s,note);
   });
 }
