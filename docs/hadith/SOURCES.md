@@ -93,3 +93,23 @@ son numéro :
   numéro qu'ils portent, donc à côté du hadith qu'ils reprennent, et non là où ils sont imprimés.
 
 Riyad as-Salihin n'est pas découpé : ses chapitres ne figurent pas dans les données de l'app.
+
+## « Ressemblance incertaine »
+
+Un imam cite souvent un hadith de mémoire, ou dans la version d'un recueil que l'app n'a pas
+(Ibn Hibban, al-Bayhaqi, at-Tabarani…). La reconnaissance mot pour mot ne peut alors rien
+relier. Pour ces hadiths, signalés par l'IA mais restés sans lien, l'app cherche dans tous ses
+textes (les cinq recueils et HadeethEnc) celui qui partage avec le passage au moins quatre mots
+rares, proches les uns des autres. Le résultat est affiché à part, en pointillés, sous le nom
+« Ressemblance incertaine » : ce n'est pas une référence. Il n'apparaît ni dans le résumé, ni
+dans le texte partagé ou exporté, et n'est jamais calculé pendant l'écoute.
+
+Réglage des seuils (quatre mots rares, score d'au moins 22) sur 400 citations simulées :
+extraits de 14 à 27 mots tirés des recueils, un quart des mots retirés, un dixième remplacés,
+entourés de mots sans rapport.
+
+- Quand le hadith est dans l'app : 121 rapprochements proposés, tous justes ; les autres
+  extraits, trop abîmés, ne reçoivent rien.
+- Quand le hadith n'est pas dans l'app : 6 rapprochements proposés à tort sur 400 (1,5 %).
+
+Ces chiffres viennent d'une simulation, pas de khutbas réelles : d'où le nom et l'avertissement.
