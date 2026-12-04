@@ -184,6 +184,7 @@ body:not(.showAr) .ayah.hadith .ayAr+.aySrc{margin-top:0}
 .ayah.hadith .ayAr{font-size:calc(1.05em * var(--scale,1));line-height:1.9}
 .ayah.hadith .ayTr{font-size:calc(.95em * var(--scale,1))}
 .gloss .gi .gtr{font-size:13.5px;line-height:1.5;color:var(--fg);margin:3px 0 2px}
+.summary .sumTitle{font-family:var(--font-d);font-weight:600;font-size:1.12em;line-height:1.3;margin-bottom:8px}
 .near{order:4;margin-top:9px;padding:10px 12px;border:1px dashed var(--muted);border-radius:10px;font-style:normal}
 .near .nearTag{font-size:10.5px;font-weight:700;letter-spacing:1.3px;text-transform:uppercase;color:var(--muted)}
 .near .nearTag::before{content:"?";display:inline-block;width:15px;height:15px;line-height:15px;margin-right:6px;border:1px solid var(--muted);border-radius:50%;text-align:center;font-size:10px;letter-spacing:0}
@@ -2322,7 +2323,7 @@ function restoreSession(){
   Promise.all(entries.map(e=>qVerify(e,entries).then(ok=>{ if(ok)addRefs(e.div,e.refs); return ok; })))
     .then(res=>{ if(res.some(Boolean))saveSession(); });
   summaryText=s.summary||"";
-  if(summaryText){ summaryCard=summaryNode(summaryText); feed.append(summaryCard); }
+  if(summaryText){ summaryCard=summaryNode(summaryText,true); feed.append(summaryCard); }
   setStatus("En pause");
   micCaption.textContent="En pause · appuie sur le micro pour reprendre";
   showBanner("Séance du "+frDate(sessionDateMs)+" retrouvée. « Terminer la khutba » la range dans l'Historique.");
@@ -2346,6 +2347,22 @@ async function hadGoNum(col,num){ // « 190 a », « 190a » ou « 190 » : le h
   const c=await hGet(col), i=c?hadFind(c,num):-1; if(i<0)return;
   hFrom=curTab==="hist"?"hist":"live"; hStack=[]; hOrd(c); setTab("hadith",true); hadOne(col,i,"home");
 }
+/* Un résumé commence par « Titre — … » (quelques mots), puis « Thème — … ». Le titre nomme la
+   khutba dans l'Historique ; les résumés plus anciens n'en ont pas. */
+const SUM_LBL=/^([^—:–\n•]{1,22}?)\s*(?:[—:–]|\s-\s)\s*(.+)$/;
+function sumSplit(text){
+  const t=sumClean(text), L=t.split("\n"); let i=0; while(i<L.length&&!L[i].trim())i++;
+  let j=i+1; while(j<L.length&&!L[j].trim())j++;
+  const a=L[i]&&L[i].trim().match(SUM_LBL), b=L[j]&&L[j].trim().match(SUM_LBL);
+  if(a&&b&&a[2].length<=70)return {title:a[2].replace(/[.\s]+$/,""),body:L.slice(j).join("\n")};
+  return {title:"",body:t};
+}
+/* Un titre tient sur une ou deux lignes : au-delà, on s'arrête à la fin d'un mot, jamais au milieu. */
+function shortTitle(t,max){
+  t=String(t||"").trim().replace(/[.\s]+$/,""); if(t.length<=max)return t;
+  const cut=t.slice(0,max+1), m=cut.match(/^(.{18,}?)\s*[,;:(—–]/);
+  return (m?m[1]:cut.replace(/\s+\S*$/,"")).replace(/\s+(?:et|ou|de|du|des|la|le|les|à|au|aux|en|pour|par|que|qui|dans|sur|un|une|sa|son|ses)$/i,"").replace(/[\s,;:'’]+$/,"")+"…";
+}
 function sumFill(el,text){
   const found=[]; let m; SUM_REF.lastIndex=0;
   while((m=SUM_REF.exec(text))){ const num=+m[2], v=+m[3];
@@ -2363,12 +2380,13 @@ function sumFill(el,text){
   if(last<text.length)el.append(document.createTextNode(text.slice(last)));
 }
 /* Résumé mis en forme : le thème en tête, les rubriques en petites capitales, une puce par idée. */
-function summaryNode(text){
+function summaryNode(text,withTitle){ // withTitle : là où le titre n'est pas déjà affiché au-dessus
   const c=document.createElement("div"); c.className="entry summary";
   const h=document.createElement("h3"); h.textContent="Résumé de la khutba";
   const b=document.createElement("div"); b.className="fr";
-  const lines=sumClean(text).split("\n").map(x=>x.trim()).filter(Boolean);
-  if(lines.length<2)b.textContent=text;
+  const sp=sumSplit(text), lines=sp.body.split("\n").map(x=>x.trim()).filter(Boolean);
+  if(withTitle&&sp.title){ const tt=document.createElement("div"); tt.className="sumTitle"; tt.textContent=sp.title; b.append(tt); }
+  if(lines.length<2)b.append(document.createTextNode(text));
   else lines.forEach((line,i)=>{
     const el=document.createElement("div"), m=line.match(/^([^—:–]{2,30}?)\s*[—:–]\s*(.*)$/);
     if(line.startsWith("•")){ el.className="sumLi"; sumFill(el,line.replace(/^•\s*/,"")); }
@@ -2402,7 +2420,8 @@ async function genSummary(list,dl){
     +"- Références : quand une puce s'appuie sur un verset ou un hadith de la liste « Références relevées », ajoute-le à la fin entre parenthèses, par exemple (Coran 2:153). N'en invente aucune.\n"
     +"- Présentation : texte brut, sans astérisques, sans gras ni titres Markdown ; chaque puce commence par « • ».\n"
     +"- Langue : entièrement en "+lang+", titres des rubriques compris.\n\n"
-    +"Format exact, trois rubriques séparées par une ligne vide :\n"
+    +"Format exact, quatre rubriques séparées par une ligne vide :\n"
+    +"Titre — le sujet de la khutba en 3 à 6 mots, comme un titre de chapitre, sans verbe conjugué ni point final.\n\n"
     +"Thème — une phrase de 20 mots au plus.\n\n"
     +"L'essentiel\n• "+bullets+" puces\n\n"
     +"À retenir\n• 1 ou 2 actions concrètes demandées par l'imam ; s'il n'en donne aucune, la leçon principale en une phrase.\n\n"
@@ -3718,13 +3737,15 @@ function quranGo(num,verse){
 $("tabSet").onclick=()=>{ sheet.classList.add("open"); nameFit(); };
 
 function histTitle(s){
-  if(s.summary){ const L=sumClean(s.summary).split("\n").map(x=>x.trim()).filter(Boolean);
+  if(s.summary){ const sp=sumSplit(s.summary); if(sp.title)return shortTitle(sp.title,64);
+    const L=sp.body.split("\n").map(x=>x.trim()).filter(Boolean);
     // retire le libellé de rubrique (« Thème — », « Theme: », …) quelle que soit la langue ;
     // si la première ligne n'est que ce libellé, le titre est sur la suivante
     let t=(L[0]||"").replace(/^[^—:–\n]{1,22}?\s*(?:[—:–]|\s-\s)\s*/,"");
     if(L.length>1&&(!t||(t===L[0]&&t.length<=22&&!/[.!?…]$/.test(t))))t=L[1].replace(/^•\s*/,"");
-    if(t)return t.slice(0,80); }
-  const f=(s.entries[0]&&s.entries[0].fr)||""; return f.slice(0,80)||"Khutba";
+    if(t)return shortTitle(t,52); }
+  // pas encore de résumé : la date, plutôt que les premiers mots de l'imam (toujours la même louange)
+  const d=s.d?new Date(s.d):null; return d&&!isNaN(d)?"Khutba du "+d.toLocaleDateString("fr-FR",{day:"numeric",month:"long"}):"Khutba";
 }
 function khutbaText(s){
   return "Khutba du "+frDate(s.d)+"\n\n"
@@ -3897,7 +3918,7 @@ function showSharedDetail(x,note){
   list.hidden=true; $("histHint").hidden=true; $("impRow").hidden=true; $("impBox").hidden=true; $("histBack").classList.add("show");
   histShown="shared:"+x.id; det.innerHTML="";
   const head=document.createElement("div"); head.className="dhead";
-  const h=document.createElement("h3"); h.textContent=histTitle({summary:x.summary,entries:[]});
+  const h=document.createElement("h3"); h.textContent=histTitle({summary:x.summary,entries:[],d:x.d});
   const p=document.createElement("p");
   p.textContent=new Date(x.d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+" · résumé reçu"+(x.from?" de "+x.from:"");
   head.append(h,p);
@@ -3936,10 +3957,10 @@ function renderHist(){
       db.append(dn,dm);
       const body=document.createElement("div"); body.className="hbody"; body.style.minWidth="0";
       const hd=document.createElement("div"); hd.className="hd";
-      const b=document.createElement("b"); b.textContent=histTitle(x.full?x:{summary:x.summary,entries:[]});
+      const b=document.createElement("b"); b.textContent=histTitle(x.full?x:{summary:x.summary,entries:[],d:x.d});
       const w=document.createElement("span"); w.className="when"; w.textContent=frDate(x.d); hd.append(b,w);
       const sub=document.createElement("div"); sub.className="sub";
-      sub.textContent=x.full?"Khutba reçue · "+x.entries.length+" passages · "+fmt(x.elapsed||0)+(x.summary?" · résumé ✓":""):"Résumé reçu"+(x.from?" de "+x.from:"");
+      sub.textContent=x.full?"Reçue · "+x.entries.length+" passages · "+fmt(x.elapsed||0)+(x.summary?" · résumé ✓":""):"Résumé reçu"+(x.from?" de "+x.from:"");
       body.append(hd,sub); c.append(db,body);
       const open=()=>x.full?showHistDetail(x):showSharedDetail(x);
       c.onclick=open; c.addEventListener("keydown",e=>{ if(e.key==="Enter")open(); });
