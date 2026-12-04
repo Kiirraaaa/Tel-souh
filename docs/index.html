@@ -1058,7 +1058,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=79;
+const APP_VERSION=80;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -2355,6 +2355,9 @@ function sumSplit(text){
   let j=i+1; while(j<L.length&&!L[j].trim())j++;
   const a=L[i]&&L[i].trim().match(SUM_LBL), b=L[j]&&L[j].trim().match(SUM_LBL);
   if(a&&b&&a[2].length<=70)return {title:a[2].replace(/[.\s]+$/,""),body:L.slice(j).join("\n")};
+  // le modèle a oublié les libellés : une première ligne courte, sans point final, suivie d'une phrase
+  const x=(L[i]||"").trim(), y=(L[j]||"").trim();
+  if(x&&!a&&x.length<=70&&!/^•/.test(x)&&!/[.!?…:]$/.test(x)&&y&&!/^•/.test(y)&&y.length>x.length&&/[.!?…]$/.test(y))return {title:x,body:L.slice(j).join("\n")};
   return {title:"",body:t};
 }
 /* Un titre tient sur une ou deux lignes : au-delà, on s'arrête à la fin d'un mot, jamais au milieu. */
@@ -2403,13 +2406,15 @@ async function genSummary(list,dl){
   const lang=langName(knownLang(dl)?dl:"fr").toLowerCase();
   const txt=list.filter(e=>e.fr).map(e=>"["+fmt(e.t||0)+"] "+e.fr).join("\n");
   // le nombre de puces suit la longueur de la khutba : un extrait de deux minutes n'en mérite pas six
-  const bullets=txt.length<1800?"2 ou 3":txt.length<7000?"3 ou 4":"4 à 6";
+  const bullets=txt.length<1800?"2 ou 3":txt.length<7000?"3 ou 4":txt.length<12000?"4 à 6":"5 à 7";
   // versets et hadiths confirmés par l'app, sans les plages déjà contenues dans une autre
   const conf=glossary(list).filter(it=>it.r.type==="coran"?it.r.ok&&it.r.num:(it.r.type==="hadith"&&it.r.col));
   const inside=(a,b)=>{ if(a===b||a.r.type!=="coran"||b.r.type!=="coran"||a.r.num!==b.r.num)return false;
     const x=vRange(a.r.v), y=vRange(b.r.v); return !!(x&&y&&y[0]<=x[0]&&x[1]<=y[1]&&(y[1]-y[0]>x[1]-x[0]||conf.indexOf(b)<conf.indexOf(a))); };
   const refs=conf.filter(a=>!conf.some(b=>inside(a,b))).slice(0,14)
     .map(it=>"["+fmt(it.times[0]||0)+"] "+(it.r.type==="coran"?"Coran "+it.r.num+":"+it.r.v+(it.r.name?" ("+it.r.name+")":""):it.r.source+" n° "+it.r.n)).join(" ; ");
+  // hadiths que l'écoute a signalés sans que l'app les retrouve mot pour mot : le résumé doit en parler, sans numéro
+  const loose=glossary(list).filter(it=>it.r.type==="hadith"&&!it.r.col).slice(0,8).map(it=>"["+fmt(it.times[0]||0)+"]").join(" ");
   const t0=Date.now(); let used=MODELS.full;
   const prompt="Rédige le résumé fidèle d'une khutba (sermon du vendredi) pour un fidèle qui veut en retrouver l'essentiel en trente secondes de lecture. "
     +"Sa traduction suit, passage par passage, chaque passage précédé de son heure.\n\n"
@@ -2417,15 +2422,19 @@ async function genSummary(list,dl){
     +"- Fidélité : uniquement ce que dit l'imam ; aucun ajout, aucune interprétation personnelle.\n"
     +"- Synthèse : regroupe ce qui se répète ; une idée par puce, en une phrase de 22 mots au plus ; jamais deux puces pour la même idée ; ne recopie pas les phrases du texte.\n"
     +"- Concret : garde en une phrase le récit, le personnage ou l'exemple marquant cité par l'imam, s'il y en a un.\n"
+    +"- Toute la khutba : parcours le texte du début à la fin ; chaque grande partie du sermon, y compris la seconde moitié, doit avoir sa puce. Les premières minutes ne doivent pas prendre toutes les puces.\n"
     +"- Références : quand une puce s'appuie sur un verset ou un hadith de la liste « Références relevées », ajoute-le à la fin entre parenthèses, par exemple (Coran 2:153). N'en invente aucune.\n"
+    +"- Hadiths : quand l'imam cite un hadith, le résumé doit le dire : écris le mot « hadith » et ce qu'il enseigne, dans la puce concernée. S'il n'est pas dans « Références relevées », ne donne aucun numéro ; tu peux nommer le recueil seulement si l'imam le nomme lui-même dans le texte, sous la forme (hadith rapporté par …, selon l'imam).\n"
     +"- Présentation : texte brut, sans astérisques, sans gras ni titres Markdown ; chaque puce commence par « • ».\n"
     +"- Langue : entièrement en "+lang+", titres des rubriques compris.\n\n"
-    +"Format exact, quatre rubriques séparées par une ligne vide :\n"
-    +"Titre — le sujet de la khutba en 3 à 6 mots, comme un titre de chapitre, sans verbe conjugué ni point final.\n\n"
-    +"Thème — une phrase de 20 mots au plus.\n\n"
-    +"L'essentiel\n• "+bullets+" puces\n\n"
-    +"À retenir\n• 1 ou 2 actions concrètes demandées par l'imam ; s'il n'en donne aucune, la leçon principale en une phrase.\n\n"
-    +"Références relevées : "+(refs||"aucune")+"\n\nTexte de la khutba :\n"+txt;
+    +"Format exact, quatre rubriques séparées par une ligne vide. Les deux premières lignes commencent obligatoirement par leur libellé suivi d'un tiret long, comme ci-dessous :\n"
+    +"Titre — (le sujet de la khutba en 3 à 6 mots, comme un titre de chapitre, sans verbe conjugué ni point final)\n\n"
+    +"Thème — (une phrase de 20 mots au plus)\n\n"
+    +"L'essentiel\n• ("+bullets+" puces)\n\n"
+    +"À retenir\n• (1 ou 2 actions concrètes demandées par l'imam ; s'il n'en donne aucune, la leçon principale en une phrase)\n\n"
+    +"Références relevées : "+(refs||"aucune")+"\n"
+    +(loose?"Hadiths cités par l'imam, repérés à l'écoute sans numéro vérifié, aux moments : "+loose+"\n":"")
+    +"\nTexte de la khutba :\n"+txt;
   const call=(m,level)=>gen(m,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.3}},level);
   let r;
   try{
@@ -3963,9 +3972,17 @@ function renderHist(){
       sub.textContent=x.full?"Reçue · "+x.entries.length+" passages · "+fmt(x.elapsed||0)+(x.summary?" · résumé ✓":""):"Résumé reçu"+(x.from?" de "+x.from:"");
       body.append(hd,sub); c.append(db,body);
       const open=()=>x.full?showHistDetail(x):showSharedDetail(x);
-      c.onclick=open; c.addEventListener("keydown",e=>{ if(e.key==="Enter")open(); });
-      list.append(c); } };
-  if(!items.length&&shared.length){ sharedCards(); return; }
+      // le même geste que pour ses propres khutbas : glisser vers la gauche, puis la corbeille
+      const row=document.createElement("div"); row.className="histRow"; row.append(c);
+      const del=document.createElement("button"); del.className="histDel"; del.setAttribute("aria-label","Supprimer");
+      del.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#g-trash"/></svg>';
+      let gone=false; const doDelete=()=>{ if(gone)return; gone=true; saveShared(loadShared().filter(y=>y.id!==x.id)); renderHist(); };
+      del.addEventListener("pointerup",e=>{ if(!e.button)doDelete(); });
+      del.onclick=e=>{ if(e.detail===0)doDelete(); };
+      row.append(del); swipeable(row,c,open);
+      c.addEventListener("keydown",e=>{ if(e.key==="Enter")open(); });
+      list.append(row); } };
+  if(!items.length&&shared.length){ sharedCards(); $("histHint").hidden=false; return; }
   if(shared.length)sec("Mes khutbas");
   if(!items.length){
     list.innerHTML='<div id="histEmpty"><div class="micGhost"><svg viewBox="0 0 24 24"><use href="#g-mic"/></svg></div><h3>Aucune khutba pour l\'instant</h3><p>Chaque khutba terminée est rangée ici avec son résumé.</p></div>';
