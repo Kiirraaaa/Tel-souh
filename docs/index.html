@@ -306,6 +306,8 @@ details.credits a{color:var(--gold)}
 .hRow .hx b{display:block;font-size:15px;font-weight:600;line-height:1.35}
 .hRow .hx b+span{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
 .hRow .hc{flex:none;font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hRow.fold .hArrow{transform:rotate(90deg)}
+.hRow.fold.up .hArrow{transform:rotate(-90deg)}
 .hRow.had{align-items:flex-start}
 .hRow.had .hArrow{align-self:center}
 .hRow .ht{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;font-size:15px;line-height:1.5}
@@ -315,6 +317,7 @@ details.credits a{color:var(--gold)}
 .hTiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
 .hTile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;text-align:left;background:var(--card);border:1.5px solid var(--line);
   border-radius:14px;padding:12px 14px;color:var(--fg);font:inherit;cursor:pointer}
+.hTiles:not(.all) .hTile.more{display:none}
 .hTile:active{background:color-mix(in srgb,var(--gold) 8%,var(--card))}
 .hTile b{font-size:15px;font-weight:600;line-height:1.3}
 .hTile span{font-size:12.5px;color:var(--muted)}
@@ -557,6 +560,7 @@ details.more[open]>summary::after{transform:rotate(180deg)}
 .actions button{flex:1;min-width:130px;background:var(--card2);border:1px solid var(--line2);color:var(--fg);
   border-radius:13px;padding:12px 10px;font-size:13.5px;font-weight:500;cursor:pointer}
 .actions button.danger{color:var(--del)}
+.actions button.gold{color:var(--gold);border-color:var(--gold-dim)}
 #closeSheet{margin-top:14px;width:100%;background:var(--cta);color:var(--cta-ink);border:none;
   border-radius:13px;padding:13px;font-size:14px;font-weight:700;cursor:pointer}
 .note{font-size:12px;color:var(--faint);margin-top:12px;line-height:1.55}
@@ -873,7 +877,7 @@ details.more[open]>summary::after{transform:rotate(180deg)}
     <div id="hadView">
       <div id="hHome">
         <h2>Hadiths</h2>
-        <input id="hSearch" type="search" placeholder="Chercher des mots, une expression, un numéro" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Chercher un hadith">
+        <input id="hSearch" type="search" placeholder="Chercher dans plus de 16 000 hadiths" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Chercher un hadith">
         <div id="hChips"></div>
         <div id="hStatus"></div>
         <div id="hCols"></div>
@@ -1001,7 +1005,9 @@ details.more[open]>summary::after{transform:rotate(180deg)}
       <div class="actions"><button id="micTestBtn">Tester le micro (8 secondes)</button></div>
       <pre id="micOut" hidden></pre>
       <div class="actions" id="micHideRow" hidden><button id="micHide">Masquer le résultat</button></div>
-      <div class="actions"><button id="diagBtn">Lancer le diagnostic</button></div>
+      <div class="actions"><button id="diagSend" class="gold">Envoyer le diagnostic</button></div>
+      <p class="note" id="diagSendNote">Le rapport de ta dernière écoute, à envoyer à la personne qui t'a donné l'app. Il ne contient ni ta clé, ni le texte de la khutba.</p>
+      <div class="actions"><button id="diagBtn">Tester la connexion</button></div>
       <pre id="diagOut" hidden></pre>
       <div class="actions" id="diagCopyRow" hidden><button id="diagCopy">Copier le résultat</button><button id="diagHide">Masquer</button></div>
       <div class="actions"><button id="updBtn">Vérifier les mises à jour</button></div>
@@ -1058,7 +1064,7 @@ function levelStats(lv){
    12 dB au lieu de 36. Un mode « son brut » a existé et a été retiré pour cette raison. */
 function openMic(){ return navigator.mediaDevices.getUserMedia({audio:true}); }
 const FINISH_LABEL="✓ Terminer la khutba";
-const APP_VERSION=80;
+const APP_VERSION=81;
 const APP_STAGE="bêta"; // l'app est encore en phase d'essai // à augmenter à chaque publication : sert à détecter une copie périmée
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -2664,15 +2670,26 @@ const LIVE_SETUPS=[
 const TR_LANG={fr:"fr",en:"en",ar:"ar",tr:"tr",ur:"ur",bn:"bn",id:"id",ms:"ms",es:"es",de:"de",it:"it",pt:"pt-PT",nl:"nl",ru:"ru"};
 const EN_NAME={fr:"French",en:"English",ar:"Arabic",tr:"Turkish",ur:"Urdu",bn:"Bengali",id:"Indonesian",ms:"Malay",
   es:"Spanish",de:"German",it:"Italian",pt:"Portuguese",nl:"Dutch",ru:"Russian",so:"Somali"};
-function trInstruction(){
+/* Google ferme une session au bout de dix minutes, et la suivante ne sait rien de ce qui a été dit.
+   On lui donne donc la fin de la traduction déjà affichée, pour qu'elle garde les mêmes mots et les
+   mêmes noms. Jamais à la première session ; abandonné pour toute l'écoute si Google le refuse, ou
+   si une session de relais se met à le réciter avant d'avoir entendu quoi que ce soit. */
+function trContext(){
+  if(inst.ctxOff||!inst.everReady)return "";
+  const t=entries.slice(-4).map(e=>e.fr||"").join(" ").replace(/["“”«»]/g,"'").replace(/\s+/g," ").trim();
+  if(t.length<80)return "";
+  return t.length>500?t.slice(-500).replace(/^\S*\s/,""):t;
+}
+function trInstruction(ctx){
   const src=srcLang==="ar"?"The imam speaks Modern Standard Arabic or a Maghrebi dialect (Tunisian, Algerian, Moroccan), sometimes mixed with French."
     :srcLang==="auto"?"":"The sermon is delivered in "+(EN_NAME[srcLang]||"another language")+", with quotations in Arabic.";
   return "You are interpreting a Friday sermon (khutbah) for a listener who does not understand the imam. "+src
     +" Translate faithfully and completely into "+(EN_NAME[dstLang]||"French")+", in a clear and natural register. Translate Quran verses, hadith and supplications with care."
-    +(keepTerms?" Keep established Arabic religious terms as they are, in simple Latin letters, instead of translating them: taqwa, sabr, tawhid, iman, dunya, akhira, tawba, sunna, rizq, tawakkul, ikhlas, ihsan, dhikr.":"");
+    +(keepTerms?" Keep established Arabic religious terms as they are, in simple Latin letters, instead of translating them: taqwa, sabr, tawhid, iman, dunya, akhira, tawba, sunna, rizq, tawakkul, ikhlas, ihsan, dhikr.":"")
+    +(ctx?" For consistency only, here is the end of what has already been translated for this listener. Keep the same vocabulary, names and tone. Never repeat it and never translate it again: translate only what you hear from now on. \""+ctx+"\"":"");
 }
 const TR_SETUPS=[
-  m=>({model:"models/"+m,systemInstruction:{parts:[{text:trInstruction()}]},inputAudioTranscription:{},outputAudioTranscription:{},
+  (m,ctx)=>({model:"models/"+m,systemInstruction:{parts:[{text:trInstruction(ctx)}]},inputAudioTranscription:{},outputAudioTranscription:{},
     generationConfig:{responseModalities:["AUDIO"],translationConfig:{targetLanguageCode:TR_LANG[dstLang],echoTargetLanguage:true}}}),
   m=>({model:"models/"+m,inputAudioTranscription:{},outputAudioTranscription:{},
     generationConfig:{responseModalities:["AUDIO"],translationConfig:{targetLanguageCode:TR_LANG[dstLang],echoTargetLanguage:true}}})
@@ -2693,6 +2710,7 @@ const INST_LONG=160;          // texte provisoire jamais confirmé (imam sans pa
 const INST_ROTATE=9*60*1000;  // Google ferme une session au bout de 10 minutes : on la renouvelle avant
 const INST_BACKLOG=560;       // environ 45 s de son gardées pendant une reconnexion
 const INST_REPLAY=40000;      // son récent gardé en mémoire, renvoyé si la connexion tombe avant sa traduction
+const INST_START_TRIES=3, INST_START_MAX=15000; // à l'ouverture : trois essais au plus, et plus aucun après 15 s
 const INST_STALL=15000;       // l'imam parle mais plus rien n'est traduit depuis ce délai : secours
 const inst={active:false,refused:false,conn:null,next:null,variant:0,fails:0,everReady:false,backlog:[],
   pending:"",interim:"",eaten:0,card:null,para:null,lastPieceAt:0,lastInterimAt:0,lastReqAt:0,gap:INST_GAP,
@@ -2707,6 +2725,7 @@ function instLog(t){ const l=((Date.now()-inst.t0)/1000).toFixed(1)+" s  "+Strin
 function instStart(){
   if(inst.draining)instDrainNow();
   inst.active=true; inst.fails=0; inst.backlog=[]; inst.peak=0; inst.gap=INST_GAP; inst.everReady=false; inst.dropOld=false;
+  inst.startTries=0; inst.ctxOff=false;
   inst.pending=""; inst.interim=""; inst.eaten=0; inst.card=null; inst.para=null; inst.seen={}; inst.trace=[]; inst.t0=Date.now();
   inst.lastPieceAt=inst.lastInterimAt=Date.now();
   inst.engine=trUsable()?"tr":"tx"; inst.variant=0; inst.inLen=inst.outLen=0;
@@ -2721,7 +2740,8 @@ function instConnect(asNext){
   catch(e){ if(asNext)inst.dropOld=false; else instFail("connexion impossible",false); return; }
   c.ws.binaryType="arraybuffer";
   if(asNext)inst.next=c; else inst.conn=c;
-  c.ws.onopen=()=>{ try{ c.ws.send(JSON.stringify({setup:instSetups()[inst.variant](instModel())})); }catch(e){} };
+  const ctx=inst.engine==="tr"&&inst.variant===0?trContext():""; c.ctx=!!ctx;
+  c.ws.onopen=()=>{ try{ c.ws.send(JSON.stringify({setup:instSetups()[inst.variant](instModel(),ctx)})); }catch(e){} };
   c.ws.onmessage=ev=>{ const raw=ev.data; stat.dnB=(stat.dnB||0)+(typeof raw==="string"?raw.length:(raw&&raw.byteLength)||0); // même muette, la session se télécharge
     if(c.mute)return;
     let t=ev.data;
@@ -2738,7 +2758,7 @@ function instMessage(c,m){
     stat.tokR=(stat.tokR||0)+add("r",u.responseTokenCount);
   }
   if(m.setupComplete!==undefined){
-    c.ready=true; c.readyAt=Date.now(); inst.everReady=true; instLog("session ouverte ("+instModel()+", forme "+(inst.variant+1)+")");
+    c.ready=true; c.readyAt=Date.now(); inst.everReady=true; instLog("session ouverte ("+instModel()+", forme "+(inst.variant+1)+(c.ctx?", avec contexte":"")+")");
     // une session de relais reste en attente : elle prendra le son à la prochaine pause de l'imam
     if(inst.conn===c){ for(const msg of inst.backlog){ try{c.ws.send(msg)}catch(e){} } inst.backlog=[]; }
     if(listening&&!pumping)setStatus(listenLabel(),"on");
@@ -2746,6 +2766,11 @@ function instMessage(c,m){
   }
   if(m.goAway!==undefined){ instLog("fin de session annoncée"); instRotate(3000); return; }
   if(!m.serverContent){ instOther(Object.keys(m).join(", ")); return; }
+  // une session de relais en attente n'a encore rien entendu : si elle rend du texte, elle récite le contexte
+  if(c===inst.next&&c.ctx){ const o=m.serverContent.outputTranscription;
+    if(o&&typeof o.text==="string"&&o.text.trim()){ inst.ctxOff=true; instLog("contexte récité par la session de relais : relais refait sans contexte");
+      incident("contexte de relais récité par Google : abandonné pour cette écoute"); instClose(c); inst.next=null; instConnect(true); }
+    return; }
   // pendant un relais, l'ancienne session finit de rendre ses derniers mots : ceux de la
   // nouvelle attendent leur tour, pour que le texte reste dans l'ordre
   if(inst.tail&&c!==inst.tail){ inst.hold.push(m); return; }
@@ -2973,6 +2998,7 @@ function instClosed(c,code,reason){
   if(c.retired)return;
   const why="code "+code+(reason?" : "+String(reason).slice(0,160):"");
   instLog("connexion fermée ("+why+")"); incident("connexion fermée par Google ou le réseau ("+why+")");
+  if(c.ctx&&!c.ready&&code!==1006&&!inst.ctxOff){ inst.ctxOff=true; instLog("contexte de relais refusé : les prochaines sessions s'en passent"); }
   if(c===inst.next){ inst.next=null; inst.dropOld=false; return; }            // relais manqué : nouvel essai plus tard
   if(c!==inst.conn||!inst.active)return;
   if(c.ready)inst.interim="";       // son audio va être renvoyé à la nouvelle session, qui le retranscrira
@@ -2983,6 +3009,11 @@ function instClosed(c,code,reason){
     if(inst.engine==="tr"&&code!==1006&&MODELS.live){ // traduction directe refusée : repli sur la transcription
       inst.trRefused=true; inst.engine="tx"; inst.variant=0; stat.mode="instantané, transcription puis traduction";
       instLog("repli sur la transcription"); incident("traduction directe refusée ("+why+"), suite par transcription"); instConnect(false); return; }
+    // coupure de réseau à l'ouverture (code 1006) : on réessaie avant de renoncer au direct pour toute
+    // la khutba. Le son reste en attente et part dès que la session s'ouvre ; rien n'est perdu.
+    if(code===1006&&++inst.startTries<INST_START_TRIES&&Date.now()-inst.t0<INST_START_MAX){
+      instLog("nouvel essai d'ouverture ("+(inst.startTries+1)+" sur "+INST_START_TRIES+")");
+      setTimeout(()=>{ if(inst.active&&inst.conn===c)instConnect(false); },500*inst.startTries); return; }
     instFail(why,code!==1006); return;
   }
   if(++inst.fails>3){
@@ -3354,18 +3385,27 @@ function hIn(id){ const st=hUnder(id), out=[]; ENC.c.forEach((cs,i)=>{ for(const
 function hBar(title,backLabel,backFn){ $("hColName").textContent=title; $("hColBack").textContent="‹ "+backLabel;
   $("hColBack").onclick=()=>{ backFn(); $("hadView").scrollTop=0; }; }
 async function hadShow(){ if($("hHome").hidden&&hCur)return; hadHome(); } // on retrouve le hadith ou la liste ouverte
+const H_FIRST=8;
 async function hadHome(){
   hView("home"); hBack="home"; hStack=[]; hCur=null;
   const box=$("hCols"); const [X]=await Promise.all([hxLoad(),encLoad()]);
   if(!X&&!ENC){ box.textContent=""; $("hStatus").textContent="Recueils indisponibles : il faut une première ouverture avec du réseau."; return; }
   box.textContent="";
   if(ENC){ box.append(hSec("Par sujet",ENC.t.length.toLocaleString("fr-FR")+" hadiths choisis, traduits et expliqués"));
-    const g=document.createElement("div"); g.className="hTiles";
+    // huit sujets d'abord : les recueils restent visibles sans faire défiler ; le reste se déplie
+    const g=document.createElement("div"); g.className="hTiles"; let shown=0, extra=0;
+    let open=false; try{ open=localStorage.getItem("tk-hmore")==="1"; }catch(e){}
     for(const [id,label] of H_SUBJ){ const n=ENC.cats.get(id); if(!n)continue;
       const b=document.createElement("button"); b.className="hTile"; const t=document.createElement("b"); t.textContent=label;
       const k=document.createElement("span"); k.textContent=n.count+" hadith"+(n.count>1?"s":""); b.append(t,k);
+      if(++shown>H_FIRST){ b.classList.add("more"); extra++; }
       b.onclick=()=>{ hVia="home"; hadList(id,"",0); }; g.append(b); }
-    box.append(g); const all=document.createElement("div"); all.className="hGroup"; all.append(hRow("Tous les thèmes","",hadThemes)); box.append(all); }
+    g.classList.toggle("all",open);
+    box.append(g); const all=document.createElement("div"); all.className="hGroup";
+    if(extra){ const label=()=>open?"Moins de sujets":extra+" autres sujets", r=hRow(label(),"",()=>{ open=!open; g.classList.toggle("all",open); r.classList.toggle("up",open);
+        r.querySelector("b").textContent=label(); try{localStorage.setItem("tk-hmore",open?"1":"0")}catch(e){} });
+      r.classList.add("fold"); r.classList.toggle("up",open); all.append(r); }
+    all.append(hRow("Tous les thèmes","",hadThemes)); box.append(all); }
   if(X){ box.append(hSec("Par livre","Les recueils en entier, avec leurs numéros")); const g=document.createElement("div"); g.className="hGroup";
     for(const id of H_ORDER){ const c=X.cols.find(x=>x.id===id); if(!c)continue;
       const n=ENC&&ENC.link[id]?[...ENC.link[id].values()].filter(v=>v[1]===2).length:0;
@@ -4076,6 +4116,56 @@ function swipeable(row,card,onTap){
   card.addEventListener("pointercancel",end);
   card.addEventListener("contextmenu",e=>{ e.preventDefault(); gesture=true; open(); });
 }
+/* ---------- version relue ----------
+   La traduction faite en direct est parfois hachée ou bancale. Une fois la khutba terminée, on
+   peut la faire relire : le modèle reçoit, passage par passage, l'arabe entendu et la traduction
+   du direct, et rend une traduction plus propre. Rien n'est perdu : l'original de chaque passage
+   est gardé (fr0) et se rétablit d'un geste. Une réponse qui raccourcit ou rallonge trop un
+   passage est écartée : relire n'est ni résumer, ni broder. Jamais pendant une écoute. */
+const revising=new Map(), REV_BATCH=24;
+async function reviseKhutba(s){
+  const id=sid(s); if(revising.has(id))return;
+  const list=s.entries.filter(e=>e.fr), total=Math.ceil(list.length/REV_BATCH); if(!total)return;
+  const lang=langName(knownLang(s.dst)?s.dst:"fr").toLowerCase();
+  let note="", done=0, changed=0;
+  const show=()=>{ if(histShown===id&&!viewHist.hidden)showHistDetail(s,note); };
+  revising.set(id,"1 sur "+total);
+  try{
+    for(let b=0;b<total;b++){
+      revising.set(id,(b+1)+" sur "+total); if(b)show();
+      if(listening)throw {msg:"Relecture interrompue : une écoute a commencé. Relance-la ensuite."};
+      if(dayUsed(MODELS.lite)>=DAY_LITE-LITE_KEEP)throw {msg:"Quota du jour presque épuisé : la relecture attendra demain."};
+      const part=list.slice(b*REV_BATCH,(b+1)*REV_BATCH), prev=b?list.slice(b*REV_BATCH-2,b*REV_BATCH).map(e=>e.fr0||e.fr).join(" "):"";
+      const prompt="Tu relis la traduction d'une khutba (sermon du vendredi) faite en direct, pendant que l'imam parlait : elle est parfois hachée, répétée ou bancale. "
+        +"Pour chaque passage numéroté, tu reçois la transcription automatique de ce que l'imam a dit (elle peut contenir des erreurs, ou manquer) et la traduction du direct.\n\n"
+        +"Réécris chaque traduction en "+lang+" clair, naturel et fidèle :\n"
+        +"- corrige les phrases bancales, les répétitions dues au direct et les contresens évidents, en t'appuyant sur la transcription et sur les passages voisins ;\n"
+        +"- n'ajoute rien, ne résume pas, ne commente pas : chaque passage garde tout son contenu et seulement le sien ; une phrase coupée entre deux passages reste coupée au même endroit ;\n"
+        +"- garde tels quels les termes arabes conservés (taqwa, sabr…) et leur parenthèse, les noms propres et le signe ﷺ ;\n"
+        +"- versets du Coran et hadiths : traduis-les avec soin, sans en inventer la suite ;\n"
+        +"- si un passage est incompréhensible, recopie sa traduction telle quelle.\n\n"
+        +'Réponds UNIQUEMENT avec un objet JSON : {"passages":[{"n":1,"fr":"…"}]}, une entrée par passage, dans l\'ordre.\n'
+        +(prev?"\nFin du passage précédent, pour le contexte (à ne pas réécrire) : "+prev+"\n":"")
+        +part.map((e,k)=>"\n["+(k+1)+"]\n"+(e.ar?"Transcription : "+e.ar+"\n":"")+"Traduction : "+(e.fr0||e.fr)+"\n").join("");
+      let r; try{ r=await gen(MODELS.lite,{contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,response_mime_type:"application/json"}},"low"); }
+      catch(e){ throw {msg:"Relecture interrompue : pas de connexion."}; }
+      if(r.status===429)throw {msg:"Relecture interrompue : limite de l'API atteinte. Réessaie dans une minute."};
+      if(!r.ok)throw {msg:"Relecture interrompue (erreur "+r.status+")."};
+      const parsed=replyJSON(await r.json()), got=Array.isArray(parsed.passages)?parsed.passages:[];
+      for(const it of got){ const e=part[(parseInt(it&&it.n,10)||0)-1]; if(!e)continue;
+        const o=e.fr0||e.fr, t=pbuh(String((it&&(it.fr||it.trad))||"").replace(/\s+/g," ").trim(),s.dst);
+        if(!t||t===o||t.length<o.length*0.5||t.length>o.length*1.8+24)continue;    // vide, identique, ou trop loin de l'original
+        if(!e.fr0)e.fr0=e.fr; e.fr=t; changed++; }
+      done+=part.length; if(changed){ s.revised=true; keepKhutba(s); }
+    }
+    note=changed?"":"La relecture n'a rien trouvé à reprendre.";
+  }catch(e){ note=((e&&e.msg)||"Relecture interrompue.")+(done?" "+done+" passages sur "+list.length+" ont été relus.":""); }
+  revising.delete(id); show();
+}
+function unrevise(s){
+  for(const e of s.entries)if(e.fr0){ e.fr=e.fr0; delete e.fr0; }
+  delete s.revised; keepKhutba(s);
+}
 function showHistDetail(s,note){
   const list=$("histList"),det=$("histDetail");
   list.hidden=true; $("histHint").hidden=true; $("impRow").hidden=true; $("impBox").hidden=true; $("histBack").classList.add("show");
@@ -4089,6 +4179,8 @@ function showHistDetail(s,note){
     +" · "+n+(n>1?" passages · ":" passage · ")+fmt(s.elapsed||0)+(s.full?" · reçue"+(s.from?" de "+s.from:""):"");
   head.append(h,p);
   if(note){const pn=document.createElement("p");pn.className="note";pn.textContent=note;head.append(pn);}
+  { const rv=revising.get(sid(s)), t=rv?"Relecture de la traduction en cours… ("+rv+")":s.revised?"Traduction relue par l'IA à partir de l'arabe entendu. Pour retrouver celle du direct : « … », puis « Revenir à la traduction d'origine ».":"";
+    if(t){ const pr=document.createElement("p"); pr.className="note revNote"; pr.textContent=t; head.append(pr); } }
   det.append(head);
 
   const busy=summarizing.has(sid(s)), canSum=s.entries.filter(e=>e.fr).length>=2;
@@ -4098,6 +4190,11 @@ function showHistDetail(s,note){
     gb.onclick=()=>{ summarizeLater(s); showHistDetail(s); }; g.append(gb); det.append(g); }
   const more=[];
   if(s.summary&&!busy&&canSum)more.push(["Refaire le résumé",()=>{ summarizeLater(s); showHistDetail(s); }]); // l'ancien reste affiché en attendant
+  const rev=revising.get(sid(s));
+  if(!rev&&canSum){
+    if(s.revised)more.push(["Revenir à la traduction d'origine",()=>{ unrevise(s); showHistDetail(s); }]);
+    else more.push(["Relire la traduction",()=>{ if(listening){ showBanner("La relecture attend la fin de l'écoute : la traduction en direct passe avant.","warn"); return; } reviseKhutba(s); showHistDetail(s); }]);
+  }
   more.push(["Exporter le texte complet",()=>exportTxt(s)]);
   more.push(["Supprimer",()=>confirmDelete("cette khutba",()=>{ dropKhutba(s); renderHist(); }),true]);
   det.append(leanActions(s,more));
@@ -4310,6 +4407,39 @@ $("diagBtn").onclick=async function(){
   lines.push("","Demandes d'aujourd'hui depuis cet appareil : "+dayUsed(MODELS.lite)+" / "+DAY_LITE+" pour le modèle rapide, "+dayUsed(MODELS.full)+" / "+DAY_FULL+" pour le modèle du résumé");
   lines.push("","Version "+APP_VERSION+" "+APP_STAGE);
   out.textContent=lines.join("\n"); this.disabled=false; $("diagCopyRow").hidden=false;
+};
+/* « Envoyer le diagnostic » : le rapport de la dernière écoute, prêt en un instant (aucun test
+   réseau), remis à la feuille de partage du téléphone comme un résumé de khutba. Ni clé, ni texte
+   du sermon : dans le journal, les paroles entendues et traduites sont remplacées par leur longueur. */
+function diagScrub(l){
+  const i=l.indexOf("{"); if(i<0)return l;
+  try{ const o=JSON.parse(l.slice(i)), out=[]; const len=v=>v&&typeof v==="object"?String(v.text||"").length:String(v||"").length;
+    for(const k in o)if(o[k]!==undefined&&o[k]!==null)out.push((k==="entend"||/input/i.test(k)?"entend ":"traduit ")+len(o[k])+" car.");
+    return l.slice(0,i)+out.join(", "); }
+  catch(e){ return l.slice(0,i)+"(texte retiré)"; }
+}
+function diagReport(){
+  const ua=navigator.userAgent||"", ios=ua.match(/(iPhone|iPad|iPod)[^)]*?OS (\d+)[_.](\d+)/), and=ua.match(/Android (\d+(?:\.\d+)?)/);
+  const dev=ios?ios[1]+", iOS "+ios[2]+"."+ios[3]:and?"Android "+and[1]:/Macintosh/.test(ua)?"Mac":/Windows/.test(ua)?"Windows":"appareil inconnu";
+  const home=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true;
+  const L=["Diagnostic Tarjama Khutba","Version "+APP_VERSION+" "+APP_STAGE+" · "+new Date().toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}),
+    "Appareil : "+dev+" · "+(home?"app installée sur l'écran d'accueil":"ouverte dans le navigateur"),
+    "Langues : "+srcLang+" → "+dstLang+" · mode instantané "+(instant?"activé":"coupé")+" · termes arabes "+(keepTerms?"gardés":"traduits"),
+    "Connexion : "+(navigator.onLine===false?"hors ligne":"en ligne")+((navigator.connection&&navigator.connection.effectiveType)?" ("+navigator.connection.effectiveType+")":"")];
+  const sl=statLines(); L.push("",sl.length?"Dernière écoute"+(elapsed?" ("+fmt(elapsed)+")":"")+" :":"Dernière écoute : aucune sur cet appareil.",...sl);
+  let tr=inst.trace; if(!tr.length){ try{ tr=JSON.parse(localStorage.getItem("tk-insttrace")||"[]"); }catch(e){ tr=[]; } }
+  if(tr.length)L.push("","Journal du mode instantané :",...tr.map(diagScrub));
+  L.push("","Demandes du jour : "+dayUsed(MODELS.lite)+" / "+DAY_LITE+" (modèle rapide), "+dayUsed(MODELS.full)+" / "+DAY_FULL+" (résumé)",
+    "Modèles : "+[MODELS.liveTr,MODELS.live,MODELS.lite,MODELS.full].filter(Boolean).join(", "),
+    "Textes gardés sur le téléphone : "+(keepState||"pas encore commencé"),
+    "Khutbas dans l'Historique : "+loadArchive().length+" · reçues : "+loadShared().length);
+  return L.join("\n");
+}
+$("diagSend").onclick=async function(){
+  const t=diagReport(), say=x=>{ this.textContent=x; setTimeout(()=>{ this.textContent="Envoyer le diagnostic"; },2500); };
+  if(navigator.share){ try{ await navigator.share({title:"Diagnostic Tarjama Khutba",text:t}); return; }catch(e){ if(e&&e.name==="AbortError")return; } }
+  try{ await navigator.clipboard.writeText(t); say("Copié ✓ : colle-le dans un message"); }
+  catch(e){ const out=$("diagOut"); out.hidden=false; out.textContent=t; $("diagCopyRow").hidden=false; say("Partage indisponible : rapport affiché ci-dessous"); }
 };
 $("diagCopy").onclick=async function(){
   const t=$("diagOut").textContent; let ok=false;
