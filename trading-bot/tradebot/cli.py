@@ -1,0 +1,384 @@
+"""Ligne de commande : python -m tradebot <commande> --help."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import yaml
+
+from .backtest import Costs, run_backtest
+from .config import Config, live_confirmed, load_config, load_dotenv, LIVE_CONFIRM_ENV
+from .data import check_gaps, download_binance, fetch_ccxt, load_csv, save_csv
+from .metrics import comparison_table, summarize
+from .risk import RiskLimits
+from .strategies import REGISTRY, build_strategy
+
+log = logging.getLogger("tradebot")
+
+TIMEFRAMES = {60_000: "1m", 300_000: "5m", 900_000: "15m", 1_800_000: "30m", 3_600_000: "1h",
+              14_400_000: "4h", 86_400_000: "1d", 604_800_000: "1w"}
+
+
+def setup_logging(log_file: Path | None = None, verbose: bool = False) -> None:
+    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
+    if log_file:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(log_file, encoding="utf-8"))
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=handlers,
+        force=True,
+    )
+    logging.getLogger("urllib3").setLevel(logging.WARNING)
+
+
+def infer_timeframe(df: pd.DataFrame) -> str:
+    step = int(pd.Series(df.index).diff().median().total_seconds() * 1000)
+    try:
+        return TIMEFRAMES[step]
+    except KeyError:
+        raise ValueError("Unité de temps des données non reconnue : précisez --timeframe") from None
+
+
+def parse_params(items: list[str] | None) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for item in items or []:
+        key, sep, value = item.partition("=")
+        if not sep:
+            raise ValueError(f"Paramètre mal formé : {item!r} (attendu clé=valeur)")
+        out[key.strip()] = yaml.safe_load(value)
+    return out
+
+
+def parse_grid(items: list[str] | None) -> dict[str, list[Any]]:
+    grid: dict[str, list[Any]] = {}
+    for item in items or []:
+        key, sep, values = item.partition("=")
+        if not sep:
+            raise ValueError(f"Grille mal formée : {item!r} (attendu clé=v1,v2,v3)")
+        grid[key.strip()] = [yaml.safe_load(v) for v in values.split(",")]
+    return grid
+
+
+def _load_data(args) -> tuple[pd.DataFrame, str]:
+    df = load_csv(args.data)
+    if args.start:
+        df = df[df.index >= pd.Timestamp(args.start, tz="UTC")]
+    if args.end:
+        df = df[df.index <= pd.Timestamp(args.end, tz="UTC")]
+    tf = args.timeframe or infer_timeframe(df)
+    gaps = check_gaps(df, tf)
+    if gaps:
+        log.warning("%d bougie(s) manquante(s) dans les données", gaps)
+    return df, tf
+
+
+def _settings(args) -> tuple[str, dict[str, Any], Costs, RiskLimits, float]:
+    """Stratégie, coûts et limites : config.yaml si fourni, puis options de la commande."""
+    cfg = load_config(args.config) if getattr(args, "config", None) else Config()
+    name = args.strategy or cfg.strategy.name
+    params = dict(cfg.strategy.params) if name == cfg.strategy.name else {}
+    params.update(parse_params(getattr(args, "param", None)))
+    costs = Costs(
+        fee_rate=args.fee if args.fee is not None else cfg.costs.fee_rate,
+        slippage=args.slippage if args.slippage is not None else cfg.costs.slippage,
+    )
+    capital = args.capital if getattr(args, "capital", None) else 10_000.0
+    return name, params, costs, cfg.risk, capital
+
+
+# --------------------------------------------------------------------------- #
+
+def cmd_download(args) -> int:
+    if args.source == "binance":
+        df = download_binance(args.symbol, args.timeframe, args.start, args.end, cache_dir=args.cache)
+    else:
+        from .broker import make_exchange
+
+        exchange = make_exchange(args.exchange)
+        since = pd.Timestamp(args.start + "-01", tz="UTC").to_pydatetime()
+        df = fetch_ccxt(exchange, args.symbol, args.timeframe, since=since)
+    save_csv(df, args.out)
+    print(f"{len(df)} bougies, du {df.index[0]:%Y-%m-%d} au {df.index[-1]:%Y-%m-%d} -> {args.out}")
+    gaps = check_gaps(df, args.timeframe)
+    if gaps:
+        print(f"Attention : {gaps} bougie(s) manquante(s)")
+    return 0
+
+
+def cmd_backtest(args) -> int:
+    df, tf = _load_data(args)
+    name, params, costs, limits, capital = _settings(args)
+    strategy = build_strategy(name, tf, params)
+    res = run_backtest(df, strategy, costs, limits, starting_cash=capital)
+    stats = summarize(res.active_equity, tf, res.trades, res.exposure)
+    bench = summarize(res.active_benchmark, tf)
+    eq = res.active_equity
+    print(f"{strategy.describe()} — {Path(args.data).name} {tf}, du {eq.index[0]:%Y-%m-%d} au {eq.index[-1]:%Y-%m-%d}")
+    print(f"Frais {costs.fee_rate:.2%} par ordre, glissement {costs.slippage:.2%}\n")
+    print(comparison_table({"stratégie": stats, "achat-conserv.": bench}))
+    if args.trades:
+        save_csv_trades = Path(args.trades)
+        save_csv_trades.parent.mkdir(parents=True, exist_ok=True)
+        res.trades.to_csv(save_csv_trades, index=False)
+        print(f"\nOrdres -> {save_csv_trades}")
+    if args.report:
+        from .report import render_report, write_report
+
+        notes = [
+            "Résultats passés : ils ne garantissent rien pour l'avenir.",
+            "Décision à la clôture, exécution à l'ouverture suivante ; stops exécutés au pire du prix de stop et de l'ouverture.",
+        ]
+        page = render_report(
+            f"Backtest {strategy.describe()}",
+            f"{Path(args.data).stem}, {tf}, {eq.index[0]:%Y-%m-%d} → {eq.index[-1]:%Y-%m-%d} · frais {costs.fee_rate:.2%}, glissement {costs.slippage:.2%}",
+            eq, res.active_benchmark, {"Stratégie": stats, "Achat-conservation": bench}, res.trades, notes,
+        )
+        print(f"Rapport -> {write_report(args.report, page)}")
+    return 0
+
+
+def cmd_sweep(args) -> int:
+    from .walkforward import sweep
+
+    df, tf = _load_data(args)
+    name, params, costs, limits, _ = _settings(args)
+    grid = parse_grid(args.grid)
+    if not grid:
+        raise ValueError("Précisez au moins une grille, ex. --grid entry=20,55,100")
+    table = sweep(df, name, tf, grid, costs, limits, base_params=params)
+    cols = list(grid) + ["cagr", "sharpe", "max_drawdown", "round_trips", "time_in_market"]
+    table = table.sort_values(args.sort, ascending=False)[cols]
+    with pd.option_context("display.width", 200, "display.max_rows", 500):
+        print(table.round(3).to_string(index=False))
+    return 0
+
+
+def cmd_walkforward(args) -> int:
+    from .walkforward import walk_forward
+
+    df, tf = _load_data(args)
+    name, params, costs, limits, _ = _settings(args)
+    grid = parse_grid(args.grid)
+    if not grid:
+        raise ValueError("Précisez au moins une grille, ex. --grid entry=20,55,100")
+    wf = walk_forward(df, name, tf, grid, args.train, args.test, costs, limits, args.objective, params)
+    with pd.option_context("display.width", 250, "display.max_columns", 50):
+        print(wf.windows.round(3).to_string(index=False))
+    print()
+    print(comparison_table({
+        "optimisé (WF)": summarize(wf.oos_equity, tf),
+        "params fixes": summarize(wf.fixed_equity, tf),
+        "achat-conserv.": summarize(wf.benchmark_equity, tf),
+    }))
+    print("\nSeules les périodes de test (jamais vues lors du choix des paramètres) sont comptées.")
+    return 0
+
+
+def _trader(args):
+    from .broker import build_broker
+    from .live import Trader
+    from .notify import Notifier
+    from .state import StateStore
+
+    cfg = load_config(args.config)
+    setup_logging(cfg.state_path / "bot.log", args.verbose)
+    if cfg.mode == "live" and not live_confirmed():
+        raise RuntimeError(
+            f"Mode réel demandé : définissez {LIVE_CONFIRM_ENV}=oui pour confirmer que de l'argent réel sera engagé."
+        )
+    broker = build_broker(cfg)
+    return Trader(cfg, broker, cfg.build_strategy(), StateStore(cfg.state_dir), Notifier(cfg.notify.telegram))
+
+
+def cmd_run(args) -> int:
+    trader = _trader(args)
+    if args.once:
+        report = trader.run_cycle()
+        print(f"Bougie {report.candle} — action : {report.action}")
+        for m in report.messages:
+            print(" ", m)
+        return 0
+    trader.run_forever()
+    return 1
+
+
+def cmd_status(args) -> int:
+    from .state import StateStore
+
+    cfg = load_config(args.config)
+    store = StateStore(cfg.state_dir)
+    if not store.exists():
+        print("Aucun état : le bot n'a pas encore tourné.")
+        return 0
+    s = store.load()
+    print(f"Mode {s.mode}, {s.symbol}, créé le {s.created[:10]}")
+    print(f"Liquidités : {s.cash:,.2f} {cfg.quote}   Position : {s.qty:.8f} {cfg.base}")
+    if s.stop_price:
+        where = "chez la plateforme" if s.stop_order_id and s.stop_order_id != "papier" else "simulé/logiciel"
+        print(f"Stop : {s.stop_price:,.2f} ({where})")
+    print(f"Dernière bougie traitée : {s.last_candle or '—'}")
+    if not args.offline:
+        from .broker import make_exchange
+
+        try:
+            price = float(make_exchange(cfg.exchange.id).fetch_ticker(cfg.exchange.symbol)["last"])
+            eq = s.equity(price)
+            print(f"Prix : {price:,.2f}   Capital : {eq:,.2f} {cfg.quote} "
+                  f"({eq / s.initial_capital - 1:+.2%} depuis le départ, sommet {s.peak_equity:,.2f})")
+        except Exception as exc:
+            print(f"Prix indisponible : {exc}")
+    if s.halted:
+        print(f"ARRÊTÉ : {s.halt_reason}")
+    return 0
+
+
+def cmd_check(args) -> int:
+    """Vérifications en lecture seule avant de passer en réel."""
+    import os
+
+    from .broker import make_exchange
+
+    cfg = load_config(args.config)
+    ex = cfg.exchange
+    strategy = cfg.build_strategy()
+    print(f"Configuration valide : mode {cfg.mode}, {ex.id} {ex.symbol} {ex.timeframe}, {strategy.describe()}")
+    key, secret = os.environ.get(ex.api_key_env), os.environ.get(ex.api_secret_env)
+    exchange = make_exchange(ex.id, key, secret, ex.sandbox, ex.options)
+    exchange.load_markets()
+    if ex.symbol not in exchange.markets:
+        print(f"ERREUR : {ex.symbol} introuvable sur {ex.id}")
+        return 1
+    limits = exchange.market(ex.symbol).get("limits") or {}
+    print(f"Marché trouvé. Minimums : quantité {(limits.get('amount') or {}).get('min')}, "
+          f"montant {(limits.get('cost') or {}).get('min')}")
+    has_stop = exchange.has.get("createStopLossOrder") or exchange.has.get("createStopOrder")
+    print(f"Stops chez la plateforme : {'oui' if has_stop else 'non (stop logiciel à chaque bougie)'}")
+    from .live import history_limit
+
+    candles = fetch_ccxt(exchange, ex.symbol, ex.timeframe, limit=history_limit(strategy))
+    print(f"Bougies reçues : {len(candles)} (dernière : {candles.index[-1]})")
+    if len(candles) < strategy.warmup:
+        print(f"ERREUR : il faut au moins {strategy.warmup} bougies")
+        return 1
+    if key and secret:
+        bal = exchange.fetch_balance()
+        free = bal.get("free") or {}
+        print(f"Clés API valides. Disponible : {free.get(cfg.quote, 0)} {cfg.quote}, {free.get(cfg.base, 0)} {cfg.base}")
+        if cfg.mode == "live" and float(free.get(cfg.quote) or 0) < cfg.capital:
+            print(f"Attention : capital configuré ({cfg.capital}) supérieur au disponible en {cfg.quote}")
+    else:
+        print("Pas de clés API : seules les données publiques ont été vérifiées (suffisant pour le papier).")
+    return 0
+
+
+def cmd_reset_halt(args) -> int:
+    from .state import StateStore
+
+    cfg = load_config(args.config)
+    store = StateStore(cfg.state_dir)
+    s = store.load()
+    if not s.halted:
+        print("Le bot n'est pas arrêté.")
+        return 0
+    print(f"Arrêt levé (motif : {s.halt_reason}).")
+    s.halted, s.halt_reason = False, None
+    if args.reset_peak:
+        s.peak_equity = s.cash  # nouveau point de départ du coupe-circuit
+        print("Sommet du coupe-circuit remis au capital actuel (liquidités).")
+    store.save(s)
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="tradebot", description="Bot de trading crypto spot, long uniquement.")
+    p.add_argument("-v", "--verbose", action="store_true")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    d = sub.add_parser("download", help="télécharger un historique de bougies")
+    d.add_argument("--source", choices=["binance", "ccxt"], default="binance")
+    d.add_argument("--symbol", default="BTCUSDT", help="BTCUSDT (binance) ou BTC/USD (ccxt)")
+    d.add_argument("--timeframe", default="1d")
+    d.add_argument("--start", default="2018-01", help="AAAA-MM")
+    d.add_argument("--end", default=None, help="AAAA-MM")
+    d.add_argument("--exchange", default="kraken", help="plateforme ccxt (source ccxt)")
+    d.add_argument("--cache", default="data/raw")
+    d.add_argument("--out", required=True)
+    d.set_defaults(func=cmd_download)
+
+    def data_args(sp):
+        sp.add_argument("--data", required=True, help="fichier CSV de bougies")
+        sp.add_argument("--config", help="config.yaml (stratégie, frais, limites)")
+        sp.add_argument("--strategy", choices=sorted(REGISTRY))
+        sp.add_argument("--param", action="append", help="paramètre de stratégie, ex. entry=55")
+        sp.add_argument("--timeframe", help="déduite des données par défaut")
+        sp.add_argument("--fee", type=float, help="frais par ordre, ex. 0.004 pour 0,40 %%")
+        sp.add_argument("--slippage", type=float)
+        sp.add_argument("--start", help="date de début AAAA-MM-JJ")
+        sp.add_argument("--end", help="date de fin AAAA-MM-JJ")
+
+    b = sub.add_parser("backtest", help="tester une stratégie sur l'historique")
+    data_args(b)
+    b.add_argument("--capital", type=float, default=10_000.0)
+    b.add_argument("--report", help="fichier HTML de rapport")
+    b.add_argument("--trades", help="fichier CSV des ordres simulés")
+    b.set_defaults(func=cmd_backtest)
+
+    s = sub.add_parser("sweep", help="sensibilité aux paramètres")
+    data_args(s)
+    s.add_argument("--grid", action="append", help="ex. entry=20,55,100 (répétable)")
+    s.add_argument("--sort", default="sharpe")
+    s.set_defaults(func=cmd_sweep)
+
+    w = sub.add_parser("walkforward", help="validation walk-forward")
+    data_args(w)
+    w.add_argument("--grid", action="append", help="ex. entry=20,55,100 (répétable)")
+    w.add_argument("--train", type=int, default=1095, help="bougies d'apprentissage")
+    w.add_argument("--test", type=int, default=365, help="bougies de test")
+    w.add_argument("--objective", default="sharpe", choices=["sharpe", "sortino", "calmar", "cagr"])
+    w.set_defaults(func=cmd_walkforward)
+
+    r = sub.add_parser("run", help="lancer le bot (papier ou réel selon config.yaml)")
+    r.add_argument("--config", required=True)
+    r.add_argument("--once", action="store_true", help="un seul cycle (pour cron)")
+    r.set_defaults(func=cmd_run)
+
+    st = sub.add_parser("status", help="état du bot")
+    st.add_argument("--config", required=True)
+    st.add_argument("--offline", action="store_true", help="sans lire le prix actuel")
+    st.set_defaults(func=cmd_status)
+
+    c = sub.add_parser("check", help="vérifier configuration, marché et clés API (lecture seule)")
+    c.add_argument("--config", required=True)
+    c.set_defaults(func=cmd_check)
+
+    h = sub.add_parser("reset-halt", help="lever l'arrêt du coupe-circuit après vérification")
+    h.add_argument("--config", required=True)
+    h.add_argument("--reset-peak", action="store_true", help="repartir du capital actuel pour le coupe-circuit")
+    h.set_defaults(func=cmd_reset_halt)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_dotenv()
+    args = build_parser().parse_args(argv)
+    if args.command not in ("run",):
+        setup_logging(verbose=args.verbose)
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        print("\nInterrompu.")
+        return 130
+    except Exception as exc:
+        if args.verbose:
+            raise
+        print(f"Erreur : {exc}", file=sys.stderr)
+        return 1
