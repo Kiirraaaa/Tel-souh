@@ -1,0 +1,92 @@
+# Labo virtuel : plusieurs bots, trois classes d'actifs, un tournoi honnête.
+#
+# Règles fixées AVANT de regarder les résultats :
+# 1. Chaque bot essaie plusieurs stratégies classiques, avec leurs réglages
+#    publiés (aucune optimisation).
+# 2. On garde, pour chaque bot, celle qui a le meilleur ratio de Sharpe sur
+#    la période de SÉLECTION (avant holdout_start), s'il y a au moins
+#    min_selection_years d'historique. Sinon, le choix a priori (`default`).
+# 3. Si même la meilleure fait moins que min_sharpe sur la sélection, le
+#    bot reste en liquidités : mieux vaut ne rien faire qu'un mauvais bot.
+# 4. On juge ensuite sur la période de TEST (holdout_start → aujourd'hui),
+#    que la sélection n'a jamais vue.
+#
+# Commande : python -m tradebot lab --config lab.yaml
+
+starting_cash: 10000
+holdout_start: "2019-01-01"
+min_selection_years: 3
+min_sharpe: 0.3
+report: reports/labo.html
+
+# Coûts par classe d'actifs : modèles prudents de tradebot/backtest.py
+# (COST_PRESETS), ajustables ici.
+costs:
+  crypto: {fee_rate: 0.004, slippage: 0.0005}
+  etf: {fee_rate: 0.0002, slippage: 0.0003, short_rate: 0.01}
+  forex: {fee_rate: 0.00005, slippage: 0.0001, short_rate: 0.01, long_rate: 0.01}
+
+risk:
+  rebalance_threshold: 0.2
+  min_order_value: 10
+
+# Stratégies candidates par classe, réglages de la littérature.
+candidates:
+  crypto:
+    - {name: donchian, params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.5}}
+    - {name: tsmom, params: {lookback: 365, vol_lookback: 60, target_vol: 0.5}}
+    - {name: sma_filter, params: {sma: 200, monthly: true}}
+    - {name: rsi2, params: {}}
+    - {name: buy_hold, params: {}}
+  etf:
+    - {name: tsmom, params: {lookback: 252, vol_lookback: 60, target_vol: 0.15}}
+    - {name: sma_filter, params: {sma: 200, monthly: true}}
+    - {name: donchian, params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.15}}
+    - {name: rsi2, params: {}}
+    - {name: buy_hold, params: {}}
+  forex:
+    # Le forex n'a pas de « sens naturel » : acheter l'euro, c'est vendre le
+    # dollar. Les stratégies y sont donc acheteuses ET vendeuses.
+    - {name: tsmom, params: {lookback: 252, vol_lookback: 60, target_vol: 0.10, allow_short: true}}
+    - {name: donchian, params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.10, allow_short: true}}
+
+bots:
+  # --- Crypto (Binance, 7 j/7, depuis août 2017) ---------------------------
+  - {name: Bitcoin, symbol: BTC/USD, class: crypto, file: data/BTCUSDT-1d.csv,
+     default: {name: donchian, params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.5}}}
+  - {name: Ether, symbol: ETH/USD, class: crypto, file: data/ETHUSDT-1d.csv,
+     default: {name: donchian, params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.5}}}
+  # --- Actions et autres actifs via des ETF (bourse américaine) -------------
+  - {name: S&P 500, symbol: SPY/USD, class: etf, file: data/SPY-1d.csv}
+  - {name: Nasdaq 100, symbol: QQQ/USD, class: etf, file: data/QQQ-1d.csv}
+  - {name: Petites capitalisations, symbol: IWM/USD, class: etf, file: data/IWM-1d.csv}
+  - {name: Obligations US 20 ans, symbol: TLT/USD, class: etf, file: data/TLT-1d.csv}
+  - {name: Or, symbol: GLD/USD, class: etf, file: data/GLD-1d.csv}
+  # --- Forex (Réserve fédérale, clôtures quotidiennes, depuis 1990) --------
+  - {name: EUR/USD, symbol: EUR/USD, class: forex, file: data/EURUSD-1d.csv}
+  - {name: GBP/USD, symbol: GBP/USD, class: forex, file: data/GBPUSD-1d.csv, start: "1990-01-01"}
+  - {name: USD/JPY, symbol: USD/JPY, class: forex, file: data/USDJPY-1d.csv, start: "1990-01-01"}
+  - {name: AUD/USD, symbol: AUD/USD, class: forex, file: data/AUDUSD-1d.csv, start: "1990-01-01"}
+  - {name: USD/CAD, symbol: USD/CAD, class: forex, file: data/USDCAD-1d.csv, start: "1990-01-01"}
+  - {name: USD/CHF, symbol: USD/CHF, class: forex, file: data/USDCHF-1d.csv, start: "1990-01-01"}
+
+# Portefeuille de tous les bots retenus : chacun reçoit une part inversement
+# proportionnelle à sa volatilité récente (`risk_parity` : chaque bot apporte
+# à peu près le même risque), revue chaque mois, sans effet de levier.
+portfolio:
+  start: "2006-01-01"
+  vol_window: 126        # jours de bourse pour estimer la volatilité
+  max_weight: 0.25       # aucun bot ne pèse plus du quart
+  rebalance_cost: true   # frais de la classe d'actifs sur les montants déplacés
+
+# Références pour juger le portefeuille.
+benchmarks:
+  - {name: "S&P 500 (achat-conservation)", weights: {SPY/USD: 1.0}}
+  - {name: "60/40 actions/obligations", weights: {SPY/USD: 0.6, TLT/USD: 0.4}}
+
+# Simulation de bout en bout : le vrai bot (Trader + LiveBroker) sur la
+# plateforme virtuelle, pour les bots acheteurs seulement (le bot réel ne
+# vend pas à découvert).
+simulate:
+  enabled: true
+  state_dir: state/labo

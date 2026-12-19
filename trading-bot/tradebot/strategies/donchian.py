@@ -1,13 +1,12 @@
-"""Cassure de canal de Donchian (approche « turtle »), long uniquement.
+"""Cassure de canal de Donchian (approche « turtle »).
 
-* entrée : la clôture dépasse le plus haut des `entry` bougies précédentes ;
+* entrée à l'achat : la clôture dépasse le plus haut des `entry` bougies
+  précédentes ;
 * sortie : stop au plus bas des `exit` dernières bougies, remonté à chaque
   clôture (il ne redescend jamais) ;
+* avec `allow_short` (labo, forex) : symétrique à la vente, entrée sous le
+  plus bas des `entry` bougies, stop au plus haut des `exit` dernières ;
 * même dimensionnement par volatilité cible que la stratégie de tendance.
-
-Sert surtout de point de comparaison : si deux stratégies de tendance
-différentes donnent des résultats voisins, l'effet est plus crédible qu'un
-seul jeu de paramètres très optimisé.
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ from typing import Mapping
 import pandas as pd
 
 from .. import indicators as ind
-from ..timeframes import periods_per_year
 from .base import Context, Signal, Strategy
 from .trend import vol_target_exposure
 
@@ -31,6 +29,7 @@ class DonchianStrategy(Strategy):
         "vol_lookback": 30,
         "target_vol": 0.5,
         "max_exposure": 1.0,
+        "allow_short": False,
     }
 
     def validate(self) -> None:
@@ -48,27 +47,41 @@ class DonchianStrategy(Strategy):
     def prepare(self, df: pd.DataFrame) -> pd.DataFrame:
         p = self.params
         out = df.copy()
-        # Plus haut des `entry` bougies PRÉCÉDENTES (shift) : la bougie courante
-        # doit le dépasser.
+        # Extrêmes des `entry` bougies PRÉCÉDENTES (shift) : la bougie courante
+        # doit les dépasser.
         out["upper"] = ind.highest(df["high"], p["entry"]).shift(1)
         out["lower"] = ind.lowest(df["low"], p["exit"])
-        out["vol"] = ind.realized_vol(df["close"], p["vol_lookback"], periods_per_year(self.timeframe))
+        if self.allows_short:
+            out["lower_entry"] = ind.lowest(df["low"], p["entry"]).shift(1)
+            out["upper_exit"] = ind.highest(df["high"], p["exit"])
+        out["vol"] = ind.realized_vol(df["close"], p["vol_lookback"], self.ppy(df))
         return out
 
     def decide(self, row: Mapping[str, float], ctx: Context) -> Signal:
         p = self.params
         mem = ctx.memory
-        if any(math.isnan(row[c]) for c in ("upper", "lower", "vol")):
+        needed = ("upper", "lower", "vol") + (("lower_entry", "upper_exit") if self.allows_short else ())
+        if any(math.isnan(row[c]) for c in needed):
             return Signal(0.0, None, "indicateurs pas encore prêts")
         size = vol_target_exposure(row["vol"], p["target_vol"], p["max_exposure"])
 
-        if not ctx.in_position:
+        if ctx.position == 0:
             mem.pop("stop", None)
-            if row["close"] > row["upper"] and size > 0:
+            if size <= 0:
+                return Signal(0.0, None, "attente : volatilité indisponible")
+            if row["close"] > row["upper"]:
                 mem["stop"] = row["lower"]
                 return Signal(size, row["lower"], "entrée : cassure du canal")
+            if self.allows_short and row["close"] < row["lower_entry"]:
+                mem["stop"] = row["upper_exit"]
+                return Signal(-size, row["upper_exit"], "vente à découvert : cassure par le bas")
             return Signal(0.0, None, "attente : pas de cassure")
 
-        stop = max(mem.get("stop", -math.inf), row["lower"])
+        if ctx.position > 0:
+            stop = max(mem.get("stop", -math.inf), row["lower"])
+            mem["stop"] = stop
+            return Signal(size, stop, "maintien")
+
+        stop = min(mem.get("stop", math.inf), row["upper_exit"])
         mem["stop"] = stop
-        return Signal(size, stop, "maintien")
+        return Signal(-size, stop, "maintien (vendeur)")

@@ -5,10 +5,14 @@ from typing import Any
 from .base import Context, Signal, Strategy
 from .buy_hold import BuyHoldStrategy
 from .donchian import DonchianStrategy
+from .rsi2 import Rsi2Strategy
+from .sma_filter import SmaFilterStrategy
 from .trend import TrendStrategy
+from .tsmom import TsmomStrategy
 
 REGISTRY: dict[str, type[Strategy]] = {
-    cls.name: cls for cls in (TrendStrategy, DonchianStrategy, BuyHoldStrategy)
+    cls.name: cls
+    for cls in (DonchianStrategy, TrendStrategy, TsmomStrategy, SmaFilterStrategy, Rsi2Strategy, BuyHoldStrategy)
 }
 
 

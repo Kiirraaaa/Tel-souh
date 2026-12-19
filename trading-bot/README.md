@@ -1,8 +1,13 @@
-# Bot de trading crypto — spot, long uniquement
+# Bot de trading — crypto au comptant, et un labo virtuel multi-actifs
 
 Un bot simple et vérifiable qui suit les tendances sur le bitcoin (ou un autre
 actif) : il achète quand le prix sort par le haut de sa fourchette récente, se
 protège avec un stop, et reste en liquidités le reste du temps.
+
+Autour de lui, un **labo virtuel** fait concourir 13 bots sur trois classes
+d'actifs (crypto, actions et ETF, forex) et cinq stratégies classiques, avec
+une période de test jamais vue lors du choix. Le vrai bot y tourne aussi sur
+une **plateforme virtuelle**, jour après jour, comme sur un compte réel.
 
 * **Un seul code pour tout** : la stratégie testée en backtest est exactement
   celle qui tourne en papier et en réel. Un test vérifie que le mode papier,
@@ -14,6 +19,8 @@ protège avec un stop, et reste en liquidités le reste du temps.
   renvoyé.
 * **Toutes les plateformes de ccxt** (Kraken par défaut, Coinbase, Bitstamp,
   Binance…).
+* **Un labo honnête** : stratégies choisies sur le passé, jugées sur une
+  période que le choix n'a jamais vue, coûts propres à chaque classe d'actifs.
 
 > ⚠️ **À lire avant tout.** Ce n'est pas un conseil financier. Le trading
 > automatisé peut faire perdre tout ou partie du capital engagé, et les
@@ -32,6 +39,10 @@ protège avec un stop, et reste en liquidités le reste du temps.
 | Le sur-ajustement est le piège n° 1 : des paramètres optimisés sur le passé brillent en backtest puis déçoivent. | Peu de règles, **paramètres classiques choisis avant les tests** (55/20, le système « turtle »), validation *walk-forward*. |
 | Le biais d'anticipation (utiliser un prix pas encore connu) fausse beaucoup de backtests. | Décision à la clôture et exécution à l'ouverture suivante. Des tests automatiques vérifient que modifier l'avenir ne change rien au passé. |
 | Réduire l'exposition quand la volatilité monte améliore le rapport rendement/risque. | Taille de position par **volatilité cible**. |
+| Le suivi de tendance a fonctionné sur plus d'un siècle et 67 marchés (actions, obligations, devises, matières premières), surtout pendant les crises (Hurst, Ooi et Pedersen, AQR). | Labo : **momentum 12 mois** et canal de Donchian sur toutes les classes d'actifs. |
+| La moyenne mobile de 10 mois (Faber) réduit les grosses pertes sur actions, mais rate une partie des hausses. | Labo : filtre **moyenne 200 jours**, revu chaque mois. |
+| Le RSI(2) de Connors (achat des replis dans une tendance haussière) a peu de preuves indépendantes hors échantillon. | Labo : testé, sans traitement de faveur. |
+| Sur le forex, le suivi de tendance s'est nettement affaibli depuis les années 2010. | Labo : testé quand même, avec un seuil minimal pour être retenu. |
 
 Pourquoi ne pas utiliser Freqtrade, Hummingbot ou Jesse ? Ce sont de bons
 outils, mais lourds : Freqtrade pour la stratégie générale, Hummingbot pour la
@@ -110,6 +121,101 @@ Pour reproduire ces chiffres, voir « Utilisation ». La commande `backtest
 
 ---
 
+## Le labo virtuel : 13 bots, trois classes d'actifs
+
+`python -m tradebot lab` lit `lab.yaml` et fait tourner un bot par marché :
+
+| Classe | Marchés | Données | Coûts par ordre |
+|---|---|---|---|
+| Crypto | bitcoin, ether | Binance, depuis août 2017 | 0,40 % de frais + 0,05 % de glissement |
+| Actions et ETF | S&P 500 (SPY), Nasdaq 100 (QQQ), petites capitalisations (IWM), obligations américaines 20 ans (TLT), or (GLD) | Yahoo Finance, ajustés des dividendes, depuis 2005 | 0,02 % + 0,03 % |
+| Forex | EUR/USD, GBP/USD, USD/JPY, AUD/USD, USD/CAD, USD/CHF | Réserve fédérale (H.10), depuis 1990 | 0,005 % + 0,01 %, plus 1 % par an de portage |
+
+**Les règles, fixées avant de lancer le moindre calcul :**
+
+1. Chaque bot essaie les stratégies candidates de sa classe, avec leurs
+   réglages publiés : canal de Donchian 55/20, momentum 12 mois, moyenne
+   200 jours (Faber), RSI(2) de Connors, achat-conservation. Sur le forex,
+   les stratégies sont acheteuses **et** vendeuses.
+2. Il garde celle qui a le meilleur ratio de Sharpe **avant le 1er janvier
+   2019**, s'il a au moins trois ans d'historique ; sinon, un choix a priori.
+3. Si même la meilleure fait moins de 0,3 de Sharpe, le bot reste en
+   liquidités.
+4. On juge sur **2019 → décembre 2026**, une période que le choix n'a
+   jamais vue.
+
+### Résultats sur la période de test (2019 → 2026)
+
+| Bot | Stratégie retenue | Sharpe sélection | Sharpe test | Rendement/an | Perte max | Achat-conserv. : rdt/an, perte max |
+|---|---|---:|---:|---:|---:|---:|
+| Bitcoin | Donchian 55/20 (a priori) | 1,25 | **1,10** | +33,0 % | 31,0 % | +36,8 %, 76,6 % |
+| Ether | Donchian 55/20 (a priori) | 1,25 | **0,90** | +26,7 % | 35,3 % | +35,0 %, 79,3 % |
+| S&P 500 | Moyenne 200 jours | 0,72 | 0,45 | +6,2 % | 33,7 % | +16,0 %, 33,7 % |
+| Nasdaq 100 | Momentum 12 mois | 0,73 | 0,79 | +11,5 % | 19,1 % | +21,1 %, 35,1 % |
+| Petites capitalisations | Moyenne 200 jours | 0,46 | 0,21 | +2,1 % | 35,9 % | +10,4 %, 41,1 % |
+| Obligations 20 ans | Achat-conservation | 0,49 | −0,03 | −1,8 % | 48,4 % | (identique) |
+| Or | Achat-conservation | 0,49 | **1,16** | +18,6 % | 22,0 % | (identique) |
+| EUR/USD | Donchian (achat/vente) | 0,55 | −0,16 | −1,0 % | 14,8 % | — |
+| USD/JPY | Donchian (achat/vente) | 0,36 | 0,14 | +0,7 % | 13,2 % | — |
+| USD/CHF | Donchian (achat/vente) | 0,34 | −0,13 | −0,9 % | 17,8 % | — |
+| GBP/USD, AUD/USD, USD/CAD | liquidités (Sharpe 0,04 à 0,19 avant 2019) | | | | | |
+
+Les bots retenus forment un portefeuille revu chaque mois, comparé à deux
+références :
+
+| Pendant le test | Rendement/an | Volatilité | Sharpe | Perte max |
+|---|---:|---:|---:|---:|
+| Bots, parité de risque (méthode fixée à l'avance) | +4,8 % | 6,1 % | 0,80 | **11,9 %** |
+| Bots, poids égaux (pour comparaison) | +10,2 % | 8,3 % | **1,21** | 15,4 % |
+| S&P 500, achat-conservation | **+16,0 %** | 19,4 % | 0,87 | 33,7 % |
+| 60/40 actions/obligations | +9,6 % | 13,0 % | 0,77 | 27,5 % |
+
+### Ce qu'on en retient
+
+* **Crypto : le suivi de tendance est la meilleure stratégie testée.** Sur
+  bitcoin, Donchian garde presque tout le rendement de l'achat-conservation
+  (33 % contre 37 % par an) avec une perte maximale de 31 % au lieu de 77 %.
+  Réserve : ce choix a été fait a priori, mais en connaissant déjà
+  l'historique ; ce n'est pas un test parfaitement aveugle.
+* **Actions : dans le marché haussier de 2019-2026, rien n'a battu
+  l'achat-conservation en rendement.** Les filtres de tendance réduisent les
+  pertes (Nasdaq : 19 % au lieu de 35 %) mais coûtent la moitié du gain. Le
+  filtre mensuel n'a pas évité le krach éclair de mars 2020 sur le S&P 500 :
+  trop rapide pour une revue mensuelle.
+* **Choisir sur le passé, c'est fragile.** Sur les cinq ETF, la stratégie
+  retenue n'a été la meilleure en test qu'une fois (l'or). D'où l'intérêt de
+  règles simples et d'attentes modestes.
+* **Forex : à éviter avec ces stratégies.** Les trois bots retenus ont fini
+  autour de zéro ou en perte, comme l'annonçaient les études récentes ; les
+  trois paires écartées n'auraient rien rapporté non plus.
+* **RSI(2) de Connors** : jamais retenu. Pertes faibles, mais rendement de
+  0 à 4 % par an : peu convaincant après coûts.
+* **Diversifier aide** : les bots crypto, actions, or et forex sont peu
+  corrélés. Les poids égaux donnent le meilleur Sharpe (1,21) avec 15 % de
+  perte maximale ; mais on ne peut pas choisir la méthode après coup. La
+  parité de risque, fixée à l'avance, a donné trop de place au forex (53 % en
+  moyenne) et au capital qui dort dans les bots en liquidités.
+
+### Le vrai bot sur la plateforme virtuelle
+
+`tradebot/virtual.py` imite une plateforme ccxt : bougies révélées au fil du
+temps, soldes libres et réservés, ordres au marché avec frais et glissement,
+**stops posés chez la plateforme qui se déclenchent seuls**, minimums d'ordre
+et pannes simulées. Le programme réel (`Trader` et courtier réel) y a été
+rejoué chaque jour de 2019 à 2026, pour les sept bots acheteurs :
+
+* bitcoin, ether, S&P 500, Nasdaq, petites capitalisations, or : **mêmes
+  ordres que le backtest**, au même nombre (57 pour bitcoin, 1 052 stops posés
+  puis remontés) ;
+* obligations 20 ans : le **coupe-circuit** a tout vendu à −45,7 % en octobre 2023,
+  puis arrêté le bot comme prévu. Ce garde-fou, réglé pour la crypto, a ici
+  figé la perte avant le rebond (−3,5 % par an au lieu de −1,9 %).
+
+Le tableau de bord (`reports/labo.html`) montre tout cela : courbes,
+tournoi détaillé, corrélations, répartition du portefeuille, simulation.
+
+---
+
 ## Installation
 
 Python 3.10 ou plus récent.
@@ -119,7 +225,7 @@ cd trading-bot
 python -m venv .venv
 source .venv/bin/activate          # Windows : .venv\Scripts\activate
 pip install -r requirements-dev.txt
-python -m pytest                   # 50 tests, sans accès réseau
+python -m pytest                   # 84 tests, sans accès réseau
 ```
 
 ## Utilisation
@@ -155,7 +261,33 @@ python -m tradebot walkforward --data data/BTCUSDT-1d.csv --strategy donchian \
     --grid entry=20,40,55,80,100,150 --grid exit=10,20,30,40,60
 ```
 
-### 4. Trading papier (à faire pendant au moins un à deux mois)
+### 4. Le labo virtuel
+
+```bash
+# Données (crypto déjà téléchargée ci-dessus)
+for s in SPY QQQ IWM TLT GLD; do
+  python -m tradebot download --source yahoo --symbol $s --out data/$s-1d.csv
+done
+for p in EURUSD GBPUSD USDJPY AUDUSD USDCAD USDCHF; do
+  python -m tradebot download --source fx --symbol $p --out data/$p-1d.csv
+done
+
+python -m tradebot lab                     # tournoi, portefeuille, simulation -> reports/labo.html
+python -m tradebot lab --no-simulate       # plus rapide (quelques secondes)
+
+# Le vrai bot sur la plateforme virtuelle, pour un marché et une stratégie au choix
+python -m tradebot simulate --data data/QQQ-1d.csv --strategy tsmom --param target_vol=0.15 \
+    --costs etf --symbol QQQ/USD --from 2019-01-01
+```
+
+Sans accès à Yahoo, `--source etf` utilise deux copies publiques de ses
+données hébergées sur GitHub, recousues et vérifiées l'une contre l'autre ;
+TLT et GLD s'y arrêtent fin 2025. `--costs crypto|etf|forex` choisit le
+modèle de coûts d'une classe d'actifs pour `backtest`, `sweep`,
+`walkforward` et `simulate`. Les stratégies vendeuses (`allow_short: true`)
+ne servent qu'au labo : le bot papier ou réel les refuse.
+
+### 5. Trading papier (à faire pendant au moins un à deux mois)
 
 ```bash
 cp config.example.yaml config.yaml        # puis ajustez symbol, capital, frais
@@ -180,7 +312,7 @@ Un cycle relancé sur une bougie déjà traitée ne fait rien : un double
 lancement est sans danger. Deux instances ne peuvent pas tourner en même temps
 (verrou).
 
-### 5. Passage en réel
+### 6. Passage en réel
 
 1. Vérifiez que la plateforme est autorisée là où vous résidez (par exemple,
    au Canada, la liste des ACVM ; en France, celle de l'AMF). Relevez aussi la
@@ -232,18 +364,24 @@ true`.
 ```
 tradebot/
   data.py          bougies : archives Binance, plateformes ccxt, CSV
+  sources.py       ETF (Yahoo ou copies GitHub) et forex (Réserve fédérale)
   indicators.py    EMA, ATR, RSI, volatilité, canaux (tous causaux)
-  strategies/      donchian (défaut), trend, buy_hold
-  backtest.py      moteur bougie par bougie : frais, glissement, stops
+  strategies/      donchian (défaut), tsmom, sma_filter, rsi2, trend, buy_hold
+  backtest.py      moteur bougie par bougie : frais, glissement, stops,
+                   ventes à découvert et portage (labo)
   metrics.py       Sharpe, perte maximale, allers-retours…
   walkforward.py   sensibilité et validation walk-forward
   risk.py          taille des ordres, seuils, coupe-circuit
   broker.py        exécution papier ou réelle (ccxt)
   live.py          cycle de trading
   state.py         état persistant, journal, verrou
-  report.py        rapport HTML
+  report.py        rapport HTML d'un backtest
+  virtual.py       plateforme virtuelle et simulation du vrai bot
+  lab.py           labo : tournoi, portefeuille de bots, références
+  lab_report.py    tableau de bord HTML du labo
   cli.py           ligne de commande
-tests/             50 tests, fausse plateforme en mémoire
+lab.yaml           définition du labo (bots, candidates, coûts, règles)
+tests/             84 tests, sur la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir
@@ -258,7 +396,11 @@ nouvelle stratégie qu'on y ajoute.
   l'environnement de développement : il a été testé contre une fausse
   plateforme qui reproduit le comportement de ccxt. D'où l'importance de
   `check`, du papier, puis de petits montants.
-* Un seul actif à la fois. Une piste : répartir le capital entre BTC et ETH,
-  dont les signaux ne coïncident pas toujours.
+* Le bot réel ne trade qu'un actif à la fois, et seulement la crypto au
+  comptant (via ccxt). Pour les actions et le forex, il faudrait un
+  connecteur de courtier (par exemple les comptes de démonstration d'Alpaca
+  ou d'OANDA) : c'est la suite logique, après des mois de papier.
+* Le labo ne rémunère pas les liquidités, ce qui désavantage les stratégies
+  souvent hors marché, et son portage forex est forfaitaire (1 % par an).
 * Les ordres sont au marché (frais « taker »). Des ordres limites (frais
   « maker », plus bas) réduiraient les coûts.

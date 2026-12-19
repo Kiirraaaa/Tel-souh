@@ -85,11 +85,23 @@ def test_stop_gap_fills_at_open():
     assert res.equity.iloc[-1] == pytest.approx(800)
 
 
-@pytest.mark.parametrize("name", ["trend", "donchian"])
-def test_no_lookahead_future_changes_do_not_alter_past(name):
+ALL_STRATEGIES = [
+    ("trend", {}),
+    ("donchian", {}),
+    ("donchian", {"allow_short": True}),
+    ("tsmom", {}),
+    ("tsmom", {"allow_short": True, "lookback": 120}),
+    ("sma_filter", {}),
+    ("sma_filter", {"monthly": False, "target_vol": 0.3}),
+    ("rsi2", {}),
+]
+
+
+@pytest.mark.parametrize("name,params", ALL_STRATEGIES)
+def test_no_lookahead_future_changes_do_not_alter_past(name, params):
     """Test métamorphique : bouleverser l'avenir ne change rien au passé."""
     df = make_candles(700, seed=3)
-    strat = lambda: build_strategy(name, "1d")
+    strat = lambda: build_strategy(name, "1d", params)
     base = run_backtest(df, strat(), Costs())
     for k in (250, 400, 600):
         altered = df.copy()
@@ -108,11 +120,14 @@ def test_no_lookahead_future_changes_do_not_alter_past(name):
         )
 
 
-@pytest.mark.parametrize("name", ["trend", "donchian"])
-def test_accounting_invariants(name):
+@pytest.mark.parametrize("name,params", ALL_STRATEGIES)
+def test_accounting_invariants(name, params):
     df = make_candles(900, seed=7)
-    res = run_backtest(df, build_strategy(name, "1d"), Costs(), RiskLimits(rebalance_threshold=0.05))
-    assert (res.exposure >= -1e-12).all() and (res.exposure <= 1 + 1e-9).all()
+    res = run_backtest(df, build_strategy(name, "1d", params), Costs(), RiskLimits(rebalance_threshold=0.05))
+    # Une vente à découvert perdante grossit pendant que le capital fond : son
+    # exposition dépasse -100 % entre deux rééquilibrages, sans dériver.
+    low = -1.5 if params.get("allow_short") else -1e-12
+    assert (res.exposure >= low).all() and (res.exposure <= 1 + 1e-9).all()
     assert (res.equity > 0).all()
     # Rejouer les ordres redonne le capital final.
     cash, qty = 10_000.0, 0.0
@@ -123,16 +138,20 @@ def test_accounting_invariants(name):
         else:
             cash += t.value - t.fee
             qty -= t.qty
-    assert cash >= -1e-6
     assert cash + qty * df["close"].iloc[-1] == pytest.approx(res.equity.iloc[-1], rel=1e-9)
+    if not params.get("allow_short"):
+        assert cash >= -1e-6 and qty >= -1e-12
 
 
-def test_strategies_trade_and_are_long_only():
+@pytest.mark.parametrize("name,params", ALL_STRATEGIES)
+def test_strategies_trade_within_limits(name, params):
     df = make_candles(900, seed=11)
-    for name in ("trend", "donchian"):
-        res = run_backtest(df, build_strategy(name, "1d"), Costs(), keep_signals=True)
-        assert len(res.trades) > 2, name
-        assert all(0 <= s.target_exposure <= 1 for s in res.signals)
+    res = run_backtest(df, build_strategy(name, "1d", params), Costs(), keep_signals=True)
+    assert len(res.trades) > 2, name
+    low = -1 if params.get("allow_short") else 0
+    assert all(low <= s.target_exposure <= 1 for s in res.signals)
+    if params.get("allow_short"):
+        assert any(s.target_exposure < 0 for s in res.signals), "jamais vendeur"
 
 
 def test_no_leverage_allowed():
@@ -162,3 +181,85 @@ def test_round_trips_pairs_entries_and_exits():
     rt = round_trips(trades)
     assert rt["pnl"].tolist() == [10, -20]
     assert rt["exit_reason"].tolist() == ["", "stop"]
+
+
+class FixedShort(Strategy):
+    """Vend à découvert à la première clôture, avec un stop fixe au-dessus."""
+
+    name = "fixed_short"
+    defaults = {"stop": 110.0}
+
+    @property
+    def warmup(self) -> int:
+        return 1
+
+    def prepare(self, df):
+        return df.copy()
+
+    def decide(self, row, ctx):
+        if ctx.stopped_out or ctx.memory.get("done"):
+            ctx.memory["done"] = True
+            return Signal(0.0, None, "fini")
+        return Signal(-1.0, self.params["stop"], "vente")
+
+
+def test_short_profits_when_price_falls():
+    df = frame([
+        (100, 101, 99, 100),
+        (100, 101, 95, 96),    # vente à découvert à 100
+        (96, 97, 89, 90),
+        (90, 91, 79, 80),
+    ])
+    res = run_backtest(df, FixedShort(stop=200.0), NO_COSTS, starting_cash=1000)
+    # 10 unités vendues à 100, valorisées à 80 : +200.
+    assert res.equity.iloc[-1] == pytest.approx(1200)
+    assert res.exposure.iloc[-1] == pytest.approx(-800 / 1200)
+
+
+def test_short_stop_and_gap():
+    df = frame([
+        (100, 101, 99, 100),
+        (100, 104, 99, 103),
+        (103, 112, 102, 111),  # le plus haut passe 110 : rachat à 110
+        (111, 112, 110, 111),
+    ])
+    res = run_backtest(df, FixedShort(stop=110.0), NO_COSTS, starting_cash=1000)
+    buys = res.trades[res.trades.side == "buy"]
+    assert buys["price"].iloc[0] == pytest.approx(110)
+    assert res.equity.iloc[-1] == pytest.approx(900)
+    gap = frame([
+        (100, 101, 99, 100),
+        (100, 104, 99, 103),
+        (120, 125, 118, 121),  # ouverture au-dessus du stop : rachat à 120
+        (121, 122, 120, 121),
+    ])
+    res = run_backtest(gap, FixedShort(stop=110.0), NO_COSTS, starting_cash=1000)
+    assert res.trades[res.trades.side == "buy"]["price"].iloc[0] == pytest.approx(120)
+    rt = round_trips(res.trades)
+    assert rt["side"].tolist() == ["vente"] and rt["pnl"].iloc[0] == pytest.approx(-200)
+
+
+def test_borrow_cost_is_charged_per_calendar_day():
+    rows = [(100, 100, 100, 100)] * 367
+    df = frame(rows)
+    res = run_backtest(df, FixedShort(stop=1e9), Costs(0, 0, short_rate=0.0365), starting_cash=1000)
+    # 1 000 de position courte, vendue à l'ouverture de la bougie 1 et tenue
+    # jusqu'à la clôture de la 366e : 366 jours facturés (le jour d'entrée est
+    # compté en entier, par prudence), à 3,65 %/an.
+    assert res.equity.iloc[-1] == pytest.approx(1000 - 1000 * 0.0365 * 366 / 365.25, rel=1e-6)
+
+
+def test_flip_from_long_to_short():
+    from tradebot.risk import plan_rebalance
+    limits = RiskLimits(rebalance_threshold=0.2, min_order_value=10)
+    assert plan_rebalance(-0.5, 1000, 800, limits) == pytest.approx(-1300)
+    assert plan_rebalance(0.5, 1000, -800, limits) == pytest.approx(1300)
+    assert plan_rebalance(-0.55, 1000, -500, limits) == 0  # écart de 5 % : rien
+
+
+def test_periods_per_year_detects_trading_days():
+    from tradebot.timeframes import infer_periods_per_year
+    weekdays = pd.bdate_range("2020-01-01", periods=300, tz="UTC")
+    every_day = pd.date_range("2020-01-01", periods=300, tz="UTC")
+    assert infer_periods_per_year(weekdays, "1d") == 252
+    assert infer_periods_per_year(every_day, "1d") == pytest.approx(365)

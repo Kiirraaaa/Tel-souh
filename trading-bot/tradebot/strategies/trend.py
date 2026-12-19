@@ -27,7 +27,6 @@ from typing import Mapping
 import pandas as pd
 
 from .. import indicators as ind
-from ..timeframes import periods_per_year
 from .base import Context, Signal, Strategy
 
 
@@ -72,7 +71,7 @@ class TrendStrategy(Strategy):
         out["ema_fast"] = ind.ema(df["close"], p["fast"])
         out["ema_slow"] = ind.ema(df["close"], p["slow"])
         out["atr"] = ind.atr(df, p["atr_period"])
-        out["vol"] = ind.realized_vol(df["close"], p["vol_lookback"], periods_per_year(self.timeframe))
+        out["vol"] = ind.realized_vol(df["close"], p["vol_lookback"], self.ppy(df))
         return out
 
     def decide(self, row: Mapping[str, float], ctx: Context) -> Signal:

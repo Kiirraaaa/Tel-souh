@@ -4,13 +4,18 @@ Déroulé de chaque bougie i, dans l'ordre où les choses arrivent vraiment :
 
 1. ouverture : exécution de l'ordre décidé à la clôture de i-1, au prix
    d'ouverture, plus le glissement (« slippage ») et les frais ;
-2. pendant la bougie : si le plus bas touche le stop, vente au stop (ou à
-   l'ouverture si le marché a ouvert en dessous : un stop ne protège pas d'un
-   trou de cotation) ;
-3. clôture : valorisation du portefeuille, puis la stratégie décide pour i+1
-   en ne voyant que la ligne i.
+2. pendant la bougie : si le stop est touché (plus bas pour une position
+   acheteuse, plus haut pour une vente à découvert), sortie au stop, ou à
+   l'ouverture si le marché a déjà sauté par-dessus : un stop ne protège pas
+   d'un trou de cotation ;
+3. clôture : frais de financement éventuels, valorisation du portefeuille,
+   puis la stratégie décide pour i+1 en ne voyant que la ligne i.
 
 Aucune décision n'utilise donc un prix qu'elle n'aurait pas connu.
+
+Les positions courtes (vente à découvert) ne servent qu'au labo et au
+backtest, pour le forex et les contrats où c'est l'usage ; le bot réel reste
+acheteur uniquement.
 """
 
 from __future__ import annotations
@@ -28,6 +33,24 @@ from .strategies.base import Context, Signal, Strategy
 class Costs:
     fee_rate: float = 0.004   # frais par ordre, en fraction du montant (0,40 %)
     slippage: float = 0.0005  # écart défavorable moyen entre prix visé et prix obtenu
+    # Coûts annuels de portage, en fraction de la valeur de la position :
+    # emprunt des titres vendus à découvert, ou « swap » du forex.
+    short_rate: float = 0.0
+    long_rate: float = 0.0
+
+
+# Hypothèses de coûts prudentes par classe d'actifs (à ajuster à votre courtier).
+COST_PRESETS: dict[str, Costs] = {
+    # Plateforme crypto, premier palier de frais, ordres au marché.
+    "crypto": Costs(fee_rate=0.004, slippage=0.0005),
+    # ETF américains très liquides : courtage ~0,02 %, demi-écart ~0,03 %,
+    # emprunt des titres ~1 %/an.
+    "etf": Costs(fee_rate=0.0002, slippage=0.0003, short_rate=0.01),
+    # Forex, paires majeures : écart de ~1 pip, commission, et un « swap »
+    # forfaitaire de 1 %/an dans les deux sens (en réalité il dépend du
+    # différentiel de taux et peut même rapporter).
+    "forex": Costs(fee_rate=0.00005, slippage=0.0001, short_rate=0.01, long_rate=0.01),
+}
 
 
 @dataclass
@@ -46,6 +69,12 @@ def simulate_buy(value: float, ref_price: float, costs: Costs) -> Fill:
     """Achat pour un montant total `value`, frais compris."""
     price = ref_price * (1 + costs.slippage)
     qty = value / (price * (1 + costs.fee_rate))
+    return Fill("buy", qty, price, qty * price * costs.fee_rate)
+
+
+def simulate_buy_qty(qty: float, ref_price: float, costs: Costs) -> Fill:
+    """Achat d'une quantité donnée (rachat d'une vente à découvert)."""
+    price = ref_price * (1 + costs.slippage)
     return Fill("buy", qty, price, qty * price * costs.fee_rate)
 
 
@@ -83,7 +112,10 @@ def run_backtest(
     limits: RiskLimits | None = None,
     starting_cash: float = 10_000.0,
     keep_signals: bool = False,
+    start_at: pd.Timestamp | None = None,
 ) -> BacktestResult:
+    """`start_at` : première date où la stratégie a le droit d'agir (les
+    bougies précédentes ne servent qu'à calculer ses indicateurs)."""
     costs = costs or Costs()
     limits = limits or RiskLimits()
     data = strategy.prepare(df)
@@ -94,10 +126,16 @@ def run_backtest(
         )
 
     opens = data["open"].to_numpy()
+    highs = data["high"].to_numpy()
     lows = data["low"].to_numpy()
     closes = data["close"].to_numpy()
     rows = data.to_dict("records")
     index = data.index
+    # Durée de chaque bougie en années, pour le portage (un week-end compte
+    # trois jours, comme le « rollover » du forex).
+    # (Calcul en secondes : pandas 3 ne stocke plus forcément les dates en ns.)
+    elapsed = (index - index[0]).total_seconds().to_numpy()
+    years = np.diff(elapsed, prepend=0.0) / (365.25 * 86_400)
 
     cash, qty = float(starting_cash), 0.0
     stop: float | None = None
@@ -108,6 +146,10 @@ def run_backtest(
     trades: list[dict] = []
     signals: list[Signal] = []
     start = strategy.warmup - 1  # première clôture où l'on décide
+    if start_at is not None:
+        start = max(start, int(np.searchsorted(index, pd.Timestamp(start_at))))
+    if start >= n - 1:
+        raise ValueError("Aucune bougie après la date de départ demandée")
 
     def record(i: int, fill: Fill, reason: str) -> None:
         trades.append(
@@ -122,28 +164,62 @@ def run_backtest(
             }
         )
 
+    def dust(q: float, price: float, eq: float) -> bool:
+        return abs(q) * price < 1e-9 * max(eq, 1.0)
+
     for i in range(n):
-        o, lo, c = opens[i], lows[i], closes[i]
+        o, hi, lo, c = opens[i], highs[i], lows[i], closes[i]
         stopped = False
 
         # 1. Ordre décidé à la clôture précédente, exécuté à l'ouverture.
         if pending is not None:
+            target = pending.target_exposure
             eq_open = cash + qty * o
-            delta = plan_rebalance(pending.target_exposure, eq_open, qty * o, limits)
-            if delta > 0:
+            delta = plan_rebalance(target, eq_open, qty * o, limits)
+            if delta > 0 and qty < 0:
+                # Rachat d'une vente à découvert (en totalité si l'on sort ou
+                # si l'on se retourne à l'achat).
+                cover = -qty if target >= 0 else min(-qty, delta / o)
+                fill = simulate_buy_qty(cover, o, costs)
+                cash -= fill.value + fill.fee
+                qty += fill.qty
+                if dust(qty, o, eq_open):
+                    qty = 0.0
+                record(i, fill, pending.reason)
+                if target > 0 and qty == 0.0:
+                    value = min(target * cash, cash)
+                    if value >= limits.min_order_value:
+                        fill = simulate_buy(value, o, costs)
+                        cash -= fill.value + fill.fee
+                        qty += fill.qty
+                        record(i, fill, pending.reason)
+            elif delta > 0:
                 fill = simulate_buy(min(delta, cash), o, costs)
                 cash -= fill.value + fill.fee
                 qty += fill.qty
                 record(i, fill, pending.reason)
-            elif delta < 0:
-                sell_qty = qty if pending.target_exposure == 0 else min(qty, -delta / o)
+            elif delta < 0 and qty > 0:
+                sell_qty = qty if target <= 0 else min(qty, -delta / o)
                 fill = simulate_sell(sell_qty, o, costs)
                 cash += fill.value - fill.fee
                 qty -= fill.qty
-                if qty * o < 1e-9 * max(eq_open, 1.0):
+                if dust(qty, o, eq_open):
                     qty = 0.0
                 record(i, fill, pending.reason)
-            stop = pending.stop_price if qty > 0 else None
+                if target < 0 and qty == 0.0:
+                    short_value = -target * cash
+                    if short_value >= limits.min_order_value:
+                        fill = simulate_sell(short_value / o, o, costs)
+                        cash += fill.value - fill.fee
+                        qty -= fill.qty
+                        record(i, fill, pending.reason)
+            elif delta < 0:
+                # Ouverture ou renforcement d'une vente à découvert.
+                fill = simulate_sell(-delta / o, o, costs)
+                cash += fill.value - fill.fee
+                qty -= fill.qty
+                record(i, fill, pending.reason)
+            stop = pending.stop_price if qty != 0 else None
 
         # 2. Stop touché pendant la bougie.
         if qty > 0 and stop is not None and lo <= stop:
@@ -153,12 +229,24 @@ def run_backtest(
             stop = None
             stopped = True
             record(i, fill, "stop déclenché")
+        elif qty < 0 and stop is not None and hi >= stop:
+            fill = simulate_buy_qty(-qty, max(o, stop), costs)
+            cash -= fill.value + fill.fee
+            qty = 0.0
+            stop = None
+            stopped = True
+            record(i, fill, "stop déclenché")
 
-        # 3. Clôture : valorisation puis décision pour la bougie suivante.
+        # 3. Portage, valorisation, puis décision pour la bougie suivante.
+        if qty > 0 and costs.long_rate:
+            cash -= qty * c * costs.long_rate * years[i]
+        elif qty < 0 and costs.short_rate:
+            cash -= -qty * c * costs.short_rate * years[i]
         equity[i] = cash + qty * c
         exposure[i] = (qty * c) / equity[i] if equity[i] > 0 else 0.0
         if i >= start:
-            pending = strategy.decide(rows[i], Context(qty > 0, stopped, memory))
+            ctx = Context(qty != 0, stopped, memory, position=int(np.sign(qty)))
+            pending = strategy.decide(rows[i], ctx)
             if keep_signals:
                 signals.append(pending)
         else:

@@ -19,3 +19,18 @@ def timeframe_ms(timeframe: str) -> int:
 def periods_per_year(timeframe: str) -> float:
     """Nombre de bougies par an, pour annualiser rendement et volatilité."""
     return YEAR_MS / timeframe_ms(timeframe)
+
+
+def infer_periods_per_year(index, timeframe: str = "1d") -> float:
+    """Bougies par an d'après les données : 252 pour des bougies journalières
+    sans week-end (actions, forex), 365 pour la crypto ouverte tous les jours.
+
+    Ne dépend que des jours de la semaine présents, pas des prix : la valeur
+    ne change pas quand on tronque l'historique (pas de regard vers l'avant).
+    """
+    base = periods_per_year(timeframe)
+    if timeframe_ms(timeframe) == 86_400_000 and len(index) > 10:
+        weekend_share = float((index.day_of_week >= 5).mean())
+        if weekend_share < 0.01:
+            return 252.0
+    return base

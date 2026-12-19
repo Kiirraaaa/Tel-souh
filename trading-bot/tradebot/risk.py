@@ -40,20 +40,26 @@ def plan_rebalance(
 ) -> float:
     """Montant à acheter (> 0) ou à vendre (< 0), en devise de cotation ; 0 = rien.
 
-    * position nulle et cible > 0 : entrée complète ;
+    `target_exposure` va de -1 (100 % vendu à découvert) à 1 (100 % investi) ;
+    `position_value` est négative pour une position courte.
+
+    * position nulle et cible non nulle : entrée complète ;
     * cible nulle : sortie complète, quel que soit le montant ;
+    * changement de sens (acheteur <-> vendeur) : sortie puis entrée complètes ;
     * sinon, ajustement seulement si l'écart dépasse `rebalance_threshold`.
     """
     if equity <= 0:
         return 0.0
-    target_exposure = max(0.0, min(1.0, target_exposure))
+    target_exposure = max(-1.0, min(1.0, target_exposure))
     target_value = target_exposure * equity
     delta = target_value - position_value
 
     if target_exposure == 0.0:
-        return -position_value if position_value > 0 else 0.0
-    if position_value <= 0:
-        return delta if delta >= limits.min_order_value else 0.0
+        return -position_value if position_value != 0 else 0.0
+    if position_value == 0 or (position_value > 0) != (target_exposure > 0):
+        if abs(target_value) >= limits.min_order_value:
+            return delta
+        return -position_value if position_value != 0 else 0.0
     if abs(delta) / equity < limits.rebalance_threshold:
         return 0.0
     if abs(delta) < limits.min_order_value:

@@ -5,13 +5,14 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import yaml
 
-from .backtest import Costs, run_backtest
+from .backtest import COST_PRESETS, Costs, run_backtest
 from .config import Config, live_confirmed, load_config, load_dotenv, LIVE_CONFIRM_ENV
 from .data import check_gaps, download_binance, fetch_ccxt, load_csv, save_csv
 from .metrics import comparison_table, summarize
@@ -74,7 +75,7 @@ def _load_data(args) -> tuple[pd.DataFrame, str]:
         df = df[df.index <= pd.Timestamp(args.end, tz="UTC")]
     tf = args.timeframe or infer_timeframe(df)
     gaps = check_gaps(df, tf)
-    if gaps:
+    if gaps and gaps < 0.05 * len(df):  # au-delà, marché fermé le week-end (actions, forex)
         log.warning("%d bougie(s) manquante(s) dans les données", gaps)
     return df, tf
 
@@ -85,9 +86,11 @@ def _settings(args) -> tuple[str, dict[str, Any], Costs, RiskLimits, float]:
     name = args.strategy or cfg.strategy.name
     params = dict(cfg.strategy.params) if name == cfg.strategy.name else {}
     params.update(parse_params(getattr(args, "param", None)))
-    costs = Costs(
-        fee_rate=args.fee if args.fee is not None else cfg.costs.fee_rate,
-        slippage=args.slippage if args.slippage is not None else cfg.costs.slippage,
+    base = COST_PRESETS[args.costs] if getattr(args, "costs", None) else cfg.costs
+    costs = replace(
+        base,
+        fee_rate=args.fee if args.fee is not None else base.fee_rate,
+        slippage=args.slippage if args.slippage is not None else base.slippage,
     )
     capital = args.capital if getattr(args, "capital", None) else 10_000.0
     return name, params, costs, cfg.risk, capital
@@ -98,17 +101,22 @@ def _settings(args) -> tuple[str, dict[str, Any], Costs, RiskLimits, float]:
 def cmd_download(args) -> int:
     if args.source == "binance":
         df = download_binance(args.symbol, args.timeframe, args.start, args.end, cache_dir=args.cache)
-    else:
+    elif args.source == "ccxt":
         from .broker import make_exchange
 
         exchange = make_exchange(args.exchange)
         since = pd.Timestamp(args.start + "-01", tz="UTC").to_pydatetime()
         df = fetch_ccxt(exchange, args.symbol, args.timeframe, since=since)
+    else:
+        from .sources import download
+
+        df = download(args.source, args.symbol, start=args.start + "-01" if len(args.start) == 7 else args.start)
     save_csv(df, args.out)
     print(f"{len(df)} bougies, du {df.index[0]:%Y-%m-%d} au {df.index[-1]:%Y-%m-%d} -> {args.out}")
-    gaps = check_gaps(df, args.timeframe)
-    if gaps:
-        print(f"Attention : {gaps} bougie(s) manquante(s)")
+    if args.source in ("binance", "ccxt"):  # marchés ouverts 24 h/24 : pas de trou attendu
+        gaps = check_gaps(df, args.timeframe)
+        if gaps:
+            print(f"Attention : {gaps} bougie(s) manquante(s)")
     return 0
 
 
@@ -178,6 +186,43 @@ def cmd_walkforward(args) -> int:
         "achat-conserv.": summarize(wf.benchmark_equity, tf),
     }))
     print("\nSeules les périodes de test (jamais vues lors du choix des paramètres) sont comptées.")
+    return 0
+
+
+def cmd_lab(args) -> int:
+    from .lab import load_lab, run_lab, text_summary
+
+    lab = load_lab(args.config)
+    print(f"Labo virtuel : {len(lab.bots)} bots")
+    res = run_lab(lab, simulate=False if args.no_simulate else None)
+    print()
+    print(text_summary(res))
+    from .lab_report import render_lab
+    from .report import write_report
+
+    path = write_report(args.report or lab.base_dir / lab.report, render_lab(res))
+    print(f"\nTableau de bord -> {path}")
+    return 0
+
+
+def cmd_simulate(args) -> int:
+    from .virtual import simulate
+
+    df, tf = _load_data(args)
+    name, params, costs, limits, capital = _settings(args)
+    start = pd.Timestamp(args.from_date, tz="UTC") if args.from_date else None
+    sim = simulate(df, name, params, costs, limits, args.state_dir, capital=capital,
+                   symbol=args.symbol, timeframe=tf, start=start)
+    eq = sim.equity
+    stats = summarize(eq, tf)
+    print(f"Le vrai bot ({name}) sur la plateforme virtuelle : {args.symbol}, "
+          f"du {eq.index[0]:%Y-%m-%d} au {eq.index[-1]:%Y-%m-%d}")
+    print(f"{len(sim.journal)} ordres exécutés, {sim.stops_placed} stops posés chez la plateforme")
+    if sim.halted:
+        print(f"Bot arrêté par sécurité : {sim.halted}")
+    print()
+    print(comparison_table({"bot virtuel": stats}))
+    print(f"\nJournal des ordres et état -> {args.state_dir}")
     return 0
 
 
@@ -299,15 +344,16 @@ def cmd_reset_halt(args) -> int:
 # --------------------------------------------------------------------------- #
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="tradebot", description="Bot de trading crypto spot, long uniquement.")
+    p = argparse.ArgumentParser(prog="tradebot", description="Bot de trading : crypto au comptant (papier ou réel), plus un labo virtuel multi-actifs.")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="command", required=True)
 
     d = sub.add_parser("download", help="télécharger un historique de bougies")
-    d.add_argument("--source", choices=["binance", "ccxt"], default="binance")
-    d.add_argument("--symbol", default="BTCUSDT", help="BTCUSDT (binance) ou BTC/USD (ccxt)")
+    d.add_argument("--source", choices=["binance", "ccxt", "etf", "yahoo", "fx"], default="binance",
+                   help="binance/ccxt : crypto ; etf/yahoo : actions et ETF ; fx : forex (Réserve fédérale)")
+    d.add_argument("--symbol", default="BTCUSDT", help="BTCUSDT (binance), BTC/USD (ccxt), SPY (etf/yahoo), EURUSD (fx)")
     d.add_argument("--timeframe", default="1d")
-    d.add_argument("--start", default="2018-01", help="AAAA-MM")
+    d.add_argument("--start", default="2005-01", help="AAAA-MM")
     d.add_argument("--end", default=None, help="AAAA-MM")
     d.add_argument("--exchange", default="kraken", help="plateforme ccxt (source ccxt)")
     d.add_argument("--cache", default="data/raw")
@@ -322,6 +368,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--timeframe", help="déduite des données par défaut")
         sp.add_argument("--fee", type=float, help="frais par ordre, ex. 0.004 pour 0,40 %%")
         sp.add_argument("--slippage", type=float)
+        sp.add_argument("--costs", choices=sorted(COST_PRESETS),
+                        help="modèle de coûts d'une classe d'actifs (frais, glissement, portage)")
         sp.add_argument("--start", help="date de début AAAA-MM-JJ")
         sp.add_argument("--end", help="date de fin AAAA-MM-JJ")
 
@@ -345,6 +393,20 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--test", type=int, default=365, help="bougies de test")
     w.add_argument("--objective", default="sharpe", choices=["sharpe", "sortino", "calmar", "cagr"])
     w.set_defaults(func=cmd_walkforward)
+
+    lb = sub.add_parser("lab", help="labo virtuel : plusieurs bots, tournoi de stratégies, portefeuille")
+    lb.add_argument("--config", default="lab.yaml")
+    lb.add_argument("--report", help="fichier HTML du tableau de bord")
+    lb.add_argument("--no-simulate", action="store_true", help="sans rejouer le vrai bot sur la plateforme virtuelle")
+    lb.set_defaults(func=cmd_lab)
+
+    sm = sub.add_parser("simulate", help="faire tourner le vrai bot sur une plateforme virtuelle (historique rejoué)")
+    data_args(sm)
+    sm.add_argument("--symbol", default="BTC/USD", help="paire au format BASE/COTATION")
+    sm.add_argument("--capital", type=float, default=10_000.0)
+    sm.add_argument("--from", dest="from_date", help="date à laquelle le bot démarre (AAAA-MM-JJ)")
+    sm.add_argument("--state-dir", default="state/virtuel", help="dossier de l'état et du journal simulés")
+    sm.set_defaults(func=cmd_simulate)
 
     r = sub.add_parser("run", help="lancer le bot (papier ou réel selon config.yaml)")
     r.add_argument("--config", required=True)

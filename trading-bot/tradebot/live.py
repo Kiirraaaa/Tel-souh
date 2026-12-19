@@ -201,7 +201,8 @@ class Trader:
         # 4. Décision.
         prepared = self.strategy.prepare(candles)
         row = prepared.iloc[-1].to_dict()
-        signal = self.strategy.decide(row, Context(state.qty > 0, stopped, state.memory))
+        signal = self.strategy.decide(row, Context(state.qty > 0, stopped, state.memory,
+                                                    position=1 if state.qty > 0 else 0))
         report.messages.append(f"Signal : exposition {signal.target_exposure:.0%} — {signal.reason}")
 
         # 5. Ordre.

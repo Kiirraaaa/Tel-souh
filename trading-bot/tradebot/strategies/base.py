@@ -21,6 +21,8 @@ from typing import Any, Mapping
 
 import pandas as pd
 
+from ..timeframes import infer_periods_per_year
+
 
 @dataclass
 class Signal:
@@ -39,6 +41,12 @@ class Context:
     # Mémoire propre à la stratégie, conservée d'une bougie à l'autre (et
     # enregistrée sur disque en mode papier/réel).
     memory: dict[str, Any] = field(default_factory=dict)
+    # Sens de la position : 1 acheteur, -1 vendeur à découvert, 0 aucune.
+    position: int = 0
+
+    def __post_init__(self) -> None:
+        if self.position == 0 and self.in_position:
+            self.position = 1
 
 
 class Strategy(ABC):
@@ -55,6 +63,14 @@ class Strategy(ABC):
 
     def validate(self) -> None:
         """Vérifie les paramètres ; à surcharger."""
+
+    @property
+    def allows_short(self) -> bool:
+        return bool(self.params.get("allow_short", False))
+
+    def ppy(self, df: pd.DataFrame) -> float:
+        """Bougies par an (252 pour les actions et le forex, 365 pour la crypto)."""
+        return infer_periods_per_year(df.index, self.timeframe)
 
     @property
     @abstractmethod

@@ -68,7 +68,12 @@ class Config:
         if "/" not in self.exchange.symbol:
             raise ValueError("symbol au format ccxt, ex. BTC/USD")
         self.risk.validate()
-        build_strategy(self.strategy.name, self.exchange.timeframe, self.strategy.params)
+        strategy = build_strategy(self.strategy.name, self.exchange.timeframe, self.strategy.params)
+        if strategy.allows_short:
+            raise ValueError(
+                "allow_short : la vente à découvert n'existe que dans le labo et le backtest ; "
+                "le bot papier/réel achète uniquement (crypto au comptant)"
+            )
 
     @property
     def base(self) -> str:

@@ -2,6 +2,7 @@ import io
 import zipfile
 from datetime import datetime, timezone
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -66,3 +67,42 @@ def test_config_rejects_unknown_keys(tmp_path):
 def test_param_parsing():
     assert parse_params(["entry=55", "target_vol=0.4"]) == {"entry": 55, "target_vol": 0.4}
     assert parse_grid(["entry=20,55"]) == {"entry": [20, 55]}
+
+
+def test_live_config_refuses_short_selling(tmp_path):
+    p = tmp_path / "c.yaml"
+    p.write_text("mode: paper\nstrategy:\n  name: tsmom\n  params:\n    allow_short: true\n")
+    with pytest.raises(ValueError, match="découvert"):
+        load_config(p)
+
+
+def test_fx_candles_from_closes():
+    from tradebot.sources import fx_from_closes
+    idx = pd.bdate_range("2024-01-01", periods=4, tz="UTC")
+    df = fx_from_closes(pd.Series([1.10, 1.12, 1.09, 1.11], index=idx))
+    assert df["open"].tolist() == [1.10, 1.10, 1.12, 1.09]
+    assert (df["high"] >= df[["open", "close"]].max(axis=1)).all()
+    assert (df["low"] <= df[["open", "close"]].min(axis=1)).all()
+
+
+def test_etf_mirrors_are_stitched_on_one_scale(monkeypatch):
+    from tradebot import sources
+    days = pd.bdate_range("2014-06-02", periods=400)
+    price = 100 * np.cumprod(1 + np.random.default_rng(0).normal(0, 0.01, len(days)))
+    # Copie ancienne : ajustement différent (facteur 0,8), mêmes rendements.
+    old = pd.DataFrame({"Date": days.strftime("%Y-%m-%d"), "Open": price, "High": price * 1.01,
+                        "Low": price * 0.99, "Close": price, "Adj Close": price * 0.8, "Volume": 1})
+    recent_days = days[200:]
+    rp = price[200:]
+    recent = pd.DataFrame({"date": recent_days.strftime("%Y-%m-%d"), "open": rp, "high": rp * 1.01,
+                           "low": rp * 0.99, "close": rp, "adj_close": rp, "volume": 1})
+    files = {"long": old.to_csv(index=False).encode(), "recent": recent.to_csv(index=False).encode()}
+    monkeypatch.setattr(sources, "_get", lambda url: files["long" if "purged" in url else "recent"])
+    df = sources.download_etf_mirror("spy")
+    assert len(df) == len(days)
+    assert df["close"].to_numpy() == pytest.approx(price, rel=1e-9)
+    # Copies divergentes : refus plutôt que des données fausses.
+    bad = recent.assign(close=recent["close"] * np.r_[1.0, np.full(len(recent) - 1, 1.02)])
+    files["recent"] = bad.assign(adj_close=bad["close"]).to_csv(index=False).encode()
+    with pytest.raises(RuntimeError, match="divergent"):
+        sources.download_etf_mirror("spy")

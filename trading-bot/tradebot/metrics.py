@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from .timeframes import periods_per_year
+from .timeframes import infer_periods_per_year
 
 
 def max_drawdown(equity: pd.Series) -> float:
@@ -16,30 +16,33 @@ def max_drawdown(equity: pd.Series) -> float:
 
 
 def round_trips(trades: pd.DataFrame) -> pd.DataFrame:
-    """Regroupe les ordres en allers-retours (de l'entrée à la sortie complète)."""
+    """Regroupe les ordres en allers-retours, de l'ouverture d'une position
+    (achat ou vente à découvert) à son retour à zéro."""
     out = []
-    qty, cost, proceeds, start = 0.0, 0.0, 0.0, None
+    pos, flows, notional, peak, start, side = 0.0, 0.0, 0.0, 0.0, None, 0
     for t in trades.itertuples(index=False):
-        if t.side == "buy":
-            if qty <= 0:
-                start, cost, proceeds = t.time, 0.0, 0.0
-            qty += t.qty
-            cost += t.value + t.fee
-        else:
-            qty -= t.qty
-            proceeds += t.value - t.fee
-            if qty <= 1e-12 and start is not None:
-                out.append(
-                    {
-                        "entry": start,
-                        "exit": t.time,
-                        "pnl": proceeds - cost,
-                        "return": proceeds / cost - 1 if cost else 0.0,
-                        "exit_reason": t.reason,
-                    }
-                )
-                qty, start = 0.0, None
-    return pd.DataFrame(out, columns=["entry", "exit", "pnl", "return", "exit_reason"])
+        signed = t.qty if t.side == "buy" else -t.qty
+        if start is None:
+            start, flows, notional, peak = t.time, 0.0, 0.0, 0.0
+            side = 1 if signed > 0 else -1
+        flows += -(t.value + t.fee) if t.side == "buy" else t.value - t.fee
+        if abs(pos + signed) > abs(pos):
+            notional += t.value
+        pos += signed
+        peak = max(peak, abs(pos))
+        if abs(pos) <= 1e-9 * max(peak, 1e-12):
+            out.append(
+                {
+                    "entry": start,
+                    "exit": t.time,
+                    "side": "achat" if side > 0 else "vente",
+                    "pnl": flows,
+                    "return": flows / notional if notional else 0.0,
+                    "exit_reason": t.reason,
+                }
+            )
+            pos, start = 0.0, None
+    return pd.DataFrame(out, columns=["entry", "exit", "side", "pnl", "return", "exit_reason"])
 
 
 def summarize(equity: pd.Series, timeframe: str, trades: pd.DataFrame | None = None,
@@ -48,7 +51,7 @@ def summarize(equity: pd.Series, timeframe: str, trades: pd.DataFrame | None = N
     equity = equity.dropna()
     if len(equity) < 2:
         return {}
-    ppy = periods_per_year(timeframe)
+    ppy = infer_periods_per_year(equity.index, timeframe or "1d")
     rets = equity.pct_change().dropna()
     years = (equity.index[-1] - equity.index[0]).total_seconds() / (365.25 * 86400)
     total = equity.iloc[-1] / equity.iloc[0] - 1
@@ -68,11 +71,16 @@ def summarize(equity: pd.Series, timeframe: str, trades: pd.DataFrame | None = N
     }
     if exposure is not None:
         exp = exposure.loc[equity.index]
-        stats["time_in_market"] = float((exp > 0).mean())
-        stats["avg_exposure"] = float(exp.mean())
+        # En valeur absolue : une vente à découvert est aussi « en position ».
+        stats["time_in_market"] = float((exp.abs() > 1e-9).mean())
+        stats["avg_exposure"] = float(exp.abs().mean())
     if trades is not None:
-        trades = trades[trades["time"] >= equity.index[0]]
+        # Allers-retours reconstitués sur tous les ordres fournis (une
+        # position ouverte avant la fenêtre reste entière), puis gardés
+        # s'ils se terminent dans la fenêtre.
         rt = round_trips(trades)
+        rt = rt[(rt["exit"] > equity.index[0]) & (rt["exit"] <= equity.index[-1])]
+        trades = trades[(trades["time"] > equity.index[0]) & (trades["time"] <= equity.index[-1])]
         wins = rt[rt["pnl"] > 0]
         losses = rt[rt["pnl"] <= 0]
         gross_loss = -losses["pnl"].sum()

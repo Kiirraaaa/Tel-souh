@@ -239,3 +239,53 @@ def test_dust_left_after_exit_is_not_a_position(tmp_path):
             assert trader.store.load().qty == 0.0
             assert ex.fetch_balance()["total"]["BTC"] > 0  # le reliquat reste bien sur le compte
     assert signal_exits > 0
+
+
+def test_virtual_exchange_triggers_stop_while_bot_is_away():
+    from tradebot.virtual import VirtualExchange
+    idx = pd.date_range("2024-01-01", periods=4, freq="1D", tz="UTC")
+    candles = pd.DataFrame({"open": [100, 100, 90, 80], "high": [101, 101, 91, 81],
+                            "low": [99, 95, 85, 79], "close": [100, 92, 88, 80], "volume": 1.0}, index=idx)
+    ex = VirtualExchange(candles, cash=1000, fee_rate=0.0, slippage=0.01)
+    ex.load_markets()
+    ex.set_time(close_time(candles, 0))
+    buy = ex.create_order("BTC/USD", "market", "buy", 5)
+    assert buy["average"] == pytest.approx(101)  # ouverture de la bougie 1 + 1 % de glissement
+    ex.create_order("BTC/USD", "market", "sell", 5, None, {"stopLossPrice": 96})
+    assert ex.fetch_balance()["used"]["BTC"] == 5
+    # Personne ne regarde pendant deux jours : le stop part tout seul pendant
+    # la bougie 1 (plus bas 95), exécuté à 96 moins le glissement.
+    ex.set_time(close_time(candles, 2))
+    stop = next(o for o in ex.orders.values() if o["type"] == "stop")
+    assert stop["status"] == "closed" and stop["average"] == pytest.approx(96 * 0.99)
+    assert ex.fetch_balance()["total"]["BTC"] == 0
+    # Trou de cotation : un stop à 95 posé avant une ouverture à 90 part à 90.
+    ex2 = VirtualExchange(candles, cash=1000, fee_rate=0.0)
+    ex2.load_markets()
+    ex2.set_time(close_time(candles, 0))
+    ex2.create_order("BTC/USD", "market", "buy", 5)
+    ex2.set_time(close_time(candles, 1))
+    ex2.create_order("BTC/USD", "market", "sell", 5, None, {"stopLossPrice": 95})
+    ex2.set_time(close_time(candles, 2))
+    assert next(o for o in ex2.orders.values() if o["type"] == "stop")["average"] == pytest.approx(90)
+
+
+def test_real_bot_on_virtual_exchange_matches_backtest(tmp_path):
+    """Le bot réel (LiveBroker, stops chez la plateforme) rejoué sur la
+    plateforme virtuelle prend les mêmes décisions que le backtest."""
+    from tradebot.virtual import simulate
+    candles = make_candles(600, seed=5)
+    costs = Costs(fee_rate=0.001, slippage=0.0005)
+    limits = RiskLimits(max_drawdown_halt=1.0, min_order_value=10.0)
+    sim = simulate(candles, "donchian", {}, costs, limits, tmp_path / "sim", capital=10_000.0)
+    bt = run_backtest(candles, build_strategy("donchian", "1d"), costs, limits, starting_cash=10_000.0)
+    expected = bt.trades[bt.trades.time <= candles.index[-2]]
+    assert sim.halted is None and sim.stops_placed > 5
+    assert sim.journal["side"].tolist() == expected["side"].tolist()
+    assert sim.journal["reason"].tolist() == expected["reason"].tolist()
+    # Seul écart : la marge de 0,2 % que le bot réel garde pour les frais.
+    final_bt = bt.equity.iloc[-2]
+    assert sim.equity.iloc[-1] == pytest.approx(final_bt, rel=0.01)
+    bal = sim.exchange.fetch_balance()["total"]
+    state = StateStore(tmp_path / "sim").load()
+    assert bal["BTC"] == pytest.approx(state.qty, abs=1e-8) and bal["USD"] == pytest.approx(state.cash, rel=1e-9)
