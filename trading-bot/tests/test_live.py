@@ -31,14 +31,15 @@ def make_cfg(tmp_path, mode="paper", strategy="donchian", **risk):
     )
 
 
-def make_trader(tmp_path, candles, mode="paper", strategy="donchian", **risk):
+def make_trader(tmp_path, candles, mode="paper", strategy="donchian", kraken_like=False, **risk):
     cfg = make_cfg(tmp_path, mode, strategy, **risk)
-    ex = FakeExchange(candles, fee_rate=COSTS.fee_rate)
+    ex = FakeExchange(candles, fee_rate=COSTS.fee_rate, kraken_like=kraken_like)
     ex.load_markets()
     if mode == "paper":
         broker = PaperBroker(ex, "BTC/USD", "1d", COSTS)
     else:
-        broker = LiveBroker(ex, "BTC/USD", "1d", COSTS, fill_timeout=1)
+        broker = LiveBroker(ex, "BTC/USD", "1d", COSTS, fill_timeout=1, resolve_delays=(0.0,))
+    broker.sleep = lambda s: None  # pas d'attente réelle dans les tests
     strat = build_strategy(strategy, "1d")
     return Trader(cfg, broker, strat, StateStore(cfg.state_dir), NullNotifier()), ex, strat
 
@@ -126,7 +127,10 @@ def test_live_places_and_follows_exchange_stop(tmp_path):
     assert sum(o["status"] == "open" for o in ex.orders.values()) <= 1
 
 
-def test_network_error_on_order_halts_instead_of_retrying(tmp_path):
+def test_network_error_before_order_reaches_exchange_is_not_resent_blindly(tmp_path):
+    """Erreur réseau à l'envoi : l'ordre est noté « en suspens », aucun autre
+    ne part ; au cycle suivant, introuvable chez la plateforme, il est
+    abandonné et le bot reprend : un seul achat au final."""
     candles = make_candles(300, seed=5)
     trader, ex, _ = make_trader(tmp_path, candles, mode="live", strategy="buy_hold")
     now = close_time(candles, 100)
@@ -135,12 +139,17 @@ def test_network_error_on_order_halts_instead_of_retrying(tmp_path):
     with pytest.raises(OrderUncertain):
         trader.run_cycle(now)
     state = trader.store.load()
-    assert state.halted and "incertain" in state.halt_reason
-    market_orders = [o for o in ex.created if "stopLossPrice" not in o]
-    assert len(market_orders) == 1  # une seule tentative, pas de renvoi
+    assert state.pending and state.pending["side"] == "buy" and not state.halted
+    assert state.qty == 0 and ex.fetch_balance()["total"]["BTC"] == 0
     later = close_time(candles, 101)
     ex.set_time(later)
-    assert trader.run_cycle(later).action == "arrêté"
+    report = trader.run_cycle(later)
+    assert report.action == "achat"
+    state = trader.store.load()
+    assert state.pending is None
+    executed = [o for o in ex.orders.values() if o["type"] == "market"]
+    assert len(executed) == 1
+    assert ex.fetch_balance()["total"]["BTC"] == pytest.approx(state.qty, abs=1e-9)
 
 
 def test_reconcile_detects_missing_coins(tmp_path):
@@ -220,12 +229,14 @@ def test_dust_left_after_exit_is_not_a_position(tmp_path):
     croire à la stratégie qu'elle est encore investie."""
     candles = make_candles(600, seed=5)
     trader, ex, strat = make_trader(tmp_path, candles, mode="live", strategy="trend", min_order_value=5.0)
-    real_order = trader.broker._market_order
+    real_execute = trader.broker.execute
 
-    def sell_almost_all(side, amount):
-        return real_order(side, amount * 0.99999 if side == "sell" else amount)
+    def sell_almost_all(plan, client_id):
+        if plan.side == "sell":
+            plan.amount = float(ex.amount_to_precision("BTC/USD", plan.amount * 0.99999))
+        return real_execute(plan, client_id)
 
-    trader.broker._market_order = sell_almost_all
+    trader.broker.execute = sell_almost_all
     signal_exits = 0
     for i in range(strat.warmup - 1, len(candles) - 1):
         now = close_time(candles, i)
@@ -287,5 +298,5 @@ def test_real_bot_on_virtual_exchange_matches_backtest(tmp_path):
     final_bt = bt.equity.iloc[-2]
     assert sim.equity.iloc[-1] == pytest.approx(final_bt, rel=0.01)
     bal = sim.exchange.fetch_balance()["total"]
-    state = StateStore(tmp_path / "sim").load()
+    state = StateStore(tmp_path / "sim", simulation=True).load()
     assert bal["BTC"] == pytest.approx(state.qty, abs=1e-8) and bal["USD"] == pytest.approx(state.cash, rel=1e-9)

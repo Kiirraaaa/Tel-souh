@@ -26,6 +26,9 @@ class ExchangeConfig:
     api_secret_env: str = "TRADEBOT_API_SECRET"
     sandbox: bool = False
     options: dict[str, Any] = field(default_factory=dict)
+    # Stops posés chez la plateforme : auto (oui sur les plateformes testées
+    # avec le bot, sinon stop vérifié à chaque bougie), on (forcer), off.
+    exchange_stops: str = "auto"
 
 
 @dataclass
@@ -67,6 +70,13 @@ class Config:
         timeframe_ms(self.exchange.timeframe)
         if "/" not in self.exchange.symbol:
             raise ValueError("symbol au format ccxt, ex. BTC/USD")
+        if ":" in self.exchange.symbol:
+            raise ValueError(
+                f"{self.exchange.symbol} est un contrat dérivé (format BASE/COTATION:RÈGLEMENT) : "
+                "le bot n'achète qu'au comptant, sans levier (ex. BTC/USD)"
+            )
+        if self.exchange.exchange_stops not in ("auto", "on", "off"):
+            raise ValueError("exchange.exchange_stops doit valoir auto, on ou off")
         self.risk.validate()
         strategy = build_strategy(self.strategy.name, self.exchange.timeframe, self.strategy.params)
         if strategy.allows_short:

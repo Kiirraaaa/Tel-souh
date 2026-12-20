@@ -38,9 +38,9 @@ class FakeExchange(VirtualExchange):
     """La plateforme virtuelle du labo, sans glissement, pour les tests."""
 
     def __init__(self, candles: pd.DataFrame, timeframe: str = "1d", cash: float = 10_000.0,
-                 fee_rate: float = 0.001, base: str = "BTC", quote: str = "USD") -> None:
+                 fee_rate: float = 0.001, base: str = "BTC", quote: str = "USD", kraken_like: bool = False) -> None:
         super().__init__(candles, timeframe, cash=cash, fee_rate=fee_rate, slippage=0.0,
-                         base=base, quote=quote, min_cost=5.0, min_amount=1e-5)
+                         base=base, quote=quote, min_cost=5.0, min_amount=1e-5, kraken_like=kraken_like)
 
 
 def close_time(candles: pd.DataFrame, i: int, delay_s: int = 60) -> datetime:

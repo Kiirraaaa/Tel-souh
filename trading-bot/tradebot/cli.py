@@ -243,9 +243,19 @@ def _trader(args):
 
 
 def cmd_run(args) -> int:
+    from .broker import OrderUncertain
+
     trader = _trader(args)
     if args.once:
-        report = trader.run_cycle()
+        try:
+            report = trader.run_cycle()
+        except Exception as exc:
+            # Mode cron : l'erreur doit laisser une trace (bot.log, Telegram)
+            # et un code de sortie non nul.
+            log.exception("Cycle en échec")
+            if not isinstance(exc, OrderUncertain):  # déjà signalé par le bot
+                trader.notifier.send(f"{trader.tag} Erreur pendant le cycle : {exc}", logging.ERROR)
+            return 2
         print(f"Bougie {report.candle} — action : {report.action}")
         for m in report.messages:
             print(" ", m)
@@ -266,8 +276,15 @@ def cmd_status(args) -> int:
     print(f"Mode {s.mode}, {s.symbol}, créé le {s.created[:10]}")
     print(f"Liquidités : {s.cash:,.2f} {cfg.quote}   Position : {s.qty:.8f} {cfg.base}")
     if s.stop_price:
-        where = "chez la plateforme" if s.stop_order_id and s.stop_order_id != "papier" else "simulé/logiciel"
+        if s.stop_order_id and s.stop_order_id != "papier":
+            where = f"posé chez la plateforme, ordre {s.stop_order_id} à {s.stop_order_price or s.stop_price:,.2f}"
+        else:
+            where = "simulé" if s.mode == "paper" else "vérifié à chaque bougie (aucun stop posé chez la plateforme)"
         print(f"Stop : {s.stop_price:,.2f} ({where})")
+    if s.pending:
+        p = s.pending
+        print(f"ORDRE EN SUSPENS : {p.get('side')} {p.get('amount')} {cfg.base}, identifiant client "
+              f"{p.get('client_id')}, envoyé le {p.get('sent_at')} : il sera recherché au prochain cycle")
     print(f"Dernière bougie traitée : {s.last_candle or '—'}")
     if not args.offline:
         from .broker import make_exchange
@@ -288,7 +305,10 @@ def cmd_check(args) -> int:
     """Vérifications en lecture seule avant de passer en réel."""
     import os
 
-    from .broker import make_exchange
+    import ccxt
+
+    from .broker import make_exchange, stop_support
+    from .data import drop_incomplete
 
     cfg = load_config(args.config)
     ex = cfg.exchange
@@ -300,15 +320,20 @@ def cmd_check(args) -> int:
     if ex.symbol not in exchange.markets:
         print(f"ERREUR : {ex.symbol} introuvable sur {ex.id}")
         return 1
-    limits = exchange.market(ex.symbol).get("limits") or {}
+    market = exchange.market(ex.symbol)
+    if market.get("spot") is False:
+        print(f"ERREUR : {ex.symbol} n'est pas un marché au comptant")
+        return 1
+    limits = market.get("limits") or {}
     print(f"Marché trouvé. Minimums : quantité {(limits.get('amount') or {}).get('min')}, "
           f"montant {(limits.get('cost') or {}).get('min')}")
-    has_stop = exchange.has.get("createStopLossOrder") or exchange.has.get("createStopOrder")
-    print(f"Stops chez la plateforme : {'oui' if has_stop else 'non (stop logiciel à chaque bougie)'}")
+    on, note = stop_support(exchange, ex.exchange_stops)
+    print(f"Stops posés chez la plateforme : {note}")
     from .live import history_limit
 
-    candles = fetch_ccxt(exchange, ex.symbol, ex.timeframe, limit=history_limit(strategy))
-    print(f"Bougies reçues : {len(candles)} (dernière : {candles.index[-1]})")
+    raw = fetch_ccxt(exchange, ex.symbol, ex.timeframe, limit=history_limit(strategy))
+    candles = drop_incomplete(raw, ex.timeframe)
+    print(f"Bougies clôturées reçues : {len(candles)} (dernière : {candles.index[-1] if len(candles) else '—'})")
     if len(candles) < strategy.warmup:
         print(f"ERREUR : il faut au moins {strategy.warmup} bougies")
         return 1
@@ -316,6 +341,17 @@ def cmd_check(args) -> int:
         bal = exchange.fetch_balance()
         free = bal.get("free") or {}
         print(f"Clés API valides. Disponible : {free.get(cfg.quote, 0)} {cfg.quote}, {free.get(cfg.base, 0)} {cfg.base}")
+        # Le bot doit pouvoir relire ses ordres : c'est ce qui lui évite de
+        # renvoyer un ordre dont la réponse s'est perdue.
+        try:
+            exchange.fetch_open_orders(ex.symbol)
+            if exchange.has.get("fetchClosedOrders"):
+                exchange.fetch_closed_orders(ex.symbol, None, 1)
+            print("Lecture des ordres : autorisée")
+        except ccxt.AuthenticationError as exc:
+            print(f"ERREUR : la clé API ne peut pas consulter les ordres ({exc}). Donnez-lui aussi les droits "
+                  "de lecture des ordres ouverts et clos (jamais celui de retrait).")
+            return 1
         if cfg.mode == "live" and float(free.get(cfg.quote) or 0) < cfg.capital:
             print(f"Attention : capital configuré ({cfg.capital}) supérieur au disponible en {cfg.quote}")
     else:
@@ -324,19 +360,46 @@ def cmd_check(args) -> int:
 
 
 def cmd_reset_halt(args) -> int:
+    import os
+
     from .state import StateStore
 
     cfg = load_config(args.config)
     store = StateStore(cfg.state_dir)
     s = store.load()
+    if s.pending and not args.clear_pending:
+        p = s.pending
+        print(f"Un ordre est encore en suspens ({p.get('side')} {p.get('amount')} {cfg.base}, identifiant client "
+              f"{p.get('client_id')}, envoyé le {p.get('sent_at')}).")
+        print("Lancez d'abord « run --once » : le bot le recherchera chez la plateforme et l'enregistrera.")
+        print("Si vous avez vérifié vous-même l'historique des ordres : reset-halt --clear-pending, après avoir "
+              "corrigé cash et qty dans state.json si l'ordre a été exécuté.")
+        return 1
+    if args.clear_pending and s.pending:
+        print(f"Ordre en suspens oublié : {s.pending.get('client_id')}")
+        s.pending = None
+    if args.rebase:
+        if cfg.mode != "live":
+            print("--rebase ne sert qu'en mode réel.")
+            return 1
+        from .broker import make_exchange
+
+        ex = cfg.exchange
+        exchange = make_exchange(ex.id, os.environ.get(ex.api_key_env), os.environ.get(ex.api_secret_env),
+                                 ex.sandbox, ex.options)
+        total = float((exchange.fetch_balance().get("total") or {}).get(cfg.base) or 0.0)
+        s.outside_base = max(0.0, total - s.qty)
+        print(f"{cfg.base} détenus hors du bot : {s.outside_base:.8f} (solde {total:.8f}, bot {s.qty:.8f})")
     if not s.halted:
+        store.save(s)
         print("Le bot n'est pas arrêté.")
         return 0
     print(f"Arrêt levé (motif : {s.halt_reason}).")
+    breaker = (s.halt_reason or "").startswith("perte de")
     s.halted, s.halt_reason = False, None
-    if args.reset_peak:
+    if args.reset_peak or (breaker and s.qty == 0):
         s.peak_equity = s.cash  # nouveau point de départ du coupe-circuit
-        print("Sommet du coupe-circuit remis au capital actuel (liquidités).")
+        print("Sommet du coupe-circuit remis au capital actuel (liquidités) : sinon il se redéclencherait.")
     store.save(s)
     return 0
 
@@ -422,9 +485,13 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--config", required=True)
     c.set_defaults(func=cmd_check)
 
-    h = sub.add_parser("reset-halt", help="lever l'arrêt du coupe-circuit après vérification")
+    h = sub.add_parser("reset-halt", help="lever l'arrêt du bot après vérification")
     h.add_argument("--config", required=True)
     h.add_argument("--reset-peak", action="store_true", help="repartir du capital actuel pour le coupe-circuit")
+    h.add_argument("--clear-pending", action="store_true",
+                   help="oublier un ordre en suspens que vous avez vérifié vous-même sur la plateforme")
+    h.add_argument("--rebase", action="store_true",
+                   help="réel : relire le solde et compter comme « hors bot » l'actif ajouté à la main")
     h.set_defaults(func=cmd_reset_halt)
     return p
 
