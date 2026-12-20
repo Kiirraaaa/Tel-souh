@@ -1,0 +1,20 @@
+# Bot de trading : un passage toutes les 15 minutes (Linux, macOS).
+#
+# Installer : crontab -e, puis coller UNE des lignes ci-dessous en remplaçant
+# /chemin/vers/trading-bot par le dossier du projet.
+#
+# Chaque passage est sans effet tant qu'aucune nouvelle bougie n'est clôturée :
+# le bot ne refait jamais un ordre déjà passé. Les passages rapprochés servent
+# à rattraper une coupure (ordinateur en veille, réseau, plateforme en
+# maintenance) au plus tard 15 minutes après son retour.
+# Les heures des bougies sont en UTC : le fuseau de la machine et les
+# changements d'heure n'ont aucun effet.
+
+# Un seul bot (config.yaml) :
+*/15 * * * * cd /chemin/vers/trading-bot && .venv/bin/python -m tradebot run --config config.yaml --once >> state/cron.log 2>&1
+
+# Ou un portefeuille de bots (portefeuille.yaml) :
+# */15 * * * * cd /chemin/vers/trading-bot && .venv/bin/python -m tradebot portfolio run --config portefeuille.yaml --once >> state-portefeuille/cron.log 2>&1
+
+# Mode réel : ajoutez TRADEBOT_CONFIRM_LIVE=oui devant la commande, par exemple
+# */15 * * * * cd /chemin/vers/trading-bot && TRADEBOT_CONFIRM_LIVE=oui .venv/bin/python -m tradebot run --config config.yaml --once >> state/cron.log 2>&1

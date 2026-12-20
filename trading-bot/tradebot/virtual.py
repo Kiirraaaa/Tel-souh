@@ -376,7 +376,8 @@ class VirtualExchange:
 # --------------------------------------------------------------------------- #
 
 # Fichiers qu'une simulation écrit dans son dossier (les seuls qu'elle efface).
-SIMULATION_FILES = ("state.json", "state.json.tmp", "trades.csv", "trades.csv.tmp", "bot.lock", SIMULATION_MARKER)
+SIMULATION_FILES = ("state.json", "state.json.tmp", "trades.csv", "trades.csv.tmp", "equity.csv", "bot.lock",
+                    SIMULATION_MARKER)
 
 
 def prepare_simulation_dir(state_dir: str | Path) -> Path:

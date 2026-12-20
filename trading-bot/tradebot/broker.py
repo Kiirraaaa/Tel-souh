@@ -269,6 +269,10 @@ class Broker(ABC):
         """Solde total de l'actif sur le compte (0 en papier)."""
         return 0.0
 
+    def free_quote(self) -> float | None:
+        """Devise de cotation disponible sur le compte (None en papier : pas de compte)."""
+        return None
+
     def reconcile(self, qty: float, outside_base: float, dust: float) -> tuple[str | None, float]:
         """Cohérence avec le compte : (message d'anomalie ou None, actif hors bot mis à jour)."""
         return None, outside_base
@@ -372,6 +376,9 @@ class LiveBroker(Broker):
 
     def base_total(self) -> float:
         return float((self.balance().get("total") or {}).get(self.base) or 0.0)
+
+    def free_quote(self) -> float | None:
+        return float((self.balance().get("free") or {}).get(self.quote) or 0.0)
 
     def find_order(self, client_id: str, order_id: str | None = None, since: int | None = None) -> dict | None:
         if order_id:
@@ -548,6 +555,8 @@ class LiveBroker(Broker):
             return False
         for order in orders:
             cid = str(order.get("clientOrderId") or "")
+            if order.get("symbol") not in (None, self.symbol):
+                continue  # ordre d'un autre bot du même compte (autre marché)
             if cid.startswith(CLIENT_ID_PREFIX) and str(order.get("id")) not in keep:
                 log.warning("Ordre ouvert oublié %s (%s) : annulé", order.get("id"), cid)
                 try:
@@ -664,14 +673,22 @@ class LiveBroker(Broker):
         return None, outside_base
 
 
-def build_broker(cfg) -> Broker:
-    """Courtier papier ou réel selon la configuration."""
+def connect(cfg):
+    """Connexion à la plateforme : avec les clés API en réel, publique en papier."""
     ex = cfg.exchange
     if cfg.mode == "live":
         key, secret = os.environ.get(ex.api_key_env), os.environ.get(ex.api_secret_env)
         if not key or not secret:
             raise RuntimeError(f"Clés API manquantes : définissez {ex.api_key_env} et {ex.api_secret_env}")
-        exchange = make_exchange(ex.id, key, secret, ex.sandbox, ex.options)
+        return make_exchange(ex.id, key, secret, ex.sandbox, ex.options)
+    return make_exchange(ex.id, sandbox=False, options=ex.options)
+
+
+def build_broker(cfg, exchange=None) -> Broker:
+    """Courtier papier ou réel selon la configuration. `exchange` : connexion
+    déjà ouverte à partager (plusieurs bots sur un même compte)."""
+    ex = cfg.exchange
+    exchange = exchange if exchange is not None else connect(cfg)
+    if cfg.mode == "live":
         return LiveBroker(exchange, ex.symbol, ex.timeframe, cfg.costs, exchange_stops=ex.exchange_stops)
-    exchange = make_exchange(ex.id, sandbox=False, options=ex.options)
     return PaperBroker(exchange, ex.symbol, ex.timeframe, cfg.costs)

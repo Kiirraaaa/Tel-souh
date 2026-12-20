@@ -25,6 +25,9 @@ JOURNAL_FIELDS = [
     "fee_native", "quote", "order_id", "client_id", "reason", "cash_after", "qty_after", "equity_after",
 ]
 
+# Colonnes du relevé de capital (equity.csv) : une ligne par bougie traitée.
+EQUITY_FIELDS = ["time", "candle", "price", "cash", "qty", "equity", "action"]
+
 # Fichier témoin d'un dossier de simulation : le vrai bot refuse de s'en servir.
 SIMULATION_MARKER = "SIMULATION"
 
@@ -61,6 +64,7 @@ class BotState:
     halted: bool = False
     halt_reason: str | None = None
     last_candle: str | None = None  # heure d'ouverture de la dernière bougie traitée (ISO)
+    last_price: float | None = None  # clôture de cette bougie : valeur du capital entre deux cycles
     created: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     initial_capital: float = 0.0
 
@@ -112,6 +116,7 @@ class StateStore:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.path = self.dir / "state.json"
         self.journal_path = self.dir / "trades.csv"
+        self.equity_path = self.dir / "equity.csv"
         marker = self.dir / SIMULATION_MARKER
         if simulation:
             marker.write_text("Dossier d'une simulation : ne pas utiliser pour le bot papier ou réel.\n")
@@ -163,6 +168,21 @@ class StateStore:
             if new:
                 writer.writeheader()
             writer.writerow(row)
+
+    def record_equity(self, row: dict[str, Any]) -> None:
+        """Relevé du capital à chaque bougie traitée (courbe de capital du bot)."""
+        new = not self.equity_path.exists()
+        with self.equity_path.open("a", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=EQUITY_FIELDS, restval="", extrasaction="ignore")
+            if new:
+                writer.writeheader()
+            writer.writerow(row)
+
+    def equity_curve(self) -> list[dict[str, str]]:
+        if not self.equity_path.exists():
+            return []
+        with self.equity_path.open(newline="", encoding="utf-8") as f:
+            return list(csv.DictReader(f))
 
     def _migrate_journal(self, header: list[str], columns: list[str]) -> None:
         """Réécrit un ancien journal avec les colonnes actuelles (rien n'est perdu)."""

@@ -1,0 +1,27 @@
+# Bot de trading : un passage (lancé par tradebot.timer toutes les 15 minutes).
+#
+# Installer (Linux avec systemd, sans droits administrateur) :
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/tradebot.service deploy/tradebot.timer ~/.config/systemd/user/
+#   (remplacer /chemin/vers/trading-bot dans tradebot.service)
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now tradebot.timer
+#   loginctl enable-linger $USER   # pour tourner sans session ouverte
+# Suivre : journalctl --user -u tradebot.service -f
+[Unit]
+Description=Bot de trading (un passage)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/chemin/vers/trading-bot
+# Les clés API sont lues dans le fichier .env du projet (droits 600).
+# Mode réel : décommentez la ligne suivante.
+#Environment=TRADEBOT_CONFIRM_LIVE=oui
+ExecStart=/chemin/vers/trading-bot/.venv/bin/python -m tradebot run --config config.yaml --once
+# Portefeuille de bots, à la place de la ligne précédente :
+#ExecStart=/chemin/vers/trading-bot/.venv/bin/python -m tradebot portfolio run --config portefeuille.yaml --once
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true

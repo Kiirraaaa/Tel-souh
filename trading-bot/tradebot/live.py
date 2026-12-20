@@ -184,6 +184,29 @@ class Trader:
     def _exchange_stop(state: BotState) -> bool:
         return state.stop_order_id not in (None, "papier")
 
+    def last_equity(self) -> float | None:
+        """Capital à la clôture de la dernière bougie traitée (None : rien de traité)."""
+        if not self.store.exists():
+            return None
+        state = self.store.load()
+        if state.last_price is None:
+            return state.cash if state.qty == 0 else None
+        return state.equity(state.last_price)
+
+    def _record_equity(self, state: BotState, candle: str, price: float, action: str, now: datetime) -> None:
+        try:
+            self.store.record_equity({
+                "time": now.isoformat(timespec="seconds"),
+                "candle": candle,
+                "price": f"{price:.10f}",
+                "cash": f"{state.cash:.10f}",
+                "qty": f"{state.qty:.10f}",
+                "equity": f"{state.equity(price):.10f}",
+                "action": action,
+            })
+        except OSError as exc:  # le relevé est un confort : jamais une raison d'échouer
+            log.warning("Relevé du capital impossible : %s", exc)
+
     def _dust_qty(self, price: float) -> float:
         try:
             min_qty, min_cost = self.broker.min_order()
@@ -237,6 +260,7 @@ class Trader:
                 report.action = "arrêté"
             elif report.action == "aucune":
                 report.action = "déjà traitée"
+            report.equity = state.equity(price)
             return report
         new = candles[candles.index > pd.Timestamp(state.last_candle)] if state.last_candle else candles.iloc[-1:]
         held_before = state.qty
@@ -247,9 +271,11 @@ class Trader:
         if state.halted:
             self._protect(state, price)
             state.last_candle = candle
+            state.last_price = price
             self.store.save(state)
             report.action = "arrêté"
             report.equity = state.equity(price)
+            self._record_equity(state, candle, price, report.action, now)
             report.messages.append(f"Bot arrêté : {state.halt_reason}. Commande reset-halt pour reprendre.")
             return report
 
@@ -303,8 +329,10 @@ class Trader:
         state.memory = memory
         state.stopped = False
         state.last_candle = candle
+        state.last_price = price
         self.store.save(state)
         report.equity = state.equity(price)
+        self._record_equity(state, candle, price, report.action, now)
         summary = (
             f"{self.tag} bougie {last_time:%Y-%m-%d %H:%M} — "
             f"capital {report.equity:,.2f} {self.cfg.quote}, position {state.qty:.6f} {self.cfg.base}, "

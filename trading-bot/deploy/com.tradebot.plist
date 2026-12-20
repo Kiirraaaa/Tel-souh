@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Bot de trading sur macOS : un passage toutes les 15 minutes (launchd).
+  Installer :
+    remplacer /chemin/vers/trading-bot (trois fois) ci-dessous ;
+    cp deploy/com.tradebot.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.tradebot.plist
+  Un passage manqué pendant la veille est lancé au réveil.
+  Mode réel : ajouter TRADEBOT_CONFIRM_LIVE=oui dans EnvironmentVariables.
+  Portefeuille : remplacer "run" et "config.yaml" par "portfolio", "run" et
+  "portefeuille.yaml" dans ProgramArguments.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.tradebot</string>
+  <key>WorkingDirectory</key>
+  <string>/chemin/vers/trading-bot</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/chemin/vers/trading-bot/.venv/bin/python</string>
+    <string>-m</string>
+    <string>tradebot</string>
+    <string>run</string>
+    <string>--config</string>
+    <string>config.yaml</string>
+    <string>--once</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHONUNBUFFERED</key>
+    <string>1</string>
+  </dict>
+  <key>StartInterval</key>
+  <integer>900</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/chemin/vers/trading-bot/state/launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>/chemin/vers/trading-bot/state/launchd.log</string>
+</dict>
+</plist>
