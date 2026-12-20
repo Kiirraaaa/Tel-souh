@@ -1,0 +1,120 @@
+"""Test de robustesse sans biais du survivant : choix mécanique de l'univers,
+cryptos retirées de la cote, paniers (aucun accès réseau)."""
+
+import io
+import zipfile
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tradebot import universe as U
+from tradebot.backtest import Costs
+from tradebot.data import save_csv
+from tradebot.lab import Candidate
+from tradebot.risk import RiskLimits
+
+from conftest import make_candles
+
+
+def zipped(rows: list[str]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("x.csv", "\n".join(rows))
+    return buf.getvalue()
+
+
+def test_eligible_pairs_exclude_stablecoins_wrapped_and_leveraged_tokens():
+    bases = {"BTC", "ETH", "BTCUP", "JUP", "USDC", "WBTC"}
+    ex = set(U.DEFAULT_EXCLUDE)
+    assert U.eligible("BTCUSDT", "USDT", bases, ex)
+    assert U.eligible("JUPUSDT", "USDT", bases, ex)  # « UP » sans crypto « J » : un vrai jeton
+    assert not U.eligible("BTCUPUSDT", "USDT", bases, ex)  # jeton à effet de levier
+    assert not U.eligible("USDCUSDT", "USDT", bases, ex)
+    assert not U.eligible("WBTCUSDT", "USDT", bases, ex)
+    assert not U.eligible("BTCBUSD", "USDT", bases, ex)
+
+
+def test_month_volume_is_the_quote_volume_column():
+    rows = ["1700000000000,1,2,0.5,1.5,10,1700086399999,123.5,7,0,0,0",
+            "1700086400000,1,2,0.5,1.5,10,1700172799999,76.5,7,0,0,0"]
+    assert U.month_quote_volume(zipped(rows)) == pytest.approx(200.0)
+
+
+def test_listed_segment_never_splices_a_reused_ticker():
+    """Un même ticker repris par une autre crypto après un retrait de la cote
+    (LUNA en 2022) : seul le segment coté au départ compte."""
+    old = make_candles(100, seed=3, start="2022-01-01")
+    new = make_candles(60, seed=4, start="2022-05-31", price=5.0)
+    df = pd.concat([old.iloc[:90], new])  # 90 jours, trou de plusieurs semaines, nouvelle crypto
+    seg = U.listed_segment(df, pd.Timestamp("2022-02-01", tz="UTC"), max_gap_days=7)
+    assert seg.index[-1] == old.index[89] and len(seg) == 90
+    later = U.listed_segment(df, pd.Timestamp("2022-06-15", tz="UTC"), max_gap_days=7)
+    assert later.index[0] == new.index[0]
+
+
+def test_universe_is_ranked_on_the_previous_month_volume(monkeypatch, tmp_path):
+    volumes = {"BTCUSDT": 900.0, "ETHUSDT": 500.0, "USDCUSDT": 10_000.0, "DOGEUSDT": 700.0, "OLDUSDT": None}
+    asked = []
+
+    def fake_get(session, path, cache):
+        asked.append(path)
+        symbol = path.split("/")[4]
+        v = volumes[symbol]
+        return None if v is None else zipped([f"1700000000000,1,1,1,1,1,1700086399999,{v},1,0,0,0"])
+
+    monkeypatch.setattr(U, "_get", fake_get)
+    cfg = U.UniverseConfig(strategies=[Candidate("donchian", {})], costs=Costs(), limits=RiskLimits(),
+                           vintages=[pd.Timestamp("2023-01-01", tz="UTC")], size=2, data_dir=tmp_path)
+    chosen = U.select_universe(cfg.vintages[0], cfg, None, list(volumes), progress=lambda *a: None)
+    assert [c["symbol"] for c in chosen] == ["BTCUSDT", "DOGEUSDT"]  # le stablecoin est exclu
+    assert all("-1d-2022-12.zip" in p for p in asked)  # décembre, jamais un mois postérieur au départ
+
+
+def coin(n, seed, start, price=100.0, drift=0.0005):
+    return make_candles(n, seed=seed, start=start, price=price, drift=drift)
+
+
+def test_vintage_keeps_delisted_coins_and_skips_unlisted_ones(tmp_path):
+    start = pd.Timestamp("2021-01-01", tz="UTC")
+    data = {
+        "AAAUSDT": coin(900, 1, "2020-01-01"),
+        "BBBUSDT": coin(900, 2, "2020-01-01", price=10.0).loc[:"2021-09-30"],  # retirée en cours de route
+        "CCCUSDT": coin(400, 3, "2020-01-01").loc[:"2020-10-31"],  # déjà retirée au départ
+    }
+    for sym, df in data.items():
+        save_csv(df, tmp_path / f"{sym}-1d.csv")
+    cfg = U.UniverseConfig(
+        strategies=[Candidate("donchian", {"entry": 20, "exit": 10}), Candidate("buy_hold", {})],
+        costs=Costs(fee_rate=0.008, slippage=0.0005), limits=RiskLimits(min_order_value=0.0),
+        vintages=[start], data_dir=tmp_path,
+    )
+    chosen = [{"symbol": s, "volume": 1.0} for s in data]
+    end = data["AAAUSDT"].index[-1]
+    res = U.run_vintage(start, chosen, cfg, end)
+    by = {c.symbol: c for c in res.coins}
+    assert by["CCCUSDT"].skipped and not by["AAAUSDT"].skipped
+    b = by["BBBUSDT"]
+    assert b.delisted and b.end == data["BBBUSDT"].index[-1]
+    # Le panier continue après le retrait de BBB, sur les cryptos restantes.
+    for basket in res.baskets.values():
+        assert basket.equity.index[0] >= start and basket.equity.index[-1] == end
+        assert np.isfinite(basket.equity).all()
+    sb = U.scoreboard(res)
+    assert sb["n"] == 2
+    text = U.text_summary([res], cfg)
+    assert "†" in text  # retirée de la cote pendant le test
+    assert "CCC       — plus cotée à la date de départ" in text
+
+
+def test_universe_config_rules(tmp_path):
+    path = tmp_path / "u.yaml"
+    path.write_text("vintages: ['2021-01-15']\nstrategies: [{name: donchian}]\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="premier du mois"):
+        U.load_universe_config(path)
+    path.write_text("vintages: ['2021-01-01']\nstrategies: []\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Aucune stratégie"):
+        U.load_universe_config(path)
+    path.write_text("vintages: ['2021-01-01']\nstrategies: [{name: donchian}]\ndata_dir: d\n", encoding="utf-8")
+    cfg = U.load_universe_config(path)
+    assert cfg.data_dir == tmp_path / "d"  # relatif au fichier de configuration

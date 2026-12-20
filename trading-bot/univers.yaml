@@ -1,0 +1,40 @@
+# Test de robustesse sans biais du survivant :
+#   python -m tradebot universe --download   # la première fois (archive Binance)
+#   python -m tradebot universe              # ensuite : calcul et tableau de bord
+#
+# Règles fixées AVANT de regarder les résultats :
+# 1. Au 1er janvier de chaque année de départ, l'univers est formé des `size`
+#    paires en USDT les plus échangées sur Binance le mois précédent, hors
+#    stablecoins, devises, jetons enveloppés et à effet de levier. Les
+#    cryptos effondrées ou retirées depuis restent dans le test.
+# 2. Une crypto quitte le test à sa dernière cotation avant une interruption
+#    de plus de `max_gap_days` jours (retrait de la cote, suspension, nom
+#    repris) : on la suppose vendue à ce dernier cours.
+# 3. Réglages FIXES, ceux du labo (aucune optimisation). La première
+#    stratégie est celle du bot ; les autres servent de comparaison.
+# 4. Panier : parts égales entre les cryptos encore cotées, revues chaque
+#    mois, frais inclus ; comparé au même panier en achat-conservation.
+#
+# Paires en USDT : c'est l'historique le plus long et le plus complet. Le test
+# juge la stratégie, pas la plateforme (l'USDT n'est pas proposé partout,
+# au Canada notamment).
+
+vintages: ["2019-01-01", "2020-01-01", "2021-01-01", "2022-01-01", "2023-01-01", "2024-01-01"]
+size: 20
+quote: USDT
+max_gap_days: 7
+end: "2026-11-30"
+starting_cash: 10000
+data_dir: data/univers
+report: reports/univers.html
+
+# Frais d'un ordre au marché chez Kraken, niveau d'entrée (0,80 %), plus
+# 0,05 % de glissement.
+costs: {fee_rate: 0.008, slippage: 0.0005}
+risk: {rebalance_threshold: 0.2, min_order_value: 10}
+
+strategies:
+  - {name: donchian, params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.5}}
+  - {name: tsmom, params: {lookback: 365, vol_lookback: 60, target_vol: 0.5}}
+  - {name: sma_filter, params: {sma: 200, monthly: true}}
+  - {name: rsi2, params: {}}

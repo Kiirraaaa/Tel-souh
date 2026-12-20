@@ -1,0 +1,480 @@
+"""Test de robustesse : les stratégies crypto du labo, réglages FIXES, sur tout
+un univers de cryptos tel qu'on pouvait le voir à une date passée.
+
+Pourquoi : le labo n'a testé la stratégie que sur le bitcoin et l'ether, les
+deux survivants les plus connus. Juger une stratégie sur les gagnants que l'on
+connaît aujourd'hui gonfle les résultats : c'est le biais du survivant.
+
+Ici, l'univers est choisi par une règle mécanique, sans le recul : au
+1er janvier de chaque année de départ, les `size` paires en USDT les plus
+échangées sur Binance pendant le mois précédent (volume en USDT), hors
+stablecoins, devises, jetons à effet de levier et jetons « enveloppés ». Les
+perdantes restent dans le test : retirées de la cote, renommées, suspendues ou
+effondrées (Terra/LUNA, FTX/FTT...).
+
+Règles, fixées avant de regarder les résultats :
+
+* la première stratégie de la liste est celle du bot ; les autres sont là pour
+  comparaison, avec les réglages du labo, et les mêmes coûts ;
+* une crypto quitte le test à sa dernière cotation avant une interruption de
+  plus de `max_gap_days` jours (retrait de la cote, suspension, changement de
+  nom) : on la suppose vendue à ce dernier cours, hypothèse optimiste quand
+  l'arrêt est brutal ;
+* panier : parts égales entre les cryptos encore cotées, revues chaque mois,
+  frais des montants déplacés inclus ; comparé au même panier en
+  achat-conservation.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import math
+import re
+import time
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import requests
+import yaml
+
+from .backtest import COST_PRESETS, BacktestResult, Costs, run_backtest
+from .data import BINANCE_BASE_URLS, _parse_binance_csv, _to_frame, load_csv, save_csv
+from .lab import Candidate, Portfolio, _candidate, combine
+from .metrics import summarize
+from .risk import RiskLimits
+from .strategies import build_strategy
+
+log = logging.getLogger(__name__)
+
+# Liste publique de l'archive (API S3) : le site data.binance.vision s'en sert.
+LISTING_URL = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision"
+
+# Ce qui n'est pas une « crypto à suivre » : stablecoins et devises (un dollar
+# reste un dollar), jetons enveloppés (copie d'une autre crypto).
+DEFAULT_EXCLUDE = [
+    "USDC", "BUSD", "TUSD", "PAX", "USDP", "USDS", "USDSB", "DAI", "FDUSD", "UST", "USTC", "USDE",
+    "PYUSD", "XUSD", "USD1", "RLUSD", "BFUSD", "AEUR", "EURI", "EUR", "GBP", "AUD", "BRL", "TRY",
+    "RUB", "UAH", "NGN", "ZAR", "IDRT", "BIDR", "BVND", "SUSD", "WBTC", "WBETH", "BETH", "STETH",
+]
+LEVERAGED = ("UP", "DOWN", "BULL", "BEAR")
+
+
+# --------------------------------------------------------------------------- #
+# Configuration
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class UniverseConfig:
+    strategies: list[Candidate]
+    costs: Costs
+    limits: RiskLimits
+    vintages: list[pd.Timestamp]
+    size: int = 20
+    quote: str = "USDT"
+    exclude: list[str] = field(default_factory=lambda: list(DEFAULT_EXCLUDE))
+    max_gap_days: int = 7
+    starting_cash: float = 10_000.0
+    end: pd.Timestamp | None = None
+    data_dir: Path = Path("data/univers")
+    report: str = "reports/univers.html"
+    base_dir: Path = Path(".")
+
+    @property
+    def selection_path(self) -> Path:
+        return self.data_dir / "univers.json"
+
+
+def load_universe_config(path: str | Path) -> UniverseConfig:
+    path = Path(path)
+    raw = yaml.safe_load(path.read_text()) or {}
+    strategies = [_candidate(s) for s in raw.get("strategies") or []]
+    if not strategies:
+        raise ValueError("Aucune stratégie dans la configuration de l'univers")
+    vintages = [pd.Timestamp(str(v), tz="UTC") for v in raw.get("vintages") or []]
+    if not vintages:
+        raise ValueError("Aucune date de départ (vintages) dans la configuration")
+    if any(v.day != 1 for v in vintages):
+        raise ValueError("Chaque date de départ doit être un premier du mois (classement sur le mois précédent)")
+    limits = RiskLimits(**(raw.get("risk") or {}))
+    limits.validate()
+    base = path.resolve().parent
+    size = int(raw.get("size", 20))
+    if size < 2:
+        raise ValueError("size : au moins 2 cryptos par univers")
+    return UniverseConfig(
+        strategies=strategies,
+        costs=Costs(**raw["costs"]) if raw.get("costs") else COST_PRESETS["crypto"],
+        limits=limits,
+        vintages=sorted(vintages),
+        size=size,
+        quote=str(raw.get("quote", "USDT")),
+        exclude=[str(x).upper() for x in raw.get("exclude", DEFAULT_EXCLUDE)],
+        max_gap_days=int(raw.get("max_gap_days", 7)),
+        starting_cash=float(raw.get("starting_cash", 10_000)),
+        end=pd.Timestamp(str(raw["end"]), tz="UTC") if raw.get("end") else None,
+        data_dir=base / raw.get("data_dir", "data/univers"),
+        report=raw.get("report", "reports/univers.html"),
+        base_dir=base,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Archive Binance : liste des paires, volumes mensuels, historiques
+# --------------------------------------------------------------------------- #
+
+def _s3_list(session: requests.Session, prefix: str, pattern: str) -> list[str]:
+    """Liste paginée de l'archive (API S3 publique)."""
+    out, marker = [], None
+    while True:
+        params = {"prefix": prefix, "delimiter": "/"}
+        if marker:
+            params["marker"] = marker
+        resp = session.get(LISTING_URL, params=params, timeout=60)
+        resp.raise_for_status()
+        text = resp.text
+        found = re.findall(pattern, text)
+        out += found
+        if "<IsTruncated>true</IsTruncated>" not in text or not found:
+            return out
+        nxt = re.search(r"<NextMarker>([^<]+)</NextMarker>", text)
+        marker = nxt.group(1) if nxt else prefix + found[-1] + ("/" if pattern.endswith("/</Prefix>") else "")
+
+
+def list_symbols(session: requests.Session) -> list[str]:
+    prefix = "data/spot/monthly/klines/"
+    return _s3_list(session, prefix, rf"<Prefix>{prefix}([^<]+)/</Prefix>")
+
+
+def list_months(session: requests.Session, symbol: str, timeframe: str = "1d") -> list[str]:
+    prefix = f"data/spot/monthly/klines/{symbol}/{timeframe}/"
+    keys = _s3_list(session, prefix, rf"<Key>{re.escape(prefix)}([^<]+\.zip)</Key>")
+    return sorted(m.group(1) for k in keys if (m := re.search(r"-(\d{4}-\d{2})\.zip$", k)))
+
+
+def _get(session: requests.Session, path: str, cache: Path) -> bytes | None:
+    """Fichier de l'archive, avec cache disque ; None s'il n'existe pas."""
+    if cache.exists():
+        data = cache.read_bytes()
+        return data or None  # fichier vide : « n'existe pas », déjà vérifié
+    last: Exception | None = None
+    for attempt in range(3):
+        # Adresse officielle d'abord, puis le même stockage en accès direct.
+        for base in BINANCE_BASE_URLS:
+            try:
+                resp = session.get(f"{base}/{path}", timeout=30)
+            except requests.RequestException as exc:
+                last = exc
+                continue
+            if resp.status_code == 404:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_bytes(b"")
+                return None
+            if resp.ok and resp.content[:4] == b"PK\x03\x04":
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_bytes(resp.content)
+                return resp.content
+            # Page d'erreur ou réponse tronquée : jamais mise en cache.
+            last = RuntimeError(f"HTTP {resp.status_code}" if not resp.ok else "la réponse n'est pas un fichier zip")
+        time.sleep(1 + attempt)
+    raise RuntimeError(f"Téléchargement impossible : {path}") from last
+
+
+def _unzip_text(content: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(content)) as zf:
+        return zf.read(zf.namelist()[0]).decode()
+
+
+def month_quote_volume(content: bytes) -> float:
+    """Volume en devise de cotation (8e colonne des fichiers Binance)."""
+    total = 0.0
+    for line in _unzip_text(content).splitlines():
+        parts = line.split(",")
+        if len(parts) > 7 and parts[0].strip().isdigit():
+            total += float(parts[7])
+    return total
+
+
+def eligible(symbol: str, quote: str, bases: set[str], exclude: set[str]) -> bool:
+    if not symbol.endswith(quote):
+        return False
+    base = symbol[: -len(quote)]
+    if not base or base in exclude:
+        return False
+    # Jetons à effet de levier (BTCUP, ETHDOWN...) : le suffixe accolé à une
+    # crypto existante. JUP, par exemple, reste éligible.
+    for suffix in LEVERAGED:
+        if base.endswith(suffix) and base[: -len(suffix)] in bases:
+            return False
+    return True
+
+
+def select_universe(date: pd.Timestamp, cfg: UniverseConfig, session: requests.Session,
+                    symbols: list[str], progress=print) -> list[dict[str, Any]]:
+    """Les `size` paires les plus échangées le mois précédant `date`."""
+    prev = (date - pd.Timedelta(days=1)).strftime("%Y-%m")
+    quote = cfg.quote
+    bases = {s[: -len(quote)] for s in symbols if s.endswith(quote)}
+    exclude = set(cfg.exclude)
+    candidates = [s for s in symbols if eligible(s, quote, bases, exclude)]
+    cache = cfg.data_dir / "raw"
+
+    def volume(sym: str) -> tuple[str, float | None]:
+        name = f"{sym}-1d-{prev}.zip"
+        content = _get(session, f"data/spot/monthly/klines/{sym}/1d/{name}", cache / name)
+        return sym, month_quote_volume(content) if content else None
+
+    progress(f"  {date:%Y-%m-%d} : volumes de {prev} pour {len(candidates)} paires en {quote}...")
+    with ThreadPoolExecutor(8) as pool:
+        vols = [(s, v) for s, v in pool.map(volume, candidates) if v]
+    vols.sort(key=lambda x: -x[1])
+    return [{"symbol": s, "volume": v} for s, v in vols[: cfg.size]]
+
+
+def download_history(symbol: str, cfg: UniverseConfig, session: requests.Session) -> Path:
+    months = list_months(session, symbol)
+    if not months:
+        raise RuntimeError(f"Aucun historique pour {symbol}")
+    cache = cfg.data_dir / "raw"
+    paths = [(f"data/spot/monthly/klines/{symbol}/1d/{symbol}-1d-{m}.zip", cache / f"{symbol}-1d-{m}.zip")
+             for m in months]
+    with ThreadPoolExecutor(8) as pool:
+        contents = list(pool.map(lambda p: _get(session, *p), paths))
+    rows: list[list[float]] = []
+    for content in contents:
+        if content:
+            rows += _parse_binance_csv(_unzip_text(content).encode())
+    out = cfg.data_dir / f"{symbol}-1d.csv"
+    save_csv(_to_frame(rows), out)
+    return out
+
+
+def prepare_data(cfg: UniverseConfig, refresh: bool = False, progress=print) -> dict[str, list[dict[str, Any]]]:
+    """Choisit les univers puis télécharge l'historique de leurs cryptos.
+
+    Le choix est enregistré dans `univers.json` : relancer l'analyse ne
+    télécharge plus rien."""
+    selection = load_selection(cfg)
+    with requests.Session() as session:
+        missing = [v for v in cfg.vintages if f"{v:%Y-%m-%d}" not in selection]
+        if missing or refresh:
+            progress("Liste des paires de l'archive Binance...")
+            symbols = list_symbols(session)
+            for v in (cfg.vintages if refresh else missing):
+                selection[f"{v:%Y-%m-%d}"] = select_universe(v, cfg, session, symbols, progress)
+            cfg.data_dir.mkdir(parents=True, exist_ok=True)
+            cfg.selection_path.write_text(json.dumps(selection, indent=1))
+        wanted = sorted({c["symbol"] for v in cfg.vintages for c in selection[f"{v:%Y-%m-%d}"]})
+        todo = [s for s in wanted if refresh or not (cfg.data_dir / f"{s}-1d.csv").exists()]
+        for k, sym in enumerate(todo, start=1):
+            progress(f"  historique {k}/{len(todo)} : {sym}")
+            download_history(sym, cfg, session)
+    return selection
+
+
+def load_selection(cfg: UniverseConfig) -> dict[str, list[dict[str, Any]]]:
+    if cfg.selection_path.exists():
+        return json.loads(cfg.selection_path.read_text())
+    return {}
+
+
+def listed_segment(df: pd.DataFrame, start: pd.Timestamp, max_gap_days: int) -> pd.DataFrame:
+    """Cotation continue autour de `start` : s'arrête à la première
+    interruption de plus de `max_gap_days` jours (retrait, suspension, nom
+    repris par un autre actif)."""
+    gaps = df.index.to_series().diff() > pd.Timedelta(days=max_gap_days)
+    seg_id = gaps.cumsum()
+    # Segment en cours au départ : celui de la dernière bougie avant `start`
+    # (ou de la première après, si la crypto est cotée pendant le mois).
+    before = seg_id[df.index < start]
+    sid = before.iloc[-1] if len(before) else seg_id.iloc[0]
+    return df[seg_id == sid]
+
+
+# --------------------------------------------------------------------------- #
+# Calcul
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class CoinRun:
+    candidate: Candidate
+    result: BacktestResult
+    equity: pd.Series
+    stats: dict[str, float]
+
+
+@dataclass
+class CoinResult:
+    symbol: str
+    volume: float
+    data: pd.DataFrame
+    runs: list[CoinRun | None]  # une par stratégie (None : historique trop court)
+    buy_hold: pd.Series
+    buy_hold_stats: dict[str, float]
+    delisted: bool = False
+    skipped: str = ""
+
+    @property
+    def name(self) -> str:
+        return self.symbol[:-4] if self.symbol.endswith("USDT") else self.symbol
+
+    @property
+    def start(self) -> pd.Timestamp | None:
+        return self.buy_hold.index[0] if len(self.buy_hold) else None
+
+    @property
+    def end(self) -> pd.Timestamp | None:
+        return self.buy_hold.index[-1] if len(self.buy_hold) else None
+
+
+@dataclass
+class VintageResult:
+    date: pd.Timestamp
+    coins: list[CoinResult]
+    baskets: dict[str, Portfolio]  # libellé -> panier (stratégies, puis achat-conservation)
+    end: pd.Timestamp
+
+    def tested(self) -> list[CoinResult]:
+        return [c for c in self.coins if not c.skipped]
+
+
+BUY_HOLD = "Achat-conservation"
+
+
+def run_coin(symbol: str, volume: float, cfg: UniverseConfig, start: pd.Timestamp,
+             data_end: pd.Timestamp) -> CoinResult:
+    full = load_csv(cfg.data_dir / f"{symbol}-1d.csv")
+    if cfg.end is not None:
+        full = full[full.index <= cfg.end]
+    df = listed_segment(full, start, cfg.max_gap_days)
+    empty = pd.Series(dtype=float)
+    delisted = len(df) > 0 and df.index[-1] < data_end - pd.Timedelta(days=cfg.max_gap_days)
+    if len(df) == 0 or df.index[-1] < start:
+        return CoinResult(symbol, volume, df, [], empty, {}, delisted, "plus cotée à la date de départ")
+    runs: list[CoinRun | None] = []
+    for cand in cfg.strategies:
+        strat = build_strategy(cand.name, "1d", cand.params)
+        # Les bougies d'avant le départ servent aux indicateurs, pas aux
+        # décisions ; une crypto cotée depuis peu attend la fin de la
+        # période de chauffe de chaque stratégie.
+        try:
+            res = run_backtest(df, strat, cfg.costs, cfg.limits, starting_cash=cfg.starting_cash,
+                               start_at=start if df.index[0] < start else None)
+        except ValueError as exc:  # trop peu de bougies
+            if not runs:
+                return CoinResult(symbol, volume, df, [], empty, {}, delisted, f"trop peu d'historique ({exc})")
+            runs.append(None)
+            continue
+        eq = res.active_equity
+        runs.append(CoinRun(cand, res, eq, summarize(eq, "1d", res.trades, res.exposure)))
+    bh = runs[0].result.active_benchmark  # même départ que la stratégie du bot
+    return CoinResult(symbol, volume, df, runs, bh, summarize(bh, "1d"), delisted)
+
+
+def run_vintage(date: pd.Timestamp, chosen: list[dict[str, Any]], cfg: UniverseConfig,
+                data_end: pd.Timestamp) -> VintageResult:
+    coins = [run_coin(c["symbol"], c["volume"], cfg, date, data_end) for c in chosen]
+    tested = [c for c in coins if not c.skipped]
+    if not tested:
+        raise ValueError(f"Départ {date:%Y-%m-%d} : aucune crypto testable")
+    cost = cfg.costs.fee_rate + cfg.costs.slippage
+    baskets: dict[str, Portfolio] = {}
+    for k, cand in enumerate(cfg.strategies):
+        curves = {c.name: c.runs[k].equity for c in tested if c.runs[k] is not None}
+        baskets[cand.label] = combine(curves, date, cfg.starting_cash,
+                                      trade_cost={n: cost for n in curves}, fixed={n: 1.0 for n in curves})
+    curves = {c.name: c.buy_hold for c in tested}
+    baskets[BUY_HOLD] = combine(curves, date, cfg.starting_cash,
+                                trade_cost={n: cost for n in curves}, fixed={n: 1.0 for n in curves})
+    end = max(p.equity.index[-1] for p in baskets.values())
+    return VintageResult(date, coins, baskets, end)
+
+
+def run_universes(cfg: UniverseConfig, progress=print) -> list[VintageResult]:
+    selection = load_selection(cfg)
+    missing = [f"{v:%Y-%m-%d}" for v in cfg.vintages if f"{v:%Y-%m-%d}" not in selection]
+    if missing:
+        raise FileNotFoundError(f"Univers non choisis pour {', '.join(missing)} : lancez la commande avec --download")
+    # Dernière date des données : sert à distinguer une crypto retirée de la
+    # cote d'une crypto simplement à jour.
+    ends = []
+    for v in cfg.vintages:
+        for c in selection[f"{v:%Y-%m-%d}"]:
+            path = cfg.data_dir / f"{c['symbol']}-1d.csv"
+            if not path.exists():
+                raise FileNotFoundError(f"{path} introuvable : lancez la commande avec --download")
+            ends.append(load_csv(path).index[-1])
+    data_end = min(max(ends), cfg.end) if cfg.end is not None else max(ends)
+    out = []
+    for v in cfg.vintages:
+        chosen = selection[f"{v:%Y-%m-%d}"]
+        progress(f"  départ {v:%Y-%m-%d} : {len(chosen)} cryptos, {len(cfg.strategies)} stratégies")
+        out.append(run_vintage(v, chosen, cfg, data_end))
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Synthèse
+# --------------------------------------------------------------------------- #
+
+def scoreboard(res: VintageResult, k: int = 0) -> dict[str, Any]:
+    """Pour combien de cryptos la stratégie n°k fait-elle mieux que
+    l'achat-conservation de la même crypto, sur la même période ?"""
+    pairs = [(c.runs[k].stats, c.buy_hold_stats) for c in res.tested()
+             if c.runs[k] is not None and c.runs[k].stats and c.buy_hold_stats]
+    n = len(pairs)
+    return {
+        "n": n,
+        "better_sharpe": sum(s["sharpe"] > b["sharpe"] for s, b in pairs),
+        "smaller_drawdown": sum(s["max_drawdown"] < b["max_drawdown"] for s, b in pairs),
+        "better_return": sum(s["total_return"] > b["total_return"] for s, b in pairs),
+        "median_dd_strategy": float(np.median([s["max_drawdown"] for s, _ in pairs])) if n else math.nan,
+        "median_dd_buy_hold": float(np.median([b["max_drawdown"] for _, b in pairs])) if n else math.nan,
+        "lost_strategy": sum(s["total_return"] < 0 for s, _ in pairs),
+        "lost_buy_hold": sum(b["total_return"] < 0 for _, b in pairs),
+    }
+
+
+def basket_stats(res: VintageResult) -> dict[str, dict[str, float]]:
+    return {name: summarize(p.equity, "1d") for name, p in res.baskets.items()}
+
+
+def text_summary(results: list[VintageResult], cfg: UniverseConfig) -> str:
+    main = cfg.strategies[0].label
+    lines = []
+    for res in results:
+        lines.append(f"\nDépart le {res.date:%Y-%m-%d} (jusqu'au {res.end:%Y-%m-%d}) : "
+                     f"les {len(res.coins)} paires les plus échangées en décembre {res.date.year - 1}")
+        head = (f"{'Crypto':<10}{'Période':<26}{'Sharpe bot':>11}{'Sharpe A-C':>11}"
+                f"{'Perte max bot':>14}{'Perte max A-C':>14}{'Total bot':>11}{'Total A-C':>11}")
+        lines.append(head)
+        lines.append("-" * len(head))
+        for c in res.coins:
+            if c.skipped:
+                lines.append(f"{c.name:<10}— {c.skipped}")
+                continue
+            s, b = c.runs[0].stats, c.buy_hold_stats
+            period = f"{c.start:%Y-%m-%d} → {c.end:%Y-%m-%d}{' †' if c.delisted else ''}"
+            lines.append(
+                f"{c.name:<10}{period:<26}{s['sharpe']:>11.2f}{b['sharpe']:>11.2f}"
+                f"{s['max_drawdown'] * 100:>13.0f}%{b['max_drawdown'] * 100:>13.0f}%"
+                f"{s['total_return'] * 100:>10.0f}%{b['total_return'] * 100:>10.0f}%"
+            )
+        sb = scoreboard(res)
+        lines.append(
+            f"{main} : meilleur Sharpe que l'achat-conservation pour {sb['better_sharpe']}/{sb['n']} cryptos, "
+            f"perte maximale plus faible pour {sb['smaller_drawdown']}/{sb['n']} "
+            f"(médiane {sb['median_dd_strategy'] * 100:.0f} % contre {sb['median_dd_buy_hold'] * 100:.0f} %) ; "
+            f"capital en baisse à la fin : {sb['lost_strategy']} contre {sb['lost_buy_hold']}. † : plus cotée."
+        )
+        lines.append(f"{'Panier à parts égales':<34}{'Rdt/an':>9}{'Volatilité':>12}{'Sharpe':>9}{'Perte max':>11}")
+        for name, s in basket_stats(res).items():
+            lines.append(f"{name:<34}{s['cagr'] * 100:>8.1f}%{s['volatility'] * 100:>11.1f}%"
+                         f"{s['sharpe']:>9.2f}{s['max_drawdown'] * 100:>10.1f}%")
+    return "\n".join(lines)
