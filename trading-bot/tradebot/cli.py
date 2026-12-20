@@ -360,12 +360,18 @@ def cmd_check(args) -> int:
 
 
 def cmd_reset_halt(args) -> int:
+    return _reset_halt(load_config(args.config), args)
+
+
+def _reset_halt(cfg: Config, args) -> int:
     import os
 
     from .state import StateStore
 
-    cfg = load_config(args.config)
     store = StateStore(cfg.state_dir)
+    if not store.exists():
+        print(f"Aucun état dans {cfg.state_dir} : le bot n'a pas encore tourné.")
+        return 1
     s = store.load()
     if s.pending and not args.clear_pending:
         p = s.pending
@@ -401,6 +407,74 @@ def cmd_reset_halt(args) -> int:
         s.peak_equity = s.cash  # nouveau point de départ du coupe-circuit
         print("Sommet du coupe-circuit remis au capital actuel (liquidités) : sinon il se redéclencherait.")
     store.save(s)
+    return 0
+
+
+def cmd_portfolio(args) -> int:
+    from .portfolio import load_portfolio
+
+    pcfg = load_portfolio(args.config)
+    if args.action == "status":
+        from .portfolio import status_lines
+
+        print("\n".join(status_lines(pcfg)))
+        return 0
+    if args.action == "report":
+        from .portfolio_report import render_portfolio
+        from .report import write_report
+
+        path = write_report(args.report or pcfg.path.resolve().parent / "reports" / "portefeuille.html",
+                            render_portfolio(pcfg))
+        print(f"Tableau de bord -> {path}")
+        return 0
+    if args.action == "check":
+        from .broker import connect
+        from .portfolio import check_lines
+
+        ok, lines = check_lines(pcfg, connect(pcfg.bots[0]))
+        print("\n".join(lines))
+        print("Tout est prêt." if ok else "À corriger avant de lancer le portefeuille.")
+        return 0 if ok else 1
+    if args.action == "reset-halt":
+        wanted = (args.symbol or "").upper()
+        bot = next((b for b in pcfg.bots if b.exchange.symbol.upper() == wanted), None)
+        if bot is None:
+            raise ValueError(f"--symbol : un des bots du portefeuille ({', '.join(b.exchange.symbol for b in pcfg.bots)})")
+        return _reset_halt(bot, args)
+
+    from .portfolio import build_portfolio, summary_text
+
+    pcfg.state_dir.mkdir(parents=True, exist_ok=True)
+    setup_logging(pcfg.state_dir / "portefeuille.log", args.verbose)
+    if pcfg.mode == "live" and not live_confirmed():
+        raise RuntimeError(
+            f"Mode réel demandé : définissez {LIVE_CONFIRM_ENV}=oui pour confirmer que de l'argent réel sera engagé."
+        )
+    portfolio = build_portfolio(pcfg)
+    if args.once:
+        report = portfolio.run_scheduled()
+        if report is None:
+            return 2
+        print(summary_text(pcfg, report))
+        return 2 if report.errors else 0
+    portfolio.run_forever()
+    return 1
+
+
+def cmd_universe(args) -> int:
+    from .report import write_report
+    from .universe import load_universe_config, prepare_data, run_universes, text_summary
+    from .universe_report import render_universe
+
+    cfg = load_universe_config(args.config)
+    if args.download or args.refresh:
+        prepare_data(cfg, refresh=args.refresh)
+    print(f"Test multi-cryptos : {len(cfg.vintages)} départs, {cfg.size} cryptos chacun, "
+          f"{len(cfg.strategies)} stratégies, coûts {cfg.costs.fee_rate + cfg.costs.slippage:.2%} par ordre")
+    results = run_universes(cfg)
+    print(text_summary(results, cfg))
+    path = write_report(args.report or cfg.base_dir / cfg.report, render_universe(results, cfg))
+    print(f"\nTableau de bord -> {path}")
     return 0
 
 
@@ -493,6 +567,26 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--rebase", action="store_true",
                    help="réel : relire le solde et compter comme « hors bot » l'actif ajouté à la main")
     h.set_defaults(func=cmd_reset_halt)
+
+    pf = sub.add_parser("portfolio", help="plusieurs cryptos sur un même compte : un bot par crypto")
+    pf.add_argument("action", choices=["run", "status", "check", "report", "reset-halt"],
+                    help="run : faire tourner ; status : état (sans connexion) ; check : vérifier avant de lancer ; "
+                         "report : tableau de bord HTML ; reset-halt : lever l'arrêt d'un bot")
+    pf.add_argument("--config", default="portefeuille.yaml")
+    pf.add_argument("--once", action="store_true", help="run : un seul passage (cron, systemd, launchd...)")
+    pf.add_argument("--report", help="report : fichier HTML (par défaut reports/portefeuille.html)")
+    pf.add_argument("--symbol", help="reset-halt : le bot concerné, ex. BTC/USD")
+    pf.add_argument("--reset-peak", action="store_true", help="reset-halt : repartir du capital actuel")
+    pf.add_argument("--clear-pending", action="store_true", help="reset-halt : oublier un ordre en suspens vérifié")
+    pf.add_argument("--rebase", action="store_true", help="reset-halt : relire le solde (réel)")
+    pf.set_defaults(func=cmd_portfolio)
+
+    u = sub.add_parser("universe", help="test sans biais du survivant : les stratégies sur les cryptos de chaque année")
+    u.add_argument("--config", default="univers.yaml")
+    u.add_argument("--download", action="store_true", help="choisir les univers et télécharger ce qui manque")
+    u.add_argument("--refresh", action="store_true", help="tout rechoisir et tout retélécharger")
+    u.add_argument("--report", help="fichier HTML du tableau de bord")
+    u.set_defaults(func=cmd_universe)
     return p
 
 

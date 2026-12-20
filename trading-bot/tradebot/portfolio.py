@@ -298,6 +298,34 @@ class Portfolio:
         if report.new_candle and (self.cfg.notify.heartbeat or trading):
             self.notifier.send(summary_text(self.cfg, report))
 
+    def run_scheduled(self, now: datetime | None = None) -> PortfolioReport | None:
+        """Un passage lancé par le planificateur (cron, systemd, launchd...).
+
+        Une erreur qui empêche tout le passage (verrou pris, liquidités
+        insuffisantes...) n'est signalée qu'une fois, pas tous les quarts
+        d'heure, puis le retour à la normale. None : passage en échec."""
+        marker = self.dir / "erreur-passage.txt"
+        try:
+            report = self.run_once(now)
+        except Exception as exc:
+            log.exception("Passage du portefeuille en échec")
+            text = f"{type(exc).__name__}: {exc}"
+            try:
+                previous = marker.read_text(encoding="utf-8")
+            except OSError:
+                previous = ""
+            if text != previous:
+                self.notifier.send(f"{self.tag} Passage en échec : {exc}", logging.ERROR)
+                try:
+                    marker.write_text(text, encoding="utf-8")
+                except OSError as err:
+                    log.warning("Écriture de %s impossible : %s", marker, err)
+            return None
+        if marker.exists():
+            marker.unlink(missing_ok=True)
+            self.notifier.send(f"{self.tag} Passage rétabli")
+        return report
+
     def run_forever(self) -> None:
         self.notifier.send(f"{self.tag} Démarrage : {len(self.traders)} bots ({self.cfg.timeframe})")
         failing = False

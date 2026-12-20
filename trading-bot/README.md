@@ -14,11 +14,15 @@ une **plateforme virtuelle**, jour après jour, comme sur un compte réel.
   rejoué bougie par bougie, passe les mêmes ordres aux mêmes prix que le
   backtest.
 * **Prudent par construction** : spot uniquement, jamais de vente à découvert
-  ni d'effet de levier. Le stop est posé chez la plateforme, un coupe-circuit
-  coupe tout en cas de perte anormale, et un ordre douteux n'est jamais
-  renvoyé.
-* **Toutes les plateformes de ccxt** (Kraken par défaut, Coinbase, Bitstamp,
-  Binance…).
+  ni d'effet de levier. Le stop reste posé chez la plateforme en permanence,
+  un coupe-circuit coupe tout en cas de perte anormale, et un ordre dont la
+  réponse s'est perdue est retrouvé par son identifiant, jamais renvoyé.
+* **Kraken testé de bout en bout**, stops compris. Les autres plateformes de
+  ccxt (Coinbase, NDAX, Bitstamp…) fonctionnent avec un stop vérifié par le
+  bot à chaque bougie (voir « Choisir une plateforme »).
+* **Une ou plusieurs cryptos** : un bot seul, ou un portefeuille de bots sur
+  un même compte, lancé toutes les 15 minutes par le planificateur de la
+  machine (modèles fournis pour Linux, macOS et Windows).
 * **Un labo honnête** : stratégies choisies sur le passé, jugées sur une
   période que le choix n'a jamais vue, coûts propres à chaque classe d'actifs.
 
@@ -297,67 +301,197 @@ python -m tradebot status --config config.yaml
 ```
 
 Le mode papier lit les vrais prix de la plateforme, sans clé API, et simule les
-ordres. Le journal des ordres est dans `state/trades.csv`, l'historique dans
-`state/bot.log`.
+ordres. Le journal des ordres est dans `state/trades.csv`, la courbe de
+capital dans `state/equity.csv`, l'historique dans `state/bot.log`.
 
-Plutôt qu'une boucle permanente, on peut lancer un cycle par jour avec cron.
-Les bougies journalières se clôturent à 00 h UTC :
-
-```cron
-CRON_TZ=UTC
-2 0 * * * cd /chemin/vers/trading-bot && .venv/bin/python -m tradebot run --config config.yaml --once
-```
-
-Un cycle relancé sur une bougie déjà traitée ne fait rien : un double
-lancement est sans danger. Deux instances ne peuvent pas tourner en même temps
-(verrou).
+Plutôt qu'une boucle permanente, le plus robuste est de lancer un passage
+toutes les 15 minutes (`run --once`) avec le planificateur de la machine :
+voir « Faire tourner le bot tout seul ». Un passage sur une bougie déjà
+traitée ne fait rien : un double lancement est sans danger. Deux instances ne
+peuvent pas tourner en même temps (verrou).
 
 ### 6. Passage en réel
 
 1. Vérifiez que la plateforme est autorisée là où vous résidez (par exemple,
-   au Canada, la liste des ACVM ; en France, celle de l'AMF). Relevez aussi la
-   grille de frais de **votre** compte et reportez-la dans `costs.fee_rate`.
-2. Créez une clé API avec les droits **consulter** et **trader** uniquement,
-   jamais **retirer**. Si possible, limitez-la à l'adresse IP de la machine
-   qui fait tourner le bot.
+   au Canada, le registre des ACVM ; en France, celui de l'AMF). Relevez aussi
+   la grille de frais de **votre** compte et reportez-la dans
+   `costs.fee_rate` (voir « Choisir une plateforme »).
+2. Créez une clé API réservée au bot. Chez Kraken, cochez seulement
+   *Query Funds*, *Query Open Orders & Trades*, *Query Closed Orders & Trades*,
+   *Create & Modify Orders* et *Cancel/Close Orders* ; **jamais** *Withdraw
+   Funds*. Le bot a besoin de lire ses ordres ouverts et passés pour retrouver
+   un ordre dont la réponse s'est perdue : `check` vérifie ces droits. Si
+   possible, limitez la clé à l'adresse IP de la machine et donnez-lui une
+   date d'expiration. Une clé par bot ou par portefeuille, jamais partagée
+   avec un autre logiciel.
 3. Mettez les clés dans `.env` (voir `.env.example`), jamais dans `config.yaml`
    ni dans git.
 4. Dans `config.yaml` : `mode: live`, un `capital` modeste, et
    `state_dir: state-live` (le bot refuse de mélanger l'état papier et l'état
    réel).
 5. Lancez `python -m tradebot check --config config.yaml`.
-6. Lancez avec `TRADEBOT_CONFIRM_LIVE=oui python -m tradebot run --config config.yaml`.
-   Sans cette variable, le mode réel refuse de démarrer.
+6. Lancez avec `TRADEBOT_CONFIRM_LIVE=oui python -m tradebot run --config config.yaml --once`,
+   puis programmez ce passage toutes les 15 minutes. Sans cette variable, le
+   mode réel refuse de démarrer.
 7. Le premier jour, vérifiez sur le site de la plateforme que l'ordre et le
-   stop apparaissent comme prévu.
+   stop apparaissent comme prévu (un ordre « stop-loss » ouvert chez Kraken).
 
 Notifications Telegram (facultatif) : créez un bot avec @BotFather, mettez
 `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID` dans `.env`, puis `notify.telegram:
 true`.
+
+### 7. Plusieurs cryptos : le portefeuille de bots
+
+```bash
+cp portefeuille.example.yaml portefeuille.yaml       # puis choisissez les cryptos et les parts
+python -m tradebot portfolio check  --config portefeuille.yaml
+python -m tradebot portfolio run    --config portefeuille.yaml --once
+python -m tradebot portfolio status --config portefeuille.yaml
+python -m tradebot portfolio report --config portefeuille.yaml   # courbes -> reports/portefeuille.html
+python -m tradebot portfolio reset-halt --config portefeuille.yaml --symbol BTC/USD   # après un arrêt
+```
+
+Chaque bot du portefeuille est le bot habituel : sa crypto, sa part du
+capital, son stop, son journal, dans son propre sous-dossier. Les bots
+passent l'un après l'autre sur **une seule connexion** (Kraken refuse les
+requêtes simultanées d'une même clé). La panne d'un bot n'arrête pas les
+autres ; elle est signalée une fois, puis son rétablissement. Règles : une
+crypto = un bot, même devise de cotation pour tous, et en réel un nouveau bot
+ne démarre que si le compte a ses liquidités. Le ménage des ordres oubliés
+d'un bot ne touche jamais au stop d'un autre. Une erreur qui bloque tout un
+passage (liquidités manquantes, passage précédent pas encore fini) est elle
+aussi signalée une seule fois, pas tous les quarts d'heure.
+
+### 8. Le test sans biais du survivant
+
+```bash
+python -m tradebot universe --download    # la première fois : archive publique Binance
+python -m tradebot universe               # calcul et tableau de bord -> reports/univers.html
+```
+
+Règles dans `univers.yaml` ; résultats dans « Au-delà du bitcoin ».
 
 ## Sécurité en mode réel
 
 * **Grand livre propre au bot** : il ne gère que `capital` et ce qu'il a
   lui-même acheté. Le reste du compte n'est jamais touché, et il ne vend
   jamais plus que ce qu'il possède.
-* **Stop chez la plateforme** : la position reste protégée même si la machine
-  s'éteint. Si la plateforme refuse le stop, il est vérifié à chaque bougie
-  et la vente se fait au marché.
-* **Aucun renvoi d'ordre** après une erreur réseau, car l'ordre est peut-être
-  passé. Le bot s'arrête et prévient. Les lectures (prix, soldes) sont, elles,
-  réessayées.
-* **Rapprochement** : si le compte détient moins d'actif que ce que le bot
-  croit avoir (vente manuelle, retrait), il s'arrête.
+* **Stop permanent chez la plateforme** (Kraken) : posé dès l'achat, remonté
+  chaque jour en modifiant l'ordre existant (jamais annulé puis recréé), et
+  laissé en place entre deux passages. La position reste protégée si la
+  machine s'éteint, plante ou perd le réseau. Le stop n'est retiré qu'au
+  moment d'une vente voulue, et reposé si cette vente échoue. Sur les
+  plateformes non testées, le stop est vérifié par le bot à chaque bougie.
+* **Jamais d'ordre en double** : chaque ordre porte un identifiant client
+  (« tb… ») enregistré **avant** l'envoi. Si la réponse se perd (coupure,
+  plantage, maintenance), le passage suivant retrouve l'ordre par cet
+  identifiant au lieu de le renvoyer ; tant qu'il est en suspens, aucun autre
+  ordre ne part. Un refus explicite de la plateforme est sûr : l'ordre
+  n'existe pas, il n'est pas compté.
+* **Rapprochement avec le compte** : moins d'actif que prévu (vente manuelle,
+  retrait) ou plus que prévu (ordre exécuté sans être enregistré) : le bot
+  s'arrête, en gardant son stop.
 * **Coupe-circuit** : à −45 % depuis le sommet (pire perte historique du
-  backtest : 38 %), il vend tout et s'arrête. Après vérification :
-  `python -m tradebot reset-halt --config config.yaml`.
+  backtest : 38 %), il vend tout et s'arrête.
+* **Bot arrêté** : il ne passe plus d'ordre au marché, garde son stop et
+  continue d'alerter. Pour reprendre, après vérification :
+  `python -m tradebot reset-halt --config config.yaml`. Options :
+  `--clear-pending` (ordre en suspens vérifié à la main sur la plateforme),
+  `--rebase` (vous avez vous-même ajouté ou retiré la crypto du compte),
+  `--reset-peak` (repartir du capital actuel pour le coupe-circuit, automatique
+  si le coupe-circuit a tout vendu).
 * **Données périmées** : pas d'ordre si la dernière bougie a plus de deux
-  jours de retard.
+  jours de retard, même quand le flux de la plateforme se fige.
+* **Bougies manquées** pendant une panne : rejouées pour la mémoire de la
+  stratégie (changement de mois, plus haut atteint), sans ordre rétroactif.
 * **Plafond d'ordre** optionnel (`max_order_value`), contre un bug qui
   voudrait acheter cent fois trop.
-* **Journal complet** des ordres dans `trades.csv`. Il est utile pour la
-  déclaration d'impôts, car chaque vente est généralement un événement
-  imposable.
+* **Journal complet** des ordres dans `trades.csv` (voir « Impôts »).
+
+## Faire tourner le bot tout seul
+
+Le plus simple et le plus robuste : **un passage toutes les 15 minutes**
+(`run --once`, ou `portfolio run --once`) lancé par le planificateur de la
+machine. Un passage ne fait rien tant qu'aucune nouvelle bougie n'est close.
+Après une coupure (veille, réseau, maintenance de la plateforme), le bot
+rattrape au plus tard 15 minutes après le retour ; entre-temps, le stop posé
+chez Kraken protège la position. Les heures des bougies sont en UTC : le
+fuseau de la machine et les changements d'heure n'ont aucun effet.
+
+Modèles prêts à l'emploi dans `deploy/` (remplacez `/chemin/vers/trading-bot`) :
+
+| Machine | Fichier | Particularité |
+|---|---|---|
+| Linux, Raspberry Pi | `tradebot.service` + `tradebot.timer` (systemd) | un passage manqué machine éteinte part au redémarrage (`Persistent=true`) |
+| Linux, macOS | `cron.txt` | le plus simple |
+| macOS | `com.tradebot.plist` (launchd) | passage au réveil si la machine dormait |
+| Windows | `windows-tache.ps1` (Planificateur de tâches) | rattrapage après la veille, aussi sur batterie |
+
+Conseils :
+
+* une machine allumée en permanence (mini-PC, Raspberry Pi 5, qui a une
+  horloge intégrée, petit serveur) vaut mieux qu'un portable qui dort ;
+* évitez les tâches planifiées de GitHub Actions : elles peuvent être
+  retardées ou sautées aux heures chargées, et l'état du bot doit être
+  conservé d'un passage à l'autre sur la même machine ;
+* `.env` lisible par vous seul (`chmod 600 .env`), et sauvegardez le dossier
+  d'état (`state-live/`) ailleurs que sur la machine ;
+* pour savoir si la machine elle-même s'est arrêtée, un service de
+  surveillance « par ping » peut recevoir un signal à chaque passage réussi
+  (par exemple, ajoutez `&& curl -fsS -m 10 https://hc-ping.com/VOTRE-ID` à la
+  ligne cron) et vous prévenir quand les signaux cessent.
+
+## Choisir une plateforme
+
+Le bot passe par ccxt, mais une plateforme ne convient vraiment que si son
+**stop au marché** fonctionne avec lui. Vérifié dans le code de ccxt 4.5.98
+(décembre 2026) :
+
+| Plateforme | Stop posé chez la plateforme | Remarques |
+|---|---|---|
+| **Kraken** | **oui** : ordre « stop-loss » natif, déplacé sans être recréé | la seule plateforme testée de bout en bout. Au Canada, Payward Canada (Kraken) est inscrite comme courtier restreint auprès des ACVM, Québec compris : vérifiez sur leur registre |
+| NDAX (Canada) | non avec le bot actuel (ccxt attend un autre paramètre) : stop vérifié à chaque bougie | frais fixes de 0,20 % |
+| Coinbase Advanced | non : seulement des stops à cours limité, qui peuvent ne pas s'exécuter si le cours saute ; stop vérifié à chaque bougie | ordres au marché pris en charge |
+| Autres plateformes ccxt | non testé : stop vérifié à chaque bougie | `exchange_stops: on` force le stop chez la plateforme, à vos risques |
+
+**Frais Kraken** depuis le 9 juillet 2026, au premier niveau : 0,40 % pour un
+ordre qui attend dans le carnet, **0,80 % pour un ordre au marché** (celui du
+bot) ; 0,30 % et 0,60 % à partir d'environ 2 500 $ échangés en 30 jours. Le
+niveau dépend aussi des avoirs déposés. Les backtests de ce dépôt comptent
+0,80 % plus 0,05 % de glissement pour la crypto.
+
+**Devise** : au Canada, les plateformes inscrites ne proposent pas l'USDT ;
+tradez en CAD, USD ou USDC (`BTC/CAD`...). Trader dans sa devise simplifie
+aussi les impôts.
+
+## Impôts : ce que le journal garde
+
+Ce n'est pas un conseil fiscal : renseignez-vous auprès d'un professionnel.
+
+`trades.csv` garde une ligne par exécution : date et heure (UTC), bougie,
+achat ou vente, quantité, prix, montant, frais et leur devise d'origine,
+identifiants d'ordre (plateforme et client), raison (signal, stop,
+coupe-circuit) et capital après l'ordre. `equity.csv` garde la valeur du
+capital à chaque bougie. Téléchargez aussi chaque année les relevés de la
+plateforme : ce sont les documents d'origine.
+
+Au Canada (ARC, Revenu Québec), chaque vente ou échange de crypto est en
+principe une disposition à déclarer, en dollars canadiens, avec un coût moyen
+des unités détenues frais compris ; les registres se gardent au moins six ans.
+Trois points concernent particulièrement un bot :
+
+* trader en USD oblige à convertir chaque opération au taux du jour de la
+  Banque du Canada : trader en CAD l'évite ;
+* une sortie par stop suivie d'un rachat dans les 30 jours peut tomber sous la
+  règle de la « perte apparente » (perte refusée, reportée sur le coût des
+  nouvelles unités) ;
+* la fréquence des opérations compte pour décider s'il s'agit de gains en
+  capital ou d'un revenu d'entreprise ; un bot journalier qui fait quelques
+  allers-retours par an penche plutôt vers le premier cas, mais c'est une
+  appréciation au cas par cas.
+
+En France, les règles diffèrent : l'imposition porte en principe sur les
+conversions en euros, pas sur les échanges entre cryptos.
 
 ## Structure
 
@@ -372,15 +506,22 @@ tradebot/
   metrics.py       Sharpe, perte maximale, allers-retours…
   walkforward.py   sensibilité et validation walk-forward
   risk.py          taille des ordres, seuils, coupe-circuit
-  broker.py        exécution papier ou réelle (ccxt)
+  broker.py        exécution papier ou réelle (ccxt), stops, ordres retrouvés
   live.py          cycle de trading
-  state.py         état persistant, journal, verrou
+  portfolio.py     portefeuille de bots sur un même compte
+  portfolio_report.py   tableau de bord HTML du portefeuille
+  state.py         état persistant, journal, courbe de capital, verrou
   report.py        rapport HTML d'un backtest
   virtual.py       plateforme virtuelle et simulation du vrai bot
   lab.py           labo : tournoi, portefeuille de bots, références
   lab_report.py    tableau de bord HTML du labo
+  universe.py      test sans biais du survivant (univers crypto par année)
+  universe_report.py    tableau de bord HTML de ce test
   cli.py           ligne de commande
 lab.yaml           définition du labo (bots, candidates, coûts, règles)
+univers.yaml       définition du test sans biais du survivant
+config.example.yaml, portefeuille.example.yaml   modèles de configuration
+deploy/            lancement automatique : cron, systemd, launchd, Windows
 tests/             84 tests, sur la plateforme virtuelle
 ```
 
@@ -396,11 +537,13 @@ nouvelle stratégie qu'on y ajoute.
   l'environnement de développement : il a été testé contre une fausse
   plateforme qui reproduit le comportement de ccxt. D'où l'importance de
   `check`, du papier, puis de petits montants.
-* Le bot réel ne trade qu'un actif à la fois, et seulement la crypto au
-  comptant (via ccxt). Pour les actions et le forex, il faudrait un
-  connecteur de courtier (par exemple les comptes de démonstration d'Alpaca
-  ou d'OANDA) : c'est la suite logique, après des mois de papier.
+* Le bot réel ne trade que la crypto au comptant (via ccxt), une crypto par
+  bot. Pour les actions et le forex, il faudrait un connecteur de courtier :
+  c'est la suite logique, après des mois de papier. Au Canada, peu de
+  courtiers ouvrent leur API aux particuliers (Interactive Brokers, par
+  exemple, l'interdit pour les titres canadiens).
 * Le labo ne rémunère pas les liquidités, ce qui désavantage les stratégies
   souvent hors marché, et son portage forex est forfaitaire (1 % par an).
-* Les ordres sont au marché (frais « taker »). Des ordres limites (frais
-  « maker », plus bas) réduiraient les coûts.
+* Les ordres sont au marché (frais « taker », 0,80 % chez Kraken au premier
+  niveau). Des ordres à cours limité qui attendent dans le carnet (0,40 %)
+  diviseraient les frais par deux, au prix d'ordres parfois non exécutés.

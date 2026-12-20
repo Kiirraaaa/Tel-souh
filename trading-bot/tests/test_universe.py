@@ -2,6 +2,7 @@
 cryptos retirées de la cote, paniers (aucun accès réseau)."""
 
 import io
+import re
 import zipfile
 
 import numpy as np
@@ -75,7 +76,7 @@ def coin(n, seed, start, price=100.0, drift=0.0005):
     return make_candles(n, seed=seed, start=start, price=price, drift=drift)
 
 
-def test_vintage_keeps_delisted_coins_and_skips_unlisted_ones(tmp_path):
+def small_vintage(tmp_path):
     start = pd.Timestamp("2021-01-01", tz="UTC")
     data = {
         "AAAUSDT": coin(900, 1, "2020-01-01"),
@@ -91,7 +92,12 @@ def test_vintage_keeps_delisted_coins_and_skips_unlisted_ones(tmp_path):
     )
     chosen = [{"symbol": s, "volume": 1.0} for s in data]
     end = data["AAAUSDT"].index[-1]
-    res = U.run_vintage(start, chosen, cfg, end)
+    return U.run_vintage(start, chosen, cfg, end), cfg, data
+
+
+def test_vintage_keeps_delisted_coins_and_skips_unlisted_ones(tmp_path):
+    res, cfg, data = small_vintage(tmp_path)
+    start, end = res.date, data["AAAUSDT"].index[-1]
     by = {c.symbol: c for c in res.coins}
     assert by["CCCUSDT"].skipped and not by["AAAUSDT"].skipped
     b = by["BBBUSDT"]
@@ -118,3 +124,13 @@ def test_universe_config_rules(tmp_path):
     path.write_text("vintages: ['2021-01-01']\nstrategies: [{name: donchian}]\ndata_dir: d\n", encoding="utf-8")
     cfg = U.load_universe_config(path)
     assert cfg.data_dir == tmp_path / "d"  # relatif au fichier de configuration
+
+
+def test_report_page(tmp_path):
+    from tradebot.universe_report import render_universe
+
+    res, cfg, data = small_vintage(tmp_path)
+    page = render_universe([res], cfg)
+    assert page.startswith("<!DOCTYPE html>") and "Au-delà du bitcoin" in page
+    assert "plus cotée à la date de départ" in page and "†" in page
+    assert not re.search(r"\bnan\b", page, re.IGNORECASE)  # aucune valeur manquante affichée

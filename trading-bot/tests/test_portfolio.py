@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 
 import pytest
 
@@ -202,3 +203,48 @@ def test_status_and_paper_mode(tmp_path):
     assert lines[-1].startswith("Total :")
     ok, lines = check_lines(cfg, ex)
     assert ok and len(lines) == 3
+
+
+def test_a_blocking_error_in_a_scheduled_pass_is_reported_once(tmp_path):
+    """Cron relance le portefeuille tous les quarts d'heure : une erreur qui
+    bloque tout le passage n'est signalée qu'une fois, puis son rétablissement."""
+    cfg, pf, ex, candles, notifier, warmup = setup(tmp_path, cash=9_000.0)
+    for i in (warmup - 1, warmup):
+        now = close_time(candles, i)
+        ex.set_time(now)
+        assert pf.run_scheduled(now) is None
+    assert sum("Passage en échec" in m for m in notifier.sent) == 1
+    ex.free["USD"] += 1_000.0  # l'argent manquant arrive sur le compte
+    now = close_time(candles, warmup + 1)
+    ex.set_time(now)
+    report = pf.run_scheduled(now)
+    assert report is not None and not report.errors
+    assert any("Passage rétabli" in m for m in notifier.sent)
+    assert not (pf.dir / "erreur-passage.txt").exists()
+
+
+def test_report_page_and_commands(tmp_path, capsys):
+    from tradebot.cli import main
+    from tradebot.portfolio_report import equity_curves, render_portfolio, total_curve
+
+    cfg, pf, ex, candles, notifier, warmup = setup(tmp_path, mode="paper")
+    path = str(tmp_path / "portefeuille.yaml")
+    assert "Pas encore de relevé" in render_portfolio(cfg)
+    run(pf, ex, candles, warmup - 1, warmup + 80)
+    curves = equity_curves(cfg)
+    assert set(curves) == {"BTC/USD", "ETH/USD"} and all(len(s) == 81 for s in curves.values())
+    total = total_curve(cfg, curves)
+    assert total.iloc[-1] == pytest.approx(sum(t.last_equity() for t in pf.traders))
+    page = render_portfolio(cfg)
+    assert "Portefeuille de 2 bots" in page and "papier" in page
+    assert not re.search(r"\bnan\b", page, re.IGNORECASE)  # aucune valeur manquante affichée
+
+    out = tmp_path / "pages" / "pf.html"
+    assert main(["portfolio", "report", "--config", path, "--report", str(out)]) == 0
+    assert out.read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
+    assert main(["portfolio", "status", "--config", path]) == 0
+    assert "Total :" in capsys.readouterr().out
+    assert main(["portfolio", "reset-halt", "--config", path, "--symbol", "SOL/USD"]) == 1
+    assert "BTC/USD, ETH/USD" in capsys.readouterr().err
+    assert main(["portfolio", "reset-halt", "--config", path, "--symbol", "btc/usd"]) == 0
+    assert "pas arrêté" in capsys.readouterr().out
