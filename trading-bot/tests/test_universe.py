@@ -2,6 +2,7 @@
 cryptos retirées de la cote, paniers (aucun accès réseau)."""
 
 import io
+import json
 import re
 import zipfile
 
@@ -217,6 +218,46 @@ def test_texts_follow_the_data_not_hard_coded_values(tmp_path):
     assert "janvier" not in page and "au premier jour de chaque mois de départ" in page
     page = render_universe([july], cfg)
     assert "1 univers de 2 cryptos" in page and "au 1<sup>er</sup> juillet de chaque année" in page
+
+
+def test_saved_universe_is_checked_against_the_rules(monkeypatch, tmp_path):
+    """Le choix enregistré dans univers.json n'est réutilisé qu'avec les
+    règles qui l'ont fait (size, quote, exclude) ; --download choisit de
+    nouveau les seuls départs dont les règles ont changé."""
+    res, cfg, data = small_vintage(tmp_path)
+    v1, v2 = pd.Timestamp("2021-01-01", tz="UTC"), pd.Timestamp("2021-03-01", tz="UTC")
+    cfg.vintages = [v1, v2]
+    coins = [{"symbol": s, "volume": 1.0} for s in data]
+    quiet = dict(progress=lambda *a: None)
+    # Fichier d'avant l'enregistrement des règles : fait avec les règles par défaut.
+    cfg.selection_path.write_text(json.dumps({"2021-01-01": coins, "2021-03-01": coins}))
+    assert len(U.run_universes(cfg, **quiet)) == 2
+    cfg.exclude = list(reversed(U.DEFAULT_EXCLUDE))  # même liste, autre ordre : rien ne change
+    assert len(U.run_universes(cfg, **quiet)) == 2
+    cfg.exclude = [*U.DEFAULT_EXCLUDE, "BTC"]
+    with pytest.raises(ValueError, match="Règles de l'univers modifiées .* relancez avec --download"):
+        U.run_universes(cfg, **quiet)
+    cfg.exclude, cfg.size = list(U.DEFAULT_EXCLUDE), 2
+    with pytest.raises(ValueError, match="2021-01-01, 2021-03-01 : relancez avec --download"):
+        U.run_universes(cfg, **quiet)
+
+    saved = json.loads(cfg.selection_path.read_text())
+    saved["2021-03-01"] = {"rules": U.selection_rules(cfg), "coins": coins[:2]}  # déjà choisi avec size: 2
+    cfg.selection_path.write_text(json.dumps(saved))
+    asked = []
+
+    def fake_select(date, cfg, session, symbols, progress=print):
+        asked.append(date)
+        return coins[: cfg.size]
+
+    monkeypatch.setattr(U, "list_symbols", lambda session: list(data))
+    monkeypatch.setattr(U, "select_universe", fake_select)
+    monkeypatch.setattr(U, "download_history", lambda *a: pytest.fail("historiques déjà là"))
+    U.prepare_data(cfg, **quiet)
+    assert asked == [v1]  # seul le départ aux règles périmées est choisi de nouveau
+    stored = json.loads(cfg.selection_path.read_text())
+    assert all(e == {"rules": U.selection_rules(cfg), "coins": coins[:2]} for e in stored.values())
+    assert [len(r.coins) for r in U.run_universes(cfg, **quiet)] == [2, 2]
 
 
 def test_universe_config_rules(tmp_path):

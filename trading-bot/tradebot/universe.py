@@ -276,22 +276,41 @@ def download_history(symbol: str, cfg: UniverseConfig, session: requests.Session
     return out
 
 
-def prepare_data(cfg: UniverseConfig, refresh: bool = False, progress=print) -> dict[str, list[dict[str, Any]]]:
+def selection_rules(cfg: UniverseConfig) -> dict[str, Any]:
+    """Les réglages de univers.yaml qui décident du choix d'un univers,
+    enregistrés avec lui dans `univers.json`."""
+    return {"size": cfg.size, "quote": cfg.quote, "exclude": sorted(set(cfg.exclude))}
+
+
+# Un choix enregistré sans ses règles (univers.json d'avant leur
+# enregistrement) a été fait avec les règles par défaut : 20 paires en USDT,
+# liste d'exclusion DEFAULT_EXCLUDE (inchangée depuis). Ce sont celles de
+# univers.yaml, qui n'a pas de clé « exclude » : un tel fichier reste valable
+# sans nouveau téléchargement.
+LEGACY_RULES: dict[str, Any] = {"size": 20, "quote": "USDT", "exclude": sorted(set(DEFAULT_EXCLUDE))}
+
+
+def prepare_data(cfg: UniverseConfig, refresh: bool = False, progress=print) -> dict[str, dict[str, Any]]:
     """Choisit les univers puis télécharge l'historique de leurs cryptos.
 
-    Le choix est enregistré dans `univers.json` : relancer l'analyse ne
-    télécharge plus rien."""
+    Le choix est enregistré dans `univers.json`, avec ses règles : relancer
+    l'analyse ne télécharge plus rien. Un départ dont les règles ont changé
+    dans univers.yaml (size, quote, exclude) est choisi de nouveau, lui seul
+    (les volumes mensuels déjà lus restent en cache)."""
     selection = load_selection(cfg)
+    rules = selection_rules(cfg)
     with requests.Session() as session:
-        missing = [v for v in cfg.vintages if f"{v:%Y-%m-%d}" not in selection]
+        missing = [v for v in cfg.vintages
+                   if f"{v:%Y-%m-%d}" not in selection or selection[f"{v:%Y-%m-%d}"]["rules"] != rules]
         if missing or refresh:
             progress("Liste des paires de l'archive Binance...")
             symbols = list_symbols(session)
             for v in (cfg.vintages if refresh else missing):
-                selection[f"{v:%Y-%m-%d}"] = select_universe(v, cfg, session, symbols, progress)
+                selection[f"{v:%Y-%m-%d}"] = {"rules": rules,
+                                              "coins": select_universe(v, cfg, session, symbols, progress)}
             cfg.data_dir.mkdir(parents=True, exist_ok=True)
             cfg.selection_path.write_text(json.dumps(selection, indent=1))
-        wanted = sorted({c["symbol"] for v in cfg.vintages for c in selection[f"{v:%Y-%m-%d}"]})
+        wanted = sorted({c["symbol"] for v in cfg.vintages for c in selection[f"{v:%Y-%m-%d}"]["coins"]})
         todo = [s for s in wanted if refresh or not (cfg.data_dir / f"{s}-1d.csv").exists()]
         for k, sym in enumerate(todo, start=1):
             progress(f"  historique {k}/{len(todo)} : {sym}")
@@ -299,10 +318,13 @@ def prepare_data(cfg: UniverseConfig, refresh: bool = False, progress=print) -> 
     return selection
 
 
-def load_selection(cfg: UniverseConfig) -> dict[str, list[dict[str, Any]]]:
-    if cfg.selection_path.exists():
-        return json.loads(cfg.selection_path.read_text())
-    return {}
+def load_selection(cfg: UniverseConfig) -> dict[str, dict[str, Any]]:
+    """Départ -> {"rules": règles du choix, "coins": cryptos choisies}."""
+    if not cfg.selection_path.exists():
+        return {}
+    raw = json.loads(cfg.selection_path.read_text())
+    return {date: {"rules": LEGACY_RULES, "coins": entry} if isinstance(entry, list) else entry
+            for date, entry in raw.items()}
 
 
 def listed_segment(df: pd.DataFrame, start: pd.Timestamp, max_gap_days: int) -> pd.DataFrame:
@@ -456,11 +478,16 @@ def run_universes(cfg: UniverseConfig, progress=print) -> list[VintageResult]:
     missing = [f"{v:%Y-%m-%d}" for v in cfg.vintages if f"{v:%Y-%m-%d}" not in selection]
     if missing:
         raise FileNotFoundError(f"Univers non choisis pour {', '.join(missing)} : lancez la commande avec --download")
+    rules = selection_rules(cfg)
+    changed = [f"{v:%Y-%m-%d}" for v in cfg.vintages if selection[f"{v:%Y-%m-%d}"]["rules"] != rules]
+    if changed:
+        raise ValueError(f"Règles de l'univers modifiées (size, quote ou exclude) depuis le choix enregistré pour "
+                         f"{', '.join(changed)} : relancez avec --download")
     # Dernière date des données : sert à distinguer une crypto retirée de la
     # cote d'une crypto simplement à jour.
     ends = []
     for v in cfg.vintages:
-        for c in selection[f"{v:%Y-%m-%d}"]:
+        for c in selection[f"{v:%Y-%m-%d}"]["coins"]:
             path = cfg.data_dir / f"{c['symbol']}-1d.csv"
             if not path.exists():
                 raise FileNotFoundError(f"{path} introuvable : lancez la commande avec --download")
@@ -468,7 +495,7 @@ def run_universes(cfg: UniverseConfig, progress=print) -> list[VintageResult]:
     data_end = min(max(ends), cfg.end) if cfg.end is not None else max(ends)
     out = []
     for v in cfg.vintages:
-        chosen = selection[f"{v:%Y-%m-%d}"]
+        chosen = selection[f"{v:%Y-%m-%d}"]["coins"]
         progress(f"  départ {v:%Y-%m-%d} : {len(chosen)} cryptos, {len(cfg.strategies)} stratégies")
         out.append(run_vintage(v, chosen, cfg, data_end))
     return out
