@@ -1,8 +1,11 @@
-"""Vérifications communes à « check » (un bot) et « portfolio check ».
+"""Vérifications communes à « check » (un bot), « portfolio check » et
+« reset-halt --rebase ».
 
-Toutes en lecture seule : aucune ne passe d'ordre ni n'écrit d'état. Chacune
-renvoie None si tout va bien, sinon une phrase qui décrit le problème ; la
-commande choisit sa présentation (« ERREUR : », « ✗ BTC/USD : »...).
+Toutes en lecture seule : aucune ne passe d'ordre ni n'écrit d'état. Les
+contrôles (*_error, state_mismatch, capital_note) renvoient None si tout va
+bien, sinon une phrase qui décrit le problème ; la commande choisit sa
+présentation (« ERREUR : », « ✗ BTC/USD : »...). closed_candles et
+saved_state lisent les données que ces contrôles examinent.
 """
 
 from __future__ import annotations
