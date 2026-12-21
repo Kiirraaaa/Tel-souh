@@ -319,7 +319,7 @@ def rank_text(date: pd.Timestamp, coins: list[dict[str, Any]], cfg: UniverseConf
         lines.append(f"{k:>3}. {name:<10}{vol:>12} M {cfg.quote}")
     lines.append("Les N premières forment le portefeuille (N : voir « Combien de cryptos ? »). Avant de changer de "
                  "bots, « portfolio check » confirme que chaque paire existe sur la plateforme : certaines ne sont "
-                 "pas offertes partout, et ce classement contient aussi des jetons qui ne sont pas des cryptos "
+                 "pas offertes partout, et ce classement peut contenir des jetons qui ne sont pas des cryptos "
                  "(actions ou or « tokenisés ») à écarter.")
     return "\n".join(lines)
 
