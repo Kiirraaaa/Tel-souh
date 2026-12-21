@@ -3,7 +3,9 @@ condition annoncée par chaque stratégie (exactement celle de la clôture
 suivante, sans regard vers l'avant), messages du bot seul et du portefeuille."""
 
 import copy
+import logging
 import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -11,10 +13,16 @@ import pytest
 
 from tradebot import formats as fmt
 from tradebot.backtest import Costs, run_backtest
+from tradebot.config import Config, ExchangeConfig, NotifyConfig, StrategyConfig
+from tradebot.notify import NullNotifier
+from tradebot.risk import RiskLimits
+from tradebot.state import BotState
 from tradebot.strategies import REGISTRY, build_strategy
 from tradebot.strategies.base import Context
+from tradebot.summary import LIMIT, bot_text, fit, worst_drawdown
 
-from conftest import make_candles
+from conftest import close_time, make_candles
+from test_live import make_trader
 
 EPS = 1e-6  # « juste au-dessus / juste en dessous » d'un niveau annoncé
 
@@ -319,3 +327,220 @@ def test_every_registered_strategy_has_an_outlook():
     for name in REGISTRY:
         rep = Replay(build_strategy(name, "1d"), df)
         assert rep.outlook(len(df) - 1) is not None, name
+
+
+# --------------------------------------------------------------------------- #
+# Message d'un bot seul
+# --------------------------------------------------------------------------- #
+
+class Recorder(NullNotifier):
+    def __init__(self) -> None:
+        super().__init__()
+        self.sent: list[tuple[int, str]] = []
+
+    def send(self, text: str, level: int = logging.INFO) -> None:
+        self.sent.append((level, text))
+
+    def texts(self, part: str = "") -> list[str]:
+        return [t for _, t in self.sent if part in t]
+
+
+def cfg_for(mode="live", symbol="BTC/USD", capital=1000.0, timeframe="1d") -> Config:
+    return Config(mode=mode, capital=capital, exchange=ExchangeConfig(id="kraken", symbol=symbol, timeframe=timeframe),
+                  strategy=StrategyConfig(name="donchian"), risk=RiskLimits(max_drawdown_halt=0.45))
+
+
+def held_state(**kw) -> BotState:
+    base = dict(mode="live", symbol="BTC/USD", cash=20.0, qty=0.0124, peak_equity=1111.9, initial_capital=1000.0,
+                created="2026-12-01T09:30:00+00:00", stop_price=81300.0, stop_order_id="OSTOP1",
+                stop_order_price=81300.0, max_drawdown=0.084)
+    return BotState(**{**base, **kw})
+
+
+def test_bot_message_in_position_with_an_exchange_stop():
+    text = bot_text(cfg_for(), held_state(), price=87250.0, candle="2026-12-20T00:00:00+00:00",
+                    outlook="Sortie si le prix passe sous le stop 81 300,00 USD (−6,8 %)",
+                    notes=["Signal : exposition 100 % — maintien", "Stop à 81,300.00 (inchangé)",
+                           "2 bougie(s) manquée(s) rejouée(s) pour la stratégie"])
+    assert plain(text).splitlines() == [
+        "[live] BTC/USD — clôture du 20/12/2026 : 87 250,00 USD",
+        "Position : 0,0124 BTC = 1 081,90 USD (98 % du capital)",
+        "Stop : 81 300,00 USD (-6,8 %), posé chez la plateforme",
+        "Capital : 1 101,90 USD, +101,90 USD (+10,2 %) depuis le 01/12/2026",
+        "Recul depuis le sommet : -0,9 % (pire : -8,4 % ; coupe-circuit à -45 %)",
+        "Prochain signal : sortie si le prix passe sous le stop 81 300,00 USD (-6,8 %)",
+        "Note : 2 bougie(s) manquée(s) rejouée(s) pour la stratégie",
+    ]
+
+
+def test_bot_message_flat_and_where_the_stop_lives():
+    flat = held_state(cash=1034.2, qty=0.0, stop_price=None, stop_order_id=None, stop_order_price=None,
+                      peak_equity=1034.2)
+    text = plain(bot_text(cfg_for(), flat, price=87250.0, candle="2026-12-20T00:00:00+00:00",
+                          outlook="Achat si une clôture dépasse 95 400,00 USD (+9,3 %)"))
+    assert "Position : hors marché (tout en liquidités)" in text and "Stop" not in text
+    assert "Au sommet (pire : -8,4 %" in text
+    assert text.endswith("Prochain signal : achat si une clôture dépasse 95 400,00 USD (+9,3 %)")
+    soft = plain(bot_text(cfg_for(), held_state(stop_order_id=None, stop_order_price=None), price=87250.0,
+                          candle="2026-12-20T00:00:00+00:00"))
+    assert "Stop : 81 300,00 USD (-6,8 %), vérifié par le bot à chaque bougie" in soft
+    paper = plain(bot_text(cfg_for("paper"), held_state(mode="paper", stop_order_id="papier"), price=87250.0,
+                           candle="2026-12-20T16:00:00+00:00"))
+    assert paper.startswith("[paper] BTC/USD — clôture du 20/12/2026 : ")
+    assert "vérifié par le bot (papier)" in paper
+    four_hours = plain(bot_text(cfg_for(timeframe="4h"), held_state(), price=87250.0,
+                                candle="2026-12-20T16:00:00+00:00"))
+    assert four_hours.startswith("[live] BTC/USD — clôture du 20/12/2026 à 20:00 UTC : 87 250,00 USD")
+    no_stop = plain(bot_text(cfg_for(), held_state(stop_price=None, stop_order_id=None, stop_order_price=None),
+                             price=87250.0, candle="2026-12-20T00:00:00+00:00"))
+    assert "Stop : aucun (la stratégie décide de la sortie à la clôture)" in no_stop
+
+
+def test_event_comes_first_and_a_halted_bot_says_what_to_do():
+    event = "ACHAT : 0,0123 BTC à 87 250,00 USD (1 073,18 USD) — entrée : cassure du canal"
+    lines = bot_text(cfg_for(), held_state(), price=87250.0, candle="2026-12-20T00:00:00+00:00",
+                     outlook="Sortie si...", events=[event]).splitlines()
+    assert lines[1] == event and lines[2].startswith("Position : ")
+    halted = held_state(halted=True, halt_reason="perte de 45,3 % depuis le sommet (limite 45 %)",
+                        pending={"side": "sell", "client_id": "tb1"})
+    text = plain(bot_text(cfg_for(), halted, price=87250.0, candle="2026-12-20T00:00:00+00:00",
+                          outlook="Sortie si...", notes=["Bot arrêté : perte... Commande reset-halt pour reprendre."],
+                          reset_command="python -m tradebot reset-halt --config config-live.yaml"))
+    lines = text.splitlines()
+    assert lines[1] == "ARRÊTÉ : perte de 45,3 % depuis le sommet (limite 45 %)"
+    assert lines[2] == ("Le bot ne passe plus d'ordre. Après vérification, pour reprendre : "
+                        "python -m tradebot reset-halt --config config-live.yaml")
+    assert "ORDRE EN SUSPENS (vente)" in text
+    assert "Prochain signal" not in text and "Note" not in text  # il ne décide plus rien
+
+
+def test_worst_drawdown_from_the_equity_curve():
+    rows = [{"equity": "1000"}, {"equity": "1200"}, {"equity": "900"}, {"equity": ""}, {"equity": "1300"},
+            {"equity": "1170"}]
+    assert worst_drawdown(rows, 1000.0) == pytest.approx(0.25)
+    assert worst_drawdown([], 1000.0) == 0.0
+    assert worst_drawdown([{"equity": "800"}], 1000.0) == pytest.approx(0.2)  # sous le départ
+
+
+# --------------------------------------------------------------------------- #
+# Bot seul en marche (papier, réel)
+# --------------------------------------------------------------------------- #
+
+def run_bot(trader, ex, candles, start, end, passes=1):
+    reports = []
+    for i in range(start, end):
+        for m in range(passes):  # passages de cron sur la même bougie
+            now = close_time(candles, i) + pd.Timedelta(minutes=15 * m)
+            ex.set_time(now)
+            rep = trader.run_cycle(now)
+            if m == 0:
+                reports.append(rep)
+    return reports
+
+
+NUMBER = r"(\d[\d\u202f]*,\d+)"
+
+
+def french(text: str) -> float:
+    return float(text.replace(fmt.THIN, "").replace(",", "."))
+
+
+def test_heartbeat_sends_one_summary_per_candle_with_the_next_condition(tmp_path):
+    candles = make_candles(400, seed=5)
+    trader, ex, strat = make_trader(tmp_path, candles)
+    trader.notifier, trader.cfg.notify = Recorder(), NotifyConfig(heartbeat=True)
+    start, end = strat.warmup - 1, 330
+    reports = run_bot(trader, ex, candles, start, end, passes=3)
+    summaries = trader.notifier.texts("— clôture du ")
+    assert len(summaries) == end - start  # une par bougie, rien aux passages suivants de cron
+    for rep, text in zip(reports, summaries):
+        assert rep.outlook and text.splitlines()[-1].startswith("Prochain signal : ")
+        assert len(text) < LIMIT
+    # Les ordres passent en tête, juste après la bougie.
+    trades = [t for t in summaries if "ACHAT : " in t or "STOP DÉCLENCHÉ : " in t or "VENTE : " in t]
+    assert trades and all(re.match(r"(ACHAT|VENTE|STOP DÉCLENCHÉ) : ", t.splitlines()[1]) for t in trades)
+    state = trader.store.load()
+    assert state.max_drawdown == pytest.approx(worst_drawdown(trader.store.equity_curve(), 10_000.0), abs=0.01)
+
+
+def test_without_heartbeat_only_orders_and_stops_are_summarized(tmp_path):
+    candles = make_candles(400, seed=5)
+    trader, ex, strat = make_trader(tmp_path, candles)
+    trader.notifier = Recorder()
+    reports = run_bot(trader, ex, candles, strat.warmup - 1, 330)
+    summaries = trader.notifier.texts("— clôture du ")
+    acted = [r for r in reports if r.action != "aucune"]
+    assert acted and len(summaries) == len(acted)
+    assert all(t.splitlines()[1].startswith(("ACHAT", "VENTE", "STOP")) for t in summaries)
+
+
+def test_announced_level_matches_what_the_paper_bot_does_next(tmp_path):
+    """De bout en bout, en papier : le niveau du message est celui que le bot
+    applique à la bougie suivante (achat au-dessus, stop touché en dessous)."""
+    candles = make_candles(500, seed=5)
+    trader, ex, strat = make_trader(tmp_path, candles)
+    reports = run_bot(trader, ex, candles, strat.warmup - 1, 480)
+    checked = {"achat": 0, "stop": 0}
+    for i, (rep, nxt) in enumerate(zip(reports, reports[1:]), start=strat.warmup):
+        text = rep.outlook.replace(fmt.NBSP, " ")
+        entry = re.match(rf"Achat si une clôture dépasse {NUMBER} USD", text)
+        stop = re.match(rf"Sortie si le prix passe sous le stop {NUMBER} USD", text)
+        if entry:
+            level, close = french(entry.group(1)), candles["close"].iloc[i]
+            if abs(close - level) > 0.01:
+                assert (nxt.action == "achat") == (close > level), (i, level, close)
+                checked["achat"] += 1
+        elif stop:
+            level, low = french(stop.group(1)), candles["low"].iloc[i]
+            if abs(low - level) > 0.01:
+                assert (nxt.action == "stop") == (low < level), (i, level, low)
+                checked["stop"] += 1
+    assert checked["achat"] > 50 and checked["stop"] > 20
+
+
+def test_a_halted_bot_reports_once_per_candle_even_without_heartbeat(tmp_path):
+    candles = make_candles(300, seed=5)
+    trader, ex, _ = make_trader(tmp_path, candles, mode="live", strategy="buy_hold")
+    trader.notifier = Recorder()
+    trader.reset_command = "python -m tradebot reset-halt --config reel.yaml"
+    run_bot(trader, ex, candles, 100, 101)
+    ex.free["BTC"] = 0.0  # vendu à la main : anomalie, le bot s'arrête
+    run_bot(trader, ex, candles, 101, 102)
+    assert trader.store.load().halted
+    before = len(trader.notifier.texts("ARRÊTÉ : "))
+    reports = run_bot(trader, ex, candles, 102, 105, passes=4)
+    assert [r.action for r in reports] == ["arrêté"] * 3
+    halted = trader.notifier.texts("ARRÊTÉ : ")
+    assert len(halted) == before + 3  # une par nouvelle bougie, pas à chaque passage de cron
+    lines = halted[-1].splitlines()
+    assert lines[0].startswith("[live] BTC/USD — clôture du ")
+    assert lines[1].startswith("ARRÊTÉ : ") and "pense en avoir" in lines[1]
+    assert lines[2].endswith("pour reprendre : python -m tradebot reset-halt --config reel.yaml")
+
+
+def test_a_failing_outlook_never_breaks_the_cycle(tmp_path, monkeypatch):
+    candles = make_candles(300, seed=5)
+    trader, ex, strat = make_trader(tmp_path, candles)
+    trader.notifier, trader.cfg.notify = Recorder(), NotifyConfig(heartbeat=True)
+
+    def broken(*args, **kwargs):
+        raise ZeroDivisionError("bogue")
+
+    monkeypatch.setattr(strat, "outlook", broken)
+    reports = run_bot(trader, ex, candles, strat.warmup - 1, strat.warmup + 30)
+    assert all(r.outlook is None for r in reports) and trader.store.load().last_candle == reports[-1].candle
+    assert len(trader.notifier.texts("— clôture du ")) == len(reports)
+    assert not trader.notifier.texts("Prochain signal")
+
+
+def test_an_old_state_finds_its_worst_drawdown_in_equity_csv(tmp_path):
+    candles = make_candles(300, seed=5)
+    trader, ex, strat = make_trader(tmp_path, candles, strategy="buy_hold")
+    run_bot(trader, ex, candles, 100, 200)
+    worst = worst_drawdown(trader.store.equity_curve(), 10_000.0)
+    assert worst > 0.05
+    state = trader.store.load()
+    state.max_drawdown = None  # état d'avant ce suivi
+    trader.store.save(state)
+    run_bot(trader, ex, candles, 200, 201)
+    assert trader.store.load().max_drawdown >= worst - 1e-9

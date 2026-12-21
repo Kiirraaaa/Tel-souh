@@ -39,6 +39,7 @@ from .notify import Notifier
 from .risk import cap_order, drawdown, plan_rebalance
 from .state import BotState, StateStore
 from .strategies.base import Context, Strategy
+from .summary import bot_text, event_line, worst_drawdown
 from .timeframes import timeframe_ms
 
 log = logging.getLogger("tradebot")
@@ -61,6 +62,10 @@ class CycleReport:
     # éclairci. Un passage sans nouveauté (bougie déjà traitée, bot arrêté)
     # n'est ni journalisé ni résumé par le portefeuille.
     news: bool = False
+    # Pour le résumé : prochaine condition de la stratégie, ordres et stops
+    # exécutés pendant ce passage.
+    outlook: str | None = None
+    events: list[str] = field(default_factory=list)
 
 
 def history_limit(strategy: Strategy) -> int:
@@ -93,6 +98,9 @@ class Trader:
         # Après une erreur, nouvel essai au bout de 5 minutes (pas à la bougie suivante).
         self.retry_seconds = 300
         self._warned: set[str] = set()
+        # Commande indiquée par le résumé d'un bot arrêté.
+        self.reset_command = "python -m tradebot reset-halt --config config.yaml"
+        self._events: list[str] = []  # exécutions du passage en cours, pour le résumé
 
     @property
     def tag(self) -> str:
@@ -165,6 +173,8 @@ class Trader:
                 "equity_after": f"{state.equity(price):.10f}",
             }
         )
+        self._events.append(event_line(fill.side, fill.qty, fill.price, fill.value, reason, self.cfg.base,
+                                       self.cfg.quote))
         verb = "Achat" if fill.side == "buy" else "Vente"
         self.notifier.send(
             f"{self.tag} {verb} {fill.qty:.6f} {self.cfg.base} à {fill.price:,.2f} "
@@ -223,6 +233,7 @@ class Trader:
 
     def run_cycle(self, now: datetime | None = None) -> CycleReport:
         now = now or datetime.now(timezone.utc)
+        self._events = []
         with self.store.lock():
             state = self.load_state()
             try:
@@ -286,6 +297,10 @@ class Trader:
             report.equity = state.equity(price)
             self._record_equity(state, candle, price, report.action, now)
             report.messages.append(f"Bot arrêté : {state.halt_reason}. Commande reset-halt pour reprendre.")
+            # Un résumé à chaque nouvelle bougie tant que l'arrêt dure, même
+            # sans heartbeat : l'arrêt attend une intervention.
+            report.events = list(self._events)
+            self._summarize(state, candle, price, report, send=True)
             return report
 
         # Cohérence avec le compte. En cas d'anomalie, le bot s'arrête mais
@@ -303,6 +318,7 @@ class Trader:
             equity = state.equity(price)
             state.peak_equity = max(state.peak_equity, equity)
             dd = drawdown(equity, state.peak_equity)
+            self._track_drawdown(state, dd)
             if dd >= self.limits.max_drawdown_halt:
                 if state.qty > 0:
                     self._sell(state, state.qty, "coupe-circuit", candle, price, now)
@@ -344,16 +360,49 @@ class Trader:
         self.store.save(state)
         report.equity = state.equity(price)
         self._record_equity(state, candle, price, report.action, now)
-        summary = (
-            f"{self.tag} bougie {last_time:%Y-%m-%d %H:%M} — "
-            f"capital {report.equity:,.2f} {self.cfg.quote}, position {state.qty:.6f} {self.cfg.base}, "
-            f"action : {report.action}"
-        )
-        if report.action != "aucune" or self.cfg.notify.heartbeat:
-            self.notifier.send(summary + "\n" + "\n".join(report.messages))
-        else:
-            log.info("%s | %s", summary, " | ".join(report.messages))
+        report.outlook = self._outlook(rows.iloc[-1], state, memory)
+        report.events = list(self._events)
+        self._summarize(state, candle, price, report,
+                        send=report.action != "aucune" or self.cfg.notify.heartbeat)
         return report
+
+    # -- résumé -----------------------------------------------------------
+
+    def _track_drawdown(self, state: BotState, dd: float) -> None:
+        """Plus forte baisse depuis un sommet, pour le résumé. Un état
+        antérieur à ce suivi la retrouve une fois dans equity.csv."""
+        if state.max_drawdown is None:
+            try:
+                state.max_drawdown = worst_drawdown(self.store.equity_curve(), state.initial_capital)
+            except Exception as exc:  # relevé illisible : jamais une raison d'échouer
+                log.warning("Relevé du capital illisible (%s) : pire baisse mesurée à partir de maintenant", exc)
+                state.max_drawdown = 0.0
+        state.max_drawdown = max(state.max_drawdown, dd)
+
+    def _outlook(self, row: pd.Series, state: BotState, memory: dict) -> str | None:
+        """Prochaine condition de la stratégie, avec la position réellement
+        détenue après l'ordre (copie de la mémoire : rien n'est modifié)."""
+        held = 1 if state.qty > 0 else 0
+        ctx = Context(held > 0, False, copy.deepcopy(memory), position=held)
+        try:
+            outlook = self.strategy.outlook(row.to_dict(), ctx, self.cfg.quote)
+        except Exception:  # un confort : jamais une raison d'échouer
+            log.exception("Prochaine condition de la stratégie impossible à calculer")
+            return None
+        return None if outlook is None else str(outlook)
+
+    def _summarize(self, state: BotState, candle: str, price: float, report: CycleReport, send: bool) -> None:
+        """Résumé de la bougie : envoyé (ordre, stop, arrêt, ou notify.heartbeat), sinon journalisé."""
+        try:
+            text = bot_text(self.cfg, state, price=price, candle=candle, outlook=report.outlook,
+                            events=report.events, notes=report.messages, reset_command=self.reset_command)
+        except Exception:  # jamais une raison d'échouer : le résumé de secours suffit
+            log.exception("Résumé de la bougie impossible")
+            text = f"{self.tag} bougie {candle}, action : {report.action}\n" + "\n".join(report.messages)
+        if send:
+            self.notifier.send(text)
+        else:
+            log.info("%s", text.replace("\n", " | "))
 
     # -- ordres -----------------------------------------------------------
 

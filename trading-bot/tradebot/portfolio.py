@@ -40,9 +40,11 @@ from .broker import OrderUncertain, build_broker, connect, stop_support, with_re
 from .checks import capital_note
 from .config import Config, ExchangeConfig, NotifyConfig, StrategyConfig, _section
 from .live import Trader, seconds_until_next_close
+from . import formats as fmt
 from .notify import Notifier, notify_once
 from .risk import RiskLimits
 from .state import BotState, StateStore, file_lock
+from .summary import MAX_EVENTS, BotView, bot_block, fit
 
 log = logging.getLogger("tradebot")
 
@@ -189,6 +191,10 @@ class BotOutcome:
     # Raison pour laquelle un nouveau bot n'est pas lancé (même texte d'un
     # passage à l'autre : signalée une fois).
     note: str | None = None
+    # Pour le résumé : prochaine condition de la stratégie, ordres et stops
+    # exécutés pendant ce passage (voir CycleReport).
+    outlook: str | None = None
+    events: list[str] = field(default_factory=list)
 
     @property
     def new_candle(self) -> bool:
@@ -324,7 +330,7 @@ class Portfolio:
                 return
             rep = trader.run_cycle(now)
             out.action, out.candle, out.equity, out.messages = rep.action, rep.candle, rep.equity, rep.messages
-            out.news = rep.news
+            out.news, out.outlook, out.events = rep.news, rep.outlook, rep.events
         except OrderUncertain as exc:  # déjà signalé par le bot ; ses sécurités restent actives
             out.action, out.error, out.notified = "ordre en suspens", str(exc), True
         except Exception as exc:  # un bot en panne n'arrête pas les autres
@@ -506,22 +512,34 @@ def _equity(s: BotState | None) -> float | None:
     return s.equity(s.last_price)
 
 
+def reset_command(cfg: PortfolioConfig, symbol: str) -> str:
+    return f"python -m tradebot portfolio reset-halt --config {cfg.path.name} --symbol {symbol}"
+
+
 def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
-    lines = [f"[{cfg.mode}] Portefeuille de {len(report.outcomes)} bots"]
+    """Résumé du passage pour le téléphone : le total en tête (parts de
+    départ, comme status), les ordres et stops exécutés, puis deux ou trois
+    lignes par bot ; « non lancé » et « erreur » marqués."""
     bots = {b.exchange.symbol: b for b in cfg.bots}
+    candles = [o.candle for o in report.outcomes if o.candle]
+    head = f"[{cfg.mode}] Portefeuille de {len(report.outcomes)} bots"
+    if candles:
+        head += f" — clôture {fmt.candle(max(candles), cfg.timeframe)}"
+    events = [f"{e.split(' : ', 1)[0]} {o.symbol} : {e.split(' : ', 1)[1]}" if " : " in e else f"{o.symbol} : {e}"
+              for o in report.outcomes for e in o.events]
+    if len(events) > MAX_EVENTS:
+        events = events[:MAX_EVENTS - 1] + [f"… et {len(events) - MAX_EVENTS + 1} autres ordres (journaux trades.csv)"]
     # Un bot pas encore démarré compte pour sa part, au départ comme à l'arrivée.
     total, start, complete = 0.0, 0.0, True
+    blocks: list[tuple[list[str], str]] = []
     for o in report.outcomes:
-        if o.action == NOT_STARTED:
-            lines.append(f"• {o.symbol} : {NOT_STARTED} — {o.note}")
-        else:
-            extra = f" — {o.error}" if o.error else ""
-            lines.append(f"• {o.symbol} : {o.action}, capital {_money(o.equity)} {cfg.quote}{extra}")
         b = bots[o.symbol]
         try:
             state = _ledger(b)
         except Exception:  # état illisible
-            complete = False
+            state, complete = None, False
+            blocks.append(([f"• {o.symbol} : état illisible — {o.error or b.state_dir}"],
+                           f"• {o.symbol} : état illisible"))
             continue
         if state is not None and o.equity is None:
             complete = False
@@ -529,9 +547,27 @@ def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
             total, start = total + b.capital, start + b.capital
         else:
             total, start = total + o.equity, start + start_capital(b, state)
+        if o.action == NOT_STARTED:
+            blocks.append(([f"• {o.symbol} : {NOT_STARTED} — {o.note}"], f"• {o.symbol} : {NOT_STARTED}"))
+        elif o.error:
+            line = f"• {o.symbol} : {o.action} — {o.error}"
+            blocks.append(([line] + ([f"  Dernier état connu : {_brief(b, state)}"] if state else []),
+                           f"• {o.symbol} : {o.action}"))
+        elif state is None:
+            blocks.append(([f"• {o.symbol} : pas encore démarré"], f"• {o.symbol} : pas encore démarré"))
+        else:
+            blocks.append(bot_block(b, state, outlook=o.outlook, reset_command=reset_command(cfg, o.symbol)))
+    lines = [head] + events
     if complete and start > 0:
-        lines.append(_total_line(cfg, total, start))
-    return "\n".join(lines)
+        lines.append(f"Total : {fmt.money(total, cfg.quote)}, {fmt.money(total - start, cfg.quote, signed=True)} "
+                     f"({fmt.pct(total / start - 1)}) depuis le départ ({fmt.money(start, cfg.quote)})")
+    return fit(lines, blocks, more=f"python -m tradebot portfolio status --config {cfg.path.name}")
+
+
+def _brief(b: Config, state: BotState) -> str:
+    """Position et capital d'un bot en erreur, d'après son grand livre."""
+    v = BotView(b, state, None)
+    return f"{v.position(compact=True)} ; {v.capital(compact=True)}"
 
 
 def status_lines(cfg: PortfolioConfig) -> list[str]:
