@@ -290,6 +290,40 @@ def download_history(symbol: str, cfg: UniverseConfig, session: requests.Session
     return out
 
 
+def rank_universe(date: pd.Timestamp, cfg: UniverseConfig, progress=print) -> list[dict[str, Any]]:
+    """Classement d'un départ à venir (le 1er janvier prochain, par exemple) :
+    les `size` paires les plus échangées le mois précédent, mêmes règles que
+    le test. Sert à revoir la liste du portefeuille, sans rien calculer."""
+    if date.day != 1:
+        raise ValueError("La date du classement doit être un premier du mois (classement sur le mois précédent)")
+    prev = (date - pd.Timedelta(days=1)).strftime("%Y-%m")
+    with requests.Session() as session:
+        # Mois pas encore publié (ou pas fini) : arrêt avant tout
+        # téléchargement, car un fichier absent est mis en cache comme
+        # « n'existe pas » et fausserait le classement pour de bon.
+        months = list_months(session, f"BTC{cfg.quote}")
+        if months and prev not in months:
+            raise ValueError(f"L'archive Binance de {ranking_month(date)} n'est pas encore publiée : "
+                             "réessayez dans quelques jours")
+        progress("Liste des paires de l'archive Binance...")
+        return select_universe(date, cfg, session, list_symbols(session), progress)
+
+
+def rank_text(date: pd.Timestamp, coins: list[dict[str, Any]], cfg: UniverseConfig) -> str:
+    lines = [f"Les {len(coins)} paires en {cfg.quote} les plus échangées en {ranking_month(date)} "
+             "(Binance, hors stablecoins, devises, jetons enveloppés et à effet de levier) :"]
+    for k, c in enumerate(coins, start=1):
+        sym = c["symbol"]
+        name = sym[: -len(cfg.quote)] if sym.endswith(cfg.quote) else sym
+        vol = f"{c['volume'] / 1e6:,.0f}".replace(",", " ")
+        lines.append(f"{k:>3}. {name:<10}{vol:>12} M {cfg.quote}")
+    lines.append("Les N premières forment le portefeuille (N : voir « Combien de cryptos ? »). Avant de changer de "
+                 "bots, « portfolio check » confirme que chaque paire existe sur la plateforme : certaines ne sont "
+                 "pas offertes partout, et ce classement contient aussi des jetons qui ne sont pas des cryptos "
+                 "(actions ou or « tokenisés ») à écarter.")
+    return "\n".join(lines)
+
+
 def selection_rules(cfg: UniverseConfig) -> dict[str, Any]:
     """Les réglages de univers.yaml qui décident du choix d'un univers,
     enregistrés avec lui dans `univers.json`."""

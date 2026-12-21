@@ -216,3 +216,38 @@ def test_univers_yaml_declares_the_study():
     cfg = U.load_universe_config(ROOT / "univers.yaml")
     assert cfg.basket_sizes == [1, 2, 3, 5, 10, 20] and cfg.inverse_vol_days == 90
     assert cfg.strategies[0].name == "donchian" and cfg.limits.min_order_value == 10
+
+
+def test_rank_command_lists_the_coming_universe(monkeypatch, tmp_path, capsys):
+    """« universe --rank 2027-01-01 » : le classement du mois précédent, pour
+    revoir la liste du portefeuille chaque 1er janvier (aucun calcul)."""
+    from tradebot import cli
+
+    path = tmp_path / "u.yaml"
+    path.write_text("vintages: ['2021-01-01']\nstrategies: [{name: donchian}]\nsize: 3\n", encoding="utf-8")
+    asked = []
+
+    def fake_select(date, cfg, session, symbols, progress=print):
+        asked.append((date, cfg.size, symbols))
+        return [{"symbol": "BTCUSDT", "volume": 41.2e9}, {"symbol": "ETHUSDT", "volume": 17.45e9},
+                {"symbol": "SOLUSDT", "volume": 5.7e9}]
+
+    monkeypatch.setattr(U, "list_months", lambda session, symbol: ["2026-11", "2026-12"])
+    monkeypatch.setattr(U, "list_symbols", lambda session: ["BTCUSDT", "ETHUSDT", "SOLUSDT"])
+    monkeypatch.setattr(U, "select_universe", fake_select)
+    monkeypatch.setattr(U, "run_universes", lambda *a, **k: pytest.fail("le classement ne calcule rien"))
+    assert cli.main(["universe", "--config", str(path), "--rank", "2027-01-01"]) == 0
+    out = capsys.readouterr().out
+    assert asked == [(pd.Timestamp("2027-01-01", tz="UTC"), 3, ["BTCUSDT", "ETHUSDT", "SOLUSDT"])]
+    assert "Les 3 paires en USDT les plus échangées en décembre 2026" in out
+    assert re.search(r"1\. BTC\s+41 200 M USDT", out) and re.search(r"3\. SOL\s+5 700 M USDT", out)
+    assert "portfolio check" in out
+    # Mois pas encore publié : arrêt avant tout téléchargement (sinon mis en cache comme absent).
+    monkeypatch.setattr(U, "list_months", lambda session, symbol: ["2026-11"])
+    asked.clear()
+    assert cli.main(["universe", "--config", str(path), "--rank", "2027-01-01"]) == 1
+    assert "pas encore publiée" in capsys.readouterr().err and not asked
+    assert cli.main(["universe", "--config", str(path), "--rank", "2027-01-15"]) == 1
+    assert "premier du mois" in capsys.readouterr().err
+    assert cli.main(["universe", "--config", str(path), "--rank", "bientôt"]) == 1
+    assert "date illisible" in capsys.readouterr().err

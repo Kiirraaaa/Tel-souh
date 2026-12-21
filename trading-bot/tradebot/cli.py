@@ -618,6 +618,15 @@ def cmd_universe(args) -> int:
     from .universe_report import render_universe
 
     cfg = load_universe_config(args.config)
+    if args.rank:
+        from .universe import rank_text, rank_universe
+
+        try:
+            date = pd.Timestamp(args.rank, tz="UTC")
+        except ValueError:
+            raise ValueError(f"--rank : date illisible « {args.rank} » (format AAAA-MM-JJ, un premier du mois)") from None
+        print(rank_text(date, rank_universe(date, cfg), cfg))
+        return 0
     if args.download or args.refresh:
         prepare_data(cfg, refresh=args.refresh)
     print(f"Test multi-cryptos : {len(cfg.vintages)} départ{'s' if len(cfg.vintages) > 1 else ''}, "
@@ -749,6 +758,9 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--download", action="store_true", help="choisir les univers et télécharger ce qui manque")
     u.add_argument("--refresh", action="store_true", help="tout rechoisir et tout retélécharger")
     u.add_argument("--report", help="fichier HTML du tableau de bord")
+    u.add_argument("--rank", metavar="DATE",
+                   help="seulement le classement d'un départ (un premier du mois, 2027-01-01 par exemple) : "
+                        "pour revoir la liste du portefeuille chaque 1er janvier")
     u.set_defaults(func=cmd_universe)
     return p
 
