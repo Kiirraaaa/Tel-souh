@@ -417,6 +417,17 @@ def test_download_keeps_the_requested_end_for_ccxt(tmp_path, monkeypatch):
     assert f"{asked[0]:%Y-%m-%d}" == "2024-03-01"
 
 
+def test_download_refuses_an_end_that_is_not_a_month(tmp_path, monkeypatch):
+    from tradebot import sources
+
+    monkeypatch.setattr(sources, "download_fx", lambda pair: _weekday_series("2010-01-04", "2020-12-31"))
+    assert _download(tmp_path, "--source", "fx", "--symbol", "EURUSD", "--end", "2019-12") == ("2010-01-04", "2019-12-31")
+    # Avant : « --end 2019 » gardait en silence janvier 2019 seulement (fin au 2019-01-31).
+    for end in ("2019", "2019-12-31"):
+        with pytest.raises(ValueError, match=f"--end '{end}' : un mois au format AAAA-MM est attendu"):
+            _download(tmp_path, "--source", "fx", "--symbol", "EURUSD", "--end", end)
+
+
 def test_download_help_says_which_sources_default_to_2005(capsys):
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(["download", "--help"])

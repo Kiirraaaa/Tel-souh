@@ -131,6 +131,9 @@ def cmd_download(args) -> int:
     # --start : 2005-01 par défaut pour la crypto et Yahoo ; les copies des ETF
     # et le forex gardent alors tout leur historique (1971 pour la livre).
     start = args.start or ("2005-01" if args.source in ("binance", "ccxt", "yahoo") else None)
+    if args.end and not re.fullmatch(r"\d{4}-\d{2}", args.end):
+        # Sinon « --end 2019 » garderait en silence janvier 2019 seulement.
+        raise ValueError(f"--end {args.end!r} : un mois au format AAAA-MM est attendu, ex. 2019-12")
     since = pd.Timestamp(start + "-01" if len(start) == 7 else start, tz="UTC") if start else None
     until = pd.Timestamp(args.end + "-01", tz="UTC") + pd.offsets.MonthBegin() if args.end else None
     if args.source == "binance":
