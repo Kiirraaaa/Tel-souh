@@ -402,6 +402,51 @@ def test_a_new_bot_is_never_funded_with_another_bots_stop_proceeds(tmp_path):
     assert cash == pytest.approx(account, rel=1e-9)  # aucune liquidité comptée deux fois
 
 
+def test_a_new_bot_listed_first_still_waits_for_the_started_bots(tmp_path):
+    """Nouveau bot placé en tête du fichier : les bots lancés passent quand
+    même avant lui, et le produit du stop de BTC reste à BTC."""
+    ex, btc = market()
+    cfg, pf = portfolio(write(tmp_path), ex)
+    i, state = invested(pf, ex, btc)
+    order = ex.orders[state.stop_order_id]
+    ex._fill(order, order["stopPrice"])
+    cfg, pf = portfolio(write(tmp_path, bots=SOL + BOTS), ex)
+    now = close_time(btc, i) + pd.Timedelta(minutes=15)
+    ex.set_time(now)
+    sol_out, btc_out, eth_out = pf.run_once(now).outcomes  # rapport dans l'ordre du fichier
+    assert btc_out.action == "stop" and eth_out.error is None
+    assert sol_out.action == "non lancé" and not pf.traders[0].store.exists()
+    cash, account = ledgers_and_account(pf, ex)
+    assert cash == pytest.approx(account, rel=1e-9)
+
+
+def test_a_bot_waiting_for_a_deposit_is_reported_once_while_another_bot_fails_now_and_then(tmp_path):
+    """SOL attend un dépôt ; BTC tombe en panne un passage sur deux : la raison
+    de SOL ne change pas, et elle n'est signalée qu'une fois."""
+    ex, btc = market()
+    cfg, pf = portfolio(write(tmp_path), ex)
+    k = WARMUP + 5
+    run(pf, ex, btc, WARMUP - 1, k)
+    notifier = Recorder()
+    cfg, pf = portfolio(write(tmp_path, bots=BOTS + SOL), ex, notifier)
+    btc_bot = pf.traders[0]
+
+    def broken(limit):
+        raise RuntimeError("panne passagère")
+
+    notes = set()
+    for j in range(6):
+        if j % 2:
+            btc_bot.broker.fetch_candles = broken
+        else:
+            vars(btc_bot.broker).pop("fetch_candles", None)
+        rep = run(pf, ex, btc, k + j, k + j + 1, scheduled=True)[0]
+        assert bool(rep.outcomes[0].error) == bool(j % 2)
+        notes.add(rep.outcomes[2].note)
+    assert notes == {"liquidités insuffisantes pour sa part de 300.00 USD"}
+    assert len(notifier.texts("SOL/USD non lancé", logging.WARNING)) == 1
+
+
 def test_an_unfunded_new_bot_waits_without_freezing_the_others(tmp_path):
     """Compte entièrement réparti entre BTC et ETH, SOL ajouté sans dépôt :
     BTC et ETH continuent de tourner, SOL attend (signalé une fois), puis

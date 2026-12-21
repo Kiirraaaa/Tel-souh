@@ -250,8 +250,12 @@ class Portfolio:
         parmi les liquidités libres du compte qui n'appartiennent à aucun bot
         déjà lancé, et des grands livres sûrs : aucun ordre en suspens, aucun
         bot lancé en erreur à ce passage (un stop exécuté pourrait ne pas y
-        être enregistré). None : il démarre ; sinon (raison, détail)."""
-        reserved = 0.0
+        être enregistré). None : il démarre ; sinon (raison, détail).
+
+        Les liquidités sont vérifiées avant les doutes : un bot qui attend un
+        dépôt garde la même raison quand un autre bot a une erreur passagère
+        (sinon chaque panne de l'autre le ferait signaler à nouveau)."""
+        reserved, doubt = 0.0, None
         for b in self.cfg.bots:
             symbol = b.exchange.symbol
             if symbol == trader.cfg.exchange.symbol:
@@ -262,17 +266,22 @@ class Portfolio:
                 return f"état de {symbol} illisible : liquidités du compte incertaines", ""
             if state is None:
                 continue
-            if state.pending:
-                return f"ordre en suspens chez {symbol} : liquidités du compte incertaines", ""
-            if outcomes[symbol].error:
-                return f"{symbol} en erreur : ses liquidités ne sont peut-être pas à jour", ""
+            if doubt is None and state.pending:
+                doubt = f"ordre en suspens chez {symbol} : liquidités du compte incertaines"
+            elif doubt is None and outcomes[symbol].error:
+                doubt = f"{symbol} en erreur : ses liquidités ne sont peut-être pas à jour"
             reserved += state.cash
-        free = trader.broker.free_quote() or 0.0
+        try:
+            free = trader.broker.free_quote() or 0.0
+        except Exception:
+            if doubt:  # plateforme injoignable : les bots lancés sont sans doute en erreur aussi
+                return doubt, ""
+            raise
         capital, quote = trader.cfg.capital, self.cfg.quote
         if free - reserved + 1e-9 < capital:
             return (f"liquidités insuffisantes pour sa part de {capital:,.2f} {quote}",
                     f"{max(free - reserved, 0.0):,.2f} {quote} libres sur le compte, hors des liquidités des bots lancés")
-        return None
+        return (doubt, "") if doubt else None
 
     def run_once(self, now: datetime | None = None) -> PortfolioReport:
         now = now or datetime.now(timezone.utc)
