@@ -452,10 +452,6 @@ def _reset_halt_locked(cfg: Config, args, store) -> int:
               "corrigé cash et qty dans state.json si l'ordre a été exécuté.")
         return 1
     changed = False
-    if args.clear_pending and s.pending:
-        print(f"Ordre en suspens oublié : {s.pending.get('client_id')}")
-        s.pending = None
-        changed = True
     if args.rebase:
         if cfg.mode != "live":
             print("--rebase ne sert qu'en mode réel.")
@@ -478,6 +474,12 @@ def _reset_halt_locked(cfg: Config, args, store) -> int:
         s.outside_base = max(0.0, total - s.qty)
         changed = True
         print(f"{cfg.base} détenus hors du bot : {s.outside_base:.8f} (solde {total:.8f}, bot {s.qty:.8f})")
+    # Après --rebase, qui peut encore tout refuser : l'oubli n'est annoncé
+    # que s'il sera enregistré.
+    if args.clear_pending and s.pending:
+        print(f"Ordre en suspens oublié : {s.pending.get('client_id')}")
+        s.pending = None
+        changed = True
     if not s.halted:
         if changed:
             store.save(s)

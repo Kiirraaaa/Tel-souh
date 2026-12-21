@@ -468,20 +468,25 @@ def check_lines(cfg: PortfolioConfig, exchange, now: datetime | None = None) -> 
         if changed:
             lines.append(f"⚠ {symbol} : {changed}")
     if cfg.mode == "live":
-        problem = None
-        for b in cfg.bots:  # droits de la clé : une seule réponse pour tout le compte
-            if b.exchange.symbol in exchange.markets:
-                problem = order_rights_error(exchange, b.exchange.symbol)
-                if problem:
-                    break
+        # Droits de la clé : une seule réponse pour tout le compte, lue sur
+        # la première paire connue (chaque lecture d'ordres coûte quelques
+        # secondes de la limite de requêtes de Kraken).
+        known = [b.exchange.symbol for b in cfg.bots if b.exchange.symbol in exchange.markets]
+        if known:
+            problem = order_rights_error(exchange, known[0])
+            lines.append(f"✗ Lecture des ordres : {problem}" if problem else "✓ Lecture des ordres : autorisée")
+        else:
+            problem = "aucune paire connue"
+            lines.append("✗ Lecture des ordres : non vérifiée (aucune paire connue sur la plateforme)")
         ok = ok and problem is None
-        lines.append(f"✗ Lecture des ordres : {problem}" if problem else "✓ Lecture des ordres : autorisée")
         # Stop exécuté ou ordre en suspens depuis le dernier passage : le
         # compte a déjà bougé, pas encore le grand livre du bot. Les
         # liquidités ci-dessous seraient fausses (un nouveau bot prendrait
         # l'argent d'un autre) : un passage doit d'abord tout enregistrer.
         unsynced = False
         for symbol, state in states.items():
+            if symbol not in exchange.markets:
+                continue  # paire inconnue, déjà signalée : un passage n'y changerait rien
             problem = unsynced_error(exchange, state, symbol)
             if problem:
                 ok, unsynced = False, True

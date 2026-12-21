@@ -133,6 +133,15 @@ def test_rebase_refuses_to_lift_a_halt_after_the_bots_own_coins_left(tmp_path, m
     out = capsys.readouterr().out
     assert "corrigez qty dans state.json" in out and "reste arrêté" in out and "Arrêt levé" not in out
     assert trader.store.path.read_bytes() == before
+    # Avec --clear-pending : le refus n'annonce pas un oubli qu'il n'enregistre pas.
+    s = trader.store.load()
+    s.pending = {"client_id": "tb-essai", "side": "buy", "amount": 1.0}
+    trader.store.save(s)
+    before = trader.store.path.read_bytes()
+    assert _reset_halt(trader.cfg, reset_args(rebase=True, clear_pending=True)) == 1
+    out = capsys.readouterr().out
+    assert "Rien n'a été modifié" in out and "oublié" not in out
+    assert trader.store.path.read_bytes() == before
 
 
 def test_reset_halt_never_runs_during_a_pass(tmp_path, capsys):
@@ -206,6 +215,26 @@ def test_portfolio_check_verifies_the_api_key_can_read_orders(tmp_path):
     assert not ok
     assert any(line.startswith("✗ Lecture des ordres : la clé API ne peut pas consulter les ordres")
                for line in lines)
+
+
+def test_portfolio_check_reads_the_key_rights_once_for_the_account(tmp_path, monkeypatch):
+    """Les droits de la clé valent pour tout le compte : une seule lecture,
+    pas deux requêtes privées par bot (Kraken les fait attendre). Sans paire
+    connue, rien n'est vérifié : pas de « ✓ » trompeur."""
+    from tradebot.portfolio import check_lines
+
+    pf, with_sol, ex, btc, i = invested_portfolio(tmp_path)  # BTC investi, stop chez la plateforme
+    cfg = pf.cfg
+    reads = []
+    for name in ("fetch_open_orders", "fetch_closed_orders"):
+        real = getattr(ex, name)
+        monkeypatch.setattr(ex, name, lambda *a, _real=real, _name=name, **k: reads.append(_name) or _real(*a, **k))
+    ok, lines = check_lines(cfg, ex)
+    assert ok and reads == ["fetch_open_orders", "fetch_closed_orders"]
+    monkeypatch.setattr(ex, "load_markets", lambda: ex.markets.clear())
+    ok, lines = check_lines(cfg, ex)
+    assert not ok and "✗ Lecture des ordres : non vérifiée (aucune paire connue sur la plateforme)" in lines
+    assert failures(lines, "BTC/USD") == ["✗ BTC/USD : paire inconnue sur virtuel"]  # pas de « stop illisible »
 
 
 def test_portfolio_check_verifies_the_history_covers_the_warmup(tmp_path):
