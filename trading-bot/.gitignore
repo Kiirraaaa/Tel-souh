@@ -3,7 +3,24 @@ __pycache__/
 *.pyc
 .pytest_cache/
 data/
+# État d'un bot (state/, state-live/, state-portefeuille/, simulations...) :
+# soldes, journal des ordres (historique fiscal), journaux .log et verrous ;
+# aussi ces fichiers quand state_dir porte un autre nom.
 state/
+state-*/
+state_*/
+state.json
+state.json.tmp
+trades.csv
+trades.csv.tmp
+equity.csv
+bot.lock
+portefeuille.lock
+*.log
 reports/
-.env
+# Secrets : .env et ses variantes (.env.local...), sauf le modèle.
+.env*
+!.env.example
+# Vos réglages : copies de config.example.yaml et de portefeuille.example.yaml.
 config.yaml
+portefeuille.yaml

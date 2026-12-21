@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
+import re
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -13,9 +15,10 @@ import pandas as pd
 import yaml
 
 from .backtest import COST_PRESETS, Costs, run_backtest
-from .config import Config, live_confirmed, load_config, load_dotenv, LIVE_CONFIRM_ENV
+from .config import (Config, live_confirmed, load_config, load_dotenv, typed_params, validate_costs,
+                     LIVE_CONFIRM_ENV)
 from .data import check_gaps, download_binance, fetch_ccxt, load_csv, save_csv
-from .metrics import comparison_table, summarize
+from .metrics import LABELS, comparison_table, summarize
 from .risk import RiskLimits
 from .strategies import REGISTRY, build_strategy
 
@@ -37,6 +40,9 @@ def setup_logging(log_file: Path | None = None, verbose: bool = False) -> None:
         force=True,
     )
     logging.getLogger("urllib3").setLevel(logging.WARNING)
+    # Même avec -v : en débogage, ccxt écrit chaque requête en clair (clé API,
+    # signature, soldes du compte), donc dans bot.log.
+    logging.getLogger("ccxt").setLevel(logging.INFO)
 
 
 def infer_timeframe(df: pd.DataFrame) -> str:
@@ -86,13 +92,18 @@ def _settings(args) -> tuple[str, dict[str, Any], Costs, RiskLimits, float]:
     name = args.strategy or cfg.strategy.name
     params = dict(cfg.strategy.params) if name == cfg.strategy.name else {}
     params.update(parse_params(getattr(args, "param", None)))
+    # Comme dans config.yaml : « allow_short=non » serait vrai, « entry=abc » un message obscur.
+    params = typed_params(name, params, "--param ")
     base = COST_PRESETS[args.costs] if getattr(args, "costs", None) else cfg.costs
     costs = replace(
         base,
         fee_rate=args.fee if args.fee is not None else base.fee_rate,
         slippage=args.slippage if args.slippage is not None else base.slippage,
     )
-    capital = args.capital if getattr(args, "capital", None) else 10_000.0
+    validate_costs(costs, {"fee_rate": "--fee", "slippage": "--slippage"})
+    capital = args.capital if getattr(args, "capital", None) is not None else 10_000.0
+    if not 0 < capital < math.inf:
+        raise ValueError(f"--capital doit être un montant positif, pas {capital:g}")
     return name, params, costs, cfg.risk, capital
 
 
@@ -152,16 +163,34 @@ def cmd_backtest(args) -> int:
     return 0
 
 
+def _typed_grid(name: str, grid: dict[str, list[Any]]) -> dict[str, list[Any]]:
+    """Valeurs de --grid vérifiées comme celles de --param (« entry=abc » : message clair)."""
+    return {k: [typed_params(name, {k: v}, "--grid ")[k] for v in values] for k, values in grid.items()}
+
+
 def cmd_sweep(args) -> int:
     from .walkforward import sweep
 
     df, tf = _load_data(args)
     name, params, costs, limits, _ = _settings(args)
-    grid = parse_grid(args.grid)
+    grid = _typed_grid(name, parse_grid(args.grid))
     if not grid:
         raise ValueError("Précisez au moins une grille, ex. --grid entry=20,55,100")
+    columns = [*grid, *LABELS]
+    if args.sort not in columns:
+        raise ValueError(f"--sort {args.sort!r} : colonne inconnue (au choix : {', '.join(columns)})")
     table = sweep(df, name, tf, grid, costs, limits, base_params=params)
+    if table.empty:
+        # Toutes les combinaisons refusées par la stratégie : la première dit pourquoi.
+        try:
+            build_strategy(name, tf, {k: v[0] for k, v in grid.items()})
+            reason = ""
+        except (TypeError, ValueError) as exc:
+            reason = f" ({exc})"
+        raise ValueError(f"Grille de paramètres vide ou entièrement invalide{reason}")
     cols = list(grid) + ["cagr", "sharpe", "max_drawdown", "round_trips", "time_in_market"]
+    if args.sort not in cols:
+        cols.append(args.sort)
     table = table.sort_values(args.sort, ascending=False)[cols]
     with pd.option_context("display.width", 200, "display.max_rows", 500):
         print(table.round(3).to_string(index=False))
@@ -173,7 +202,7 @@ def cmd_walkforward(args) -> int:
 
     df, tf = _load_data(args)
     name, params, costs, limits, _ = _settings(args)
-    grid = parse_grid(args.grid)
+    grid = _typed_grid(name, parse_grid(args.grid))
     if not grid:
         raise ValueError("Précisez au moins une grille, ex. --grid entry=20,55,100")
     wf = walk_forward(df, name, tf, grid, args.train, args.test, costs, limits, args.objective, params)
@@ -208,6 +237,10 @@ def cmd_lab(args) -> int:
 def cmd_simulate(args) -> int:
     from .virtual import simulate
 
+    # Avant toute écriture sur le disque.
+    if not re.fullmatch(r"[^/:\s]+/[^/:\s]+", args.symbol):
+        raise ValueError(f"--symbol {args.symbol!r} : paire au comptant au format BASE/COTATION attendue, "
+                         "ex. BTC/USD ou QQQ/USD")
     df, tf = _load_data(args)
     name, params, costs, limits, capital = _settings(args)
     start = pd.Timestamp(args.from_date, tz="UTC") if args.from_date else None
@@ -408,7 +441,10 @@ def cmd_reset_halt(args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tradebot", description="Bot de trading : crypto au comptant (papier ou réel), plus un labo virtuel multi-actifs.")
-    p.add_argument("-v", "--verbose", action="store_true")
+    p.add_argument("-v", "--verbose", action="store_true",
+                   help="messages de débogage, sauf ceux de ccxt (clé API, soldes) ; pour voir les requêtes "
+                        "à la plateforme : verbose: true dans exchange.options, plutôt en papier (elles "
+                        "s'affichent à l'écran, clé API comprise)")
     sub = p.add_subparsers(dest="command", required=True)
 
     d = sub.add_parser("download", help="télécharger un historique de bougies")
@@ -496,12 +532,22 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def load_env_files(config: str | None) -> None:
+    """Fichiers .env, sans écraser une variable déjà définie : d'abord celui du
+    dossier du fichier de configuration (comme state_dir, utile avec cron),
+    puis celui du dossier courant."""
+    paths = [Path(config).resolve().parent / ".env"] if config else []
+    paths.append(Path(".env").resolve())
+    for path in dict.fromkeys(paths):
+        load_dotenv(path)
+
+
 def main(argv: list[str] | None = None) -> int:
-    load_dotenv()
     args = build_parser().parse_args(argv)
     if args.command not in ("run",):
         setup_logging(verbose=args.verbose)
     try:
+        load_env_files(getattr(args, "config", None))
         return args.func(args)
     except KeyboardInterrupt:
         print("\nInterrompu.")
