@@ -119,17 +119,21 @@ class Config:
 
 
 def validate_costs(costs: Costs, labels: dict[str, str] | None = None) -> None:
-    """Frais et glissement par ordre dans [0, 5 %[, portage annuel dans [0, 100 %[."""
-    for name, high, example in (
-        ("fee_rate", MAX_ORDER_COST, "0.004 pour 0,40 % par ordre"),
-        ("slippage", MAX_ORDER_COST, "0.0005 pour 0,05 % par ordre"),
-        ("short_rate", 1.0, "0.01 pour 1 % par an"),
-        ("long_rate", 1.0, "0.01 pour 1 % par an"),
-    ):
+    """Frais et glissement par ordre dans [0, 5 %[, portage annuel dans
+    ]-100 %, 100 %[ (négatif : un portage qui rapporte, comme certains
+    « swaps » du forex)."""
+    for name in ("fee_rate", "slippage"):
         value = getattr(costs, name)
-        if not 0 <= value < high:
+        if not 0 <= value < MAX_ORDER_COST:
             label = (labels or {}).get(name, f"costs.{name}")
-            raise ValueError(f"{label} doit être positif ou nul et inférieur à {high:g} (ex. {example}), pas {value!r}")
+            example = "0.004 pour 0,40 %" if name == "fee_rate" else "0.0005 pour 0,05 %"
+            raise ValueError(f"{label} doit être positif ou nul et inférieur à {MAX_ORDER_COST:g} "
+                             f"(ex. {example} par ordre), pas {value!r}")
+    for name in ("short_rate", "long_rate"):
+        value = getattr(costs, name)
+        if not -1 < value < 1:
+            raise ValueError(f"costs.{name} doit être compris entre -1 et 1 (ex. 0.01 pour 1 % par an ; "
+                             f"négatif si le portage rapporte), pas {value!r}")
 
 
 _NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
@@ -198,7 +202,12 @@ def _section(cls, data: dict[str, Any] | None, name: str):
     if cls is ExchangeConfig and isinstance(data.get("exchange_stops"), bool):
         # YAML lit on et off sans guillemets comme des booléens.
         data = {**data, "exchange_stops": "on" if data["exchange_stops"] else "off"}
-    return cls(**{k: _typed(f"{name}.{k}", v, _default(cls, k)) for k, v in data.items()})
+    section = cls(**{k: _typed(f"{name}.{k}", v, _default(cls, k)) for k, v in data.items()})
+    if cls is StrategyConfig:
+        # Ici plutôt que dans load_config : toute section « strategy » lue
+        # (portefeuille de bots compris) a ses réglages vérifiés.
+        section.params = typed_params(section.name, section.params, f"{name}.params.")
+    return section
 
 
 def load_config(path: str | Path) -> Config:
@@ -209,13 +218,11 @@ def load_config(path: str | Path) -> Config:
     unknown = set(raw) - top
     if unknown:
         raise ValueError(f"Clé(s) inconnue(s) dans la configuration : {sorted(unknown)}")
-    strategy = _section(StrategyConfig, raw.get("strategy"), "strategy")
-    strategy.params = typed_params(strategy.name, strategy.params)
     scalars = ("mode", "capital", "state_dir", "candle_delay_seconds")
     cfg = Config(
         **{k: _typed(k, raw[k], _default(Config, k)) for k in scalars if k in raw},
         exchange=_section(ExchangeConfig, raw.get("exchange"), "exchange"),
-        strategy=strategy,
+        strategy=_section(StrategyConfig, raw.get("strategy"), "strategy"),
         risk=_section(RiskLimits, raw.get("risk"), "risk"),
         costs=_section(Costs, raw.get("costs"), "costs"),
         notify=_section(NotifyConfig, raw.get("notify"), "notify"),
@@ -246,13 +253,16 @@ def load_dotenv(path: str | Path = ".env") -> None:
     p = Path(path)
     if not p.is_file():
         return
-    # Un caractère non UTF-8 (dans un commentaire, par exemple) ne bloque rien.
+    # Un caractère non UTF-8 dans un commentaire ne bloque rien ; dans une
+    # valeur, il la fausserait : la ligne est ignorée et signalée.
     for number, line in enumerate(p.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         try:
             key, value = _dotenv_pair(line)
+            if "\ufffd" in key + value:
+                raise ValueError("caractères illisibles, enregistrez le fichier en UTF-8")
         except ValueError as exc:
             log.warning("%s, ligne %d ignorée : %s", p, number, exc)
             continue

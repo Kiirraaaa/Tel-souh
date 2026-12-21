@@ -16,6 +16,9 @@ log = logging.getLogger("tradebot")
 # Jeton d'un bot Telegram dans une adresse (« bot123456:ABC-def… »), même
 # encodé (« %3A »).
 _TOKEN_RE = re.compile(r"bot\d+(?::|%3A)[\w-]+", re.IGNORECASE)
+# Morceaux d'un jeton (identifiant du bot, secret) : lettres, chiffres, « _ »
+# et « - », jamais encodés dans une adresse.
+_TOKEN_PIECE = re.compile(r"[\w-]{8,}")
 
 
 class Notifier:
@@ -30,9 +33,14 @@ class Notifier:
 
     def _redact(self, text: str) -> str:
         """Retire le jeton du bot : il fait partie de l'adresse appelée, donc
-        des messages d'erreur de requests."""
+        des messages d'erreur de requests. Le jeton entier, puis chacun de ses
+        morceaux : un caractère parasite (guillemets gardés par un fichier
+        d'environnement de Docker ou par « set » sous Windows, espace) est
+        encodé dans l'adresse (« %22 », « %20 ») et le jeton n'y figure plus
+        tel quel."""
         if self.token:
-            text = text.replace(self.token, "***")
+            for secret in sorted({self.token, *_TOKEN_PIECE.findall(self.token)}, key=len, reverse=True):
+                text = text.replace(secret, "***")
         return _TOKEN_RE.sub("bot***", text)
 
     def send(self, text: str, level: int = logging.INFO) -> None:

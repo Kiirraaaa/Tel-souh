@@ -4,8 +4,9 @@ __pycache__/
 .pytest_cache/
 data/
 # État d'un bot (state/, state-live/, state-portefeuille/, simulations...) :
-# soldes, journal des ordres (historique fiscal), journaux .log et verrous ;
-# aussi ces fichiers quand state_dir porte un autre nom.
+# soldes, journal des ordres (historique fiscal), passages et erreurs du
+# portefeuille, journaux .log et verrous ; aussi ces fichiers quand
+# state_dir porte un autre nom.
 state/
 state-*/
 state_*/
@@ -14,6 +15,8 @@ state.json.tmp
 trades.csv
 trades.csv.tmp
 equity.csv
+passages.csv
+erreurs.json
 bot.lock
 portefeuille.lock
 *.log

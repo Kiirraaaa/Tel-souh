@@ -19,7 +19,7 @@ import urllib3
 import yaml
 
 from tradebot import cli, live
-from tradebot.config import Config, ExchangeConfig, _section, load_config, load_dotenv
+from tradebot.config import Config, ExchangeConfig, StrategyConfig, _section, load_config, load_dotenv
 from tradebot.data import save_csv
 from tradebot.notify import Notifier, NullNotifier
 
@@ -122,6 +122,30 @@ def test_token_with_stray_whitespace_is_trimmed_then_masked(monkeypatch, caplog)
     assert "/bot***/sendMessage" in warning
 
 
+@pytest.mark.parametrize("token", [
+    f'"{TOKEN}"',                 # guillemets gardés (fichier --env-file de Docker, « set » sous Windows)
+    TOKEN.replace(":", ": "),     # espace au milieu
+])
+def test_decorated_token_is_masked_even_once_encoded_in_the_url(monkeypatch, caplog, token):
+    # Encodés dans l'adresse (« %22 », « %20 »), ces caractères séparent le
+    # jeton en morceaux : chacun doit être masqué.
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", token)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
+    caplog.set_level(logging.INFO, logger="tradebot")
+
+    def unreachable(url, **kwargs):
+        path = requests.Request("POST", url).prepare().path_url  # tel qu'envoyé, donc encodé
+        assert "%2" in path
+        reason = urllib3.exceptions.NewConnectionError(None, "Failed to establish a new connection")
+        raise requests.exceptions.ConnectionError(urllib3.exceptions.MaxRetryError(None, path, reason))
+
+    monkeypatch.setattr(requests, "post", unreachable)
+    Notifier(telegram=True).send("message")
+    assert "FAKE-TEST-TOKEN" not in caplog.text and "123456789" not in caplog.text
+    (warning,) = _warnings(caplog)
+    assert "Notification Telegram impossible" in warning and "/sendMessage" in warning
+
+
 def _response(status: int, body) -> requests.Response:
     resp = requests.models.Response()
     resp.status_code = status
@@ -202,6 +226,7 @@ def test_gitignore_keeps_bot_state_and_secrets_out_of_git(tmp_path):
         # state_dir sous un autre nom : les fichiers eux-mêmes.
         "mon-bot/state.json", "mon-bot/state.json.tmp", "mon-bot/trades.csv", "mon-bot/equity.csv",
         "mon-bot/bot.log", "mon-bot/bot.lock", "mon-bot/portefeuille.lock",
+        "mon-portefeuille/passages.csv", "mon-portefeuille/erreurs.json",
         ".env", ".env.local", "config.yaml", "portefeuille.yaml",
     ]
     kept = [".env.example", "config.example.yaml", "portefeuille.example.yaml", "lab.yaml", "README.md",
@@ -239,6 +264,8 @@ BAD_CONFIGS = [
     ("costs: {fee_rate: 0.4}", "costs.fee_rate"),  # 40 % au lieu de 0,40 %
     ("costs: {slippage: -0.001}", "costs.slippage"),
     ('costs: {fee_rate: "0,004"}', "point décimal"),
+    ("costs: {long_rate: 1}", "costs.long_rate"),  # 100 %/an : 1 au lieu de 0.01 pour 1 %
+    ("costs: {short_rate: -1.5}", "costs.short_rate"),
     ("candle_delay_seconds: -100", "candle_delay_seconds"),
     ('capital: "mille"', "capital"),
     ("capital: true", "capital"),
@@ -269,6 +296,28 @@ def test_yaml_quirks_are_read_as_meant(tmp_path):
     assert cfg.notify.telegram is False and cfg.candle_delay_seconds == 30
     # Même lecture pour une section seule (portefeuille de bots).
     assert _section(ExchangeConfig, yaml.safe_load("{exchange_stops: on}"), "exchange").exchange_stops == "on"
+
+
+def test_negative_carry_is_a_rebate_not_a_typo(tmp_path):
+    # Un « swap » du forex peut rapporter : portage négatif accepté, comme avant.
+    path = tmp_path / "config.yaml"
+    path.write_text("costs: {long_rate: -0.01, short_rate: -0.005}\n", encoding="utf-8")
+    costs = load_config(path).costs
+    assert (costs.long_rate, costs.short_rate) == (-0.01, -0.005)
+
+
+@pytest.mark.parametrize("params,field", [
+    ('{monthly: "false"}', "bot SOL/USD strategy.params.monthly"),  # texte « false » : vrai en Python
+    ('{sma: "deux cents"}', "bot SOL/USD strategy.params.sma"),       # avant : TypeError obscure
+])
+def test_strategy_section_alone_checks_its_params(params, field):
+    """Le portefeuille de bots lit chaque « strategy » avec _section, sans
+    load_config : ses réglages sont vérifiés de la même façon."""
+    data = yaml.safe_load(f"{{name: sma_filter, params: {params}}}")
+    with pytest.raises(ValueError, match=re.escape(field)):
+        _section(StrategyConfig, data, "bot SOL/USD strategy")
+    ok = _section(StrategyConfig, yaml.safe_load("{name: sma_filter, params: {monthly: no, sma: 200.0}}"), "strategy")
+    assert ok.params == {"monthly": False, "sma": 200}
 
 
 def test_example_config_documents_exchange_stops_and_market_order_fees(tmp_path):
@@ -345,6 +394,17 @@ def test_dotenv_reads_common_syntax(tmp_path, clean_env, caplog):
     assert "secret-non-fermé" not in caplog.text  # le contenu d'une ligne n'est jamais affiché
 
 
+def test_dotenv_value_not_in_utf8_is_reported_not_garbled(tmp_path, clean_env, caplog):
+    # Fichier enregistré en Latin-1 (Windows) : « é » n'y est pas de l'UTF-8.
+    path = tmp_path / ".env"
+    path.write_bytes("TBT_OK=abc # clé\nTBT_LATIN=mot-de-passe-é\n".encode("latin-1"))
+    load_dotenv(path)
+    assert os.environ.get("TBT_OK") == "abc"  # commentaire illisible : sans effet
+    assert "TBT_LATIN" not in os.environ      # valeur faussée : ignorée, pas déformée en silence
+    (warning,) = _warnings(caplog)
+    assert "ligne 2" in warning and "UTF-8" in warning and "mot-de-passe" not in caplog.text
+
+
 def test_dotenv_next_to_config_is_read_from_any_directory(tmp_path, clean_env, restore_logging):
     project = tmp_path / "bot"
     project.mkdir()
@@ -376,8 +436,11 @@ def candles_csv(tmp_path):
     (["backtest", "--capital", "0"], "--capital"),  # avant : 10 000 sans rien dire
     (["backtest", "--capital", "-100"], "--capital"),
     (["backtest", "--fee", "0.4"], "--fee"),
-    (["sweep", "--strategy", "donchian", "--grid", "entr=20,55"],
-     "Grille de paramètres vide ou entièrement invalide"),  # avant : « Erreur : 'sharpe' »
+    # Avant : « Erreur : 'sharpe' ». Le nom fautif est donné (par la ligne de
+    # commande, ou par walkforward.sweep quand il vérifie lui-même la grille).
+    (["sweep", "--strategy", "donchian", "--grid", "entr=20,55"], "Paramètre(s) inconnu(s) pour donchian : ['entr']"),
+    (["sweep", "--strategy", "trend", "--grid", "fast=100,200", "--grid", "slow=50,80"],
+     "Grille de paramètres vide ou entièrement invalide (Il faut 1 < fast < slow)"),
     (["sweep", "--strategy", "donchian", "--grid", "entry=20,55", "--sort", "sharpee"], "--sort"),
     # Avant : « '<' not supported between instances of 'str' and 'int' ».
     (["sweep", "--strategy", "donchian", "--grid", "entry=abc"], "--grid entry doit être un nombre"),
