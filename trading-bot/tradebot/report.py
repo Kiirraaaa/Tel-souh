@@ -18,6 +18,7 @@ from .strategies import REGISTRY
 EXTRA_CSS = """
 .up{color:var(--up)} .down{color:var(--down)}
 h1{overflow-wrap:anywhere}
+@media (max-width:420px){.orders th,.orders td{padding:6px 4px}}
 """
 
 
@@ -61,9 +62,13 @@ def _value(key: str, v: float | None) -> str:
 
 
 def _price(v: float) -> str:
-    if v >= 1:
-        return f"{v:,.2f}".replace(",", "\u202f").replace(".", ",")
-    return f"{v:.6g}".replace(".", ",")
+    """Environ six chiffres significatifs : sur l'euro-dollar, un stop à
+    1,14694 ne se confond pas avec l'entrée à 1,15232 (deux décimales : 1,15
+    et 1,15)."""
+    if not math.isfinite(v) or v <= 0:
+        return num(v)
+    digits = min(max(5 - math.floor(math.log10(v)), 2), 12)
+    return f"{v:,.{digits}f}".replace(",", "\u202f").replace(".", ",")
 
 
 def _signed(v: float) -> str:
@@ -101,14 +106,17 @@ def _metrics_table(metrics: dict[str, dict[str, float]]) -> str:
 
 def _trades_table(trades: pd.DataFrame) -> str:
     last = trades.tail(40).iloc[::-1]
+    times = pd.to_datetime(trades["time"])
+    # Bougies de moins d'un jour : l'heure de l'ordre compte.
+    when = "%d/%m/%Y %H:%M" if (times != times.dt.normalize()).any() else "%d/%m/%Y"
     body = "".join(
-        f"<tr><th scope='row'>{t.time:%d/%m/%Y}</th><td class='l'>{'achat' if t.side == 'buy' else 'vente'}</td>"
+        f"<tr><th scope='row'>{t.time:{when}}</th><td class='l'>{'achat' if t.side == 'buy' else 'vente'}</td>"
         f"<td>{_price(t.price)}</td><td>{money(t.value)}</td><td class='l'>{esc(t.reason)}</td></tr>"
         for t in last.itertuples()
     )
     return (
         f"<h2>Derniers ordres</h2><p class='sub'>Les {len(last)} plus récents sur {len(trades)}, du plus récent au "
-        "plus ancien.</p><div class='scroll'><table><thead><tr><th>Exécution</th><th class='l'>Sens</th><th>Prix</th>"
+        "plus ancien.</p><div class='scroll'><table class='orders'><thead><tr><th>Exécution</th><th class='l'>Sens</th><th>Prix</th>"
         f"<th>Montant</th><th class='l'>Motif</th></tr></thead><tbody>{body}</tbody></table></div>"
     )
 

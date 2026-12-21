@@ -289,3 +289,45 @@ def test_too_few_candles_message_gives_the_real_minimum(candles_csv, restore_log
     assert ("Trop peu de bougies (57) : il en faut au moins 58 (période de chauffe de 56, puis deux clôtures)"
             in capsys.readouterr().err)
     assert cli.main([*base, "--start", "2021-10-04"]) == 0  # 58 bougies : le minimum annoncé suffit
+
+
+# --------------------------------------------------------------------------- #
+# INT-10 : prix des derniers ordres à environ six chiffres, heure en intrajournalier.
+
+def test_report_prices_keep_about_six_significant_digits():
+    from tradebot.report import _price
+
+    # Avant : 1,15 et 1,15 pour une entrée et son stop sur l'euro-dollar.
+    assert (_price(1.152322), _price(1.146937)) == ("1,15232", "1,14694")
+    assert _price(12.3456789) == "12,3457"
+    assert _price(150.12345) == "150,123"
+    assert _price(91234.567) == "91\u202f234,57"
+    assert _price(0.5) == "0,500000" and _price(0.00001234) == "0,0000123400"  # jamais « 1.234e-05 »
+    assert _price(float("nan")) == "—"
+
+
+def _order_rows(page: str) -> list[str]:
+    import re
+
+    table = page.split("<h2>Derniers ordres</h2>")[1]
+    return re.findall(r"<tr><th scope='row'>([^<]+)</th><td class='l'>[^<]+</td><td>([^<]+)</td>", table)
+
+
+def test_report_shows_forex_prices_and_intraday_hours(tmp_path, restore_logging):
+    fx = tmp_path / "EURUSD-1d.csv"
+    save_csv(make_candles(700, seed=3, price=1.1, vol=0.006, freq="1B"), fx)
+    out = tmp_path / "fx.html"
+    assert cli.main(["backtest", "--data", str(fx), "--costs", "forex", "--param", "entry=40", "--param", "exit=15",
+                     "--report", str(out)]) == 0
+    rows = _order_rows(out.read_text(encoding="utf-8"))
+    assert rows and all(len(price.split(",")[1]) == 5 for _, price in rows)
+    assert all(len(when) == 10 for when, _ in rows)  # bougies journalières : la date seule
+
+    h4 = tmp_path / "BTCUSDT-4h.csv"
+    save_csv(make_candles(700, seed=3, freq="4h", price=30_000.0, vol=0.01), h4)
+    out = tmp_path / "h4.html"
+    assert cli.main(["backtest", "--data", str(h4), "--param", "entry=40", "--param", "exit=15",
+                     "--report", str(out)]) == 0
+    rows = _order_rows(out.read_text(encoding="utf-8"))
+    assert rows and all(len(when) == 16 and when[10] == " " for when, _ in rows)  # « 22/10/2026 16:00 »
+    assert any(not when.endswith("00:00") for when, _ in rows)
