@@ -57,14 +57,18 @@ def summarize(equity: pd.Series, timeframe: str, trades: pd.DataFrame | None = N
     total = equity.iloc[-1] / equity.iloc[0] - 1
     cagr = (equity.iloc[-1] / equity.iloc[0]) ** (1 / years) - 1 if years > 0 and equity.iloc[-1] > 0 else float("nan")
     std = rets.std()
-    downside = rets[rets < 0].std()
+    # Écart à la baisse sur TOUTES les périodes (les jours sans perte comptent
+    # pour zéro) : c'est le dénominateur du ratio de Sortino. L'écart type des
+    # seuls jours de perte, autour de leur propre moyenne, le sous-estime pour
+    # une stratégie souvent en liquidités.
+    downside = math.sqrt(float((np.minimum(rets, 0.0) ** 2).mean()))
     mdd = max_drawdown(equity)
     stats = {
         "total_return": float(total),
         "cagr": float(cagr),
         "volatility": float(std * math.sqrt(ppy)) if std > 0 else 0.0,
         "sharpe": float(rets.mean() / std * math.sqrt(ppy)) if std > 0 else 0.0,
-        "sortino": float(rets.mean() / downside * math.sqrt(ppy)) if downside and downside > 0 else 0.0,
+        "sortino": float(rets.mean() / downside * math.sqrt(ppy)) if downside > 0 else 0.0,
         "max_drawdown": mdd,
         "calmar": float(cagr / mdd) if mdd > 0 and not math.isnan(cagr) else 0.0,
         "years": float(years),

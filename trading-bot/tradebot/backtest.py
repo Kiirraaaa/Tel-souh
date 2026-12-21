@@ -3,7 +3,9 @@
 Déroulé de chaque bougie i, dans l'ordre où les choses arrivent vraiment :
 
 1. ouverture : exécution de l'ordre décidé à la clôture de i-1, au prix
-   d'ouverture, plus le glissement (« slippage ») et les frais ;
+   d'ouverture, plus le glissement (« slippage ») et les frais ; un achat ne
+   dépasse pas `max_order_value`, comme dans le bot réel (qui complète alors
+   sa position aux bougies suivantes) ;
 2. pendant la bougie : si le stop est touché (plus bas pour une position
    acheteuse, plus haut pour une vente à découvert), sortie au stop, ou à
    l'ouverture si le marché a déjà sauté par-dessus : un stop ne protège pas
@@ -12,6 +14,15 @@ Déroulé de chaque bougie i, dans l'ordre où les choses arrivent vraiment :
    puis la stratégie décide pour i+1 en ne voyant que la ligne i.
 
 Aucune décision n'utilise donc un prix qu'elle n'aurait pas connu.
+
+Séries de clôtures seules (forex de la Réserve fédérale, voir
+`sources.fx_from_closes`) : l'ouverture n'y est que la clôture précédente et
+les plus haut et plus bas ne sont que le max et le min des deux. On ignore
+tout du chemin entre deux cours : un stop franchi est donc exécuté au pire de
+l'ouverture, du stop et de la clôture, c'est-à-dire au cours du jour s'il est
+passé par-dessus le stop (hypothèse prudente). Ces séries sont reconnues à
+leurs prix (`is_close_only`), pas à une étiquette que l'enregistrement en
+CSV perdrait.
 
 Les positions courtes (vente à découvert) ne servent qu'au labo et au
 backtest, pour le forex et les contrats où c'est l'usage ; le bot réel reste
@@ -25,7 +36,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from .risk import RiskLimits, plan_rebalance
+from .risk import RiskLimits, cap_order, plan_rebalance
 from .strategies.base import Context, Signal, Strategy
 
 
@@ -105,6 +116,26 @@ class BacktestResult:
         return self.benchmark.iloc[self.start_index:]
 
 
+def is_close_only(df: pd.DataFrame) -> bool:
+    """Vrai pour une série de clôtures seules (voir `sources.fx_from_closes`) :
+    au moins 3 bougies et, après la première, chaque ouverture égale à la
+    clôture précédente, chaque plus haut au max(ouverture, clôture) et chaque
+    plus bas au min(ouverture, clôture). De vraies bougies ne remplissent pas
+    ces conditions à chaque bougie."""
+    if len(df) < 3:
+        return False
+    o = df["open"].to_numpy(float)
+    h = df["high"].to_numpy(float)
+    lo = df["low"].to_numpy(float)
+    c = df["close"].to_numpy(float)
+
+    def same(a: np.ndarray, b: np.ndarray) -> bool:
+        return bool(np.isclose(a, b, rtol=1e-9, atol=0.0).all())
+
+    return (same(o[1:], c[:-1]) and same(h[1:], np.maximum(o[1:], c[1:]))
+            and same(lo[1:], np.minimum(o[1:], c[1:])))
+
+
 def run_backtest(
     df: pd.DataFrame,
     strategy: Strategy,
@@ -113,9 +144,14 @@ def run_backtest(
     starting_cash: float = 10_000.0,
     keep_signals: bool = False,
     start_at: pd.Timestamp | None = None,
+    close_only: bool | None = None,
 ) -> BacktestResult:
     """`start_at` : première date où la stratégie a le droit d'agir (les
-    bougies précédentes ne servent qu'à calculer ses indicateurs)."""
+    bougies précédentes ne servent qu'à calculer ses indicateurs).
+
+    `close_only` : série de clôtures seules, dont les stops franchis sont
+    exécutés au pire de l'ouverture, du stop et de la clôture (None : déduit
+    des prix par `is_close_only`)."""
     costs = costs or Costs()
     limits = limits or RiskLimits()
     data = strategy.prepare(df)
@@ -124,6 +160,8 @@ def run_backtest(
         raise ValueError(
             f"Trop peu de bougies ({n}) : il en faut plus que la période de chauffe ({strategy.warmup})"
         )
+    if close_only is None:
+        close_only = is_close_only(data)
 
     opens = data["open"].to_numpy()
     highs = data["high"].to_numpy()
@@ -187,17 +225,23 @@ def run_backtest(
                     qty = 0.0
                 record(i, fill, pending.reason)
                 if target > 0 and qty == 0.0:
-                    value = min(target * cash, cash)
+                    value = min(cap_order(target * cash, limits), cash)
                     if value >= limits.min_order_value:
                         fill = simulate_buy(value, o, costs)
                         cash -= fill.value + fill.fee
                         qty += fill.qty
                         record(i, fill, pending.reason)
             elif delta > 0:
-                fill = simulate_buy(min(delta, cash), o, costs)
-                cash -= fill.value + fill.fee
-                qty += fill.qty
-                record(i, fill, pending.reason)
+                # Plafond d'ordre, comme le bot réel : l'achat est limité à
+                # `max_order_value`, la position se complète aux bougies
+                # suivantes (un rachat de vente à découvert n'est pas plafonné).
+                # Plafond sous le minimum d'ordre : achat ignoré, comme en réel.
+                value = min(cap_order(delta, limits), cash)
+                if value >= limits.min_order_value:
+                    fill = simulate_buy(value, o, costs)
+                    cash -= fill.value + fill.fee
+                    qty += fill.qty
+                    record(i, fill, pending.reason)
             elif delta < 0 and qty > 0:
                 sell_qty = qty if target <= 0 else min(qty, -delta / o)
                 fill = simulate_sell(sell_qty, o, costs)
@@ -221,16 +265,18 @@ def run_backtest(
                 record(i, fill, pending.reason)
             stop = pending.stop_price if qty != 0 else None
 
-        # 2. Stop touché pendant la bougie.
+        # 2. Stop touché pendant la bougie. Clôtures seules : le seul cours
+        # observé après le franchissement est celui du jour, s'il est passé
+        # par-dessus le stop.
         if qty > 0 and stop is not None and lo <= stop:
-            fill = simulate_sell(qty, min(o, stop), costs)
+            fill = simulate_sell(qty, min(o, stop, c) if close_only else min(o, stop), costs)
             cash += fill.value - fill.fee
             qty = 0.0
             stop = None
             stopped = True
             record(i, fill, "stop déclenché")
         elif qty < 0 and stop is not None and hi >= stop:
-            fill = simulate_buy_qty(-qty, max(o, stop), costs)
+            fill = simulate_buy_qty(-qty, max(o, stop, c) if close_only else max(o, stop), costs)
             cash -= fill.value + fill.fee
             qty = 0.0
             stop = None
