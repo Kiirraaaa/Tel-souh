@@ -415,8 +415,13 @@ def cmd_check(args) -> int:
             print(f"ERREUR : {problem}")
             return 1
         print("Lecture des ordres : autorisée")
-        if cfg.mode == "live" and float(free.get(cfg.quote) or 0) < cfg.capital:
+        available = float(free.get(cfg.quote) or 0)
+        if cfg.mode == "live" and state is None and available < cfg.capital:
             print(f"Attention : capital configuré ({cfg.capital}) supérieur au disponible en {cfg.quote}")
+        elif cfg.mode == "live" and state is not None and available + 1e-9 < state.cash:
+            # Bot lancé : son capital configuré est ignoré, ce sont ses liquidités qui doivent être là.
+            print(f"Attention : liquidités du bot ({state.cash:,.2f} {cfg.quote}) supérieures au disponible "
+                  f"({available:,.2f})")
     else:
         print("Pas de clés API : seules les données publiques ont été vérifiées (suffisant pour le papier).")
     return 0

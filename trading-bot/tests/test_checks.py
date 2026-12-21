@@ -359,6 +359,29 @@ def test_check_warns_that_a_new_capital_is_ignored_after_start(single_bot, capsy
             in capsys.readouterr().out)
 
 
+def test_check_compares_a_started_bot_cash_not_its_ignored_capital(single_bot, monkeypatch, capsys):
+    """Bot réel lancé : le capital configuré est ignoré ; check compare au
+    disponible les liquidités du bot, pas ce capital (sinon « Attention »
+    à chaque check dès que le bot est investi)."""
+    from tradebot.state import StateStore
+
+    check, ex, state_dir = single_bot
+    monkeypatch.setenv("TRADEBOT_API_KEY", "cle")
+    monkeypatch.setenv("TRADEBOT_API_SECRET", "secret")
+    assert check(mode="live", capital=20_000) == 0
+    assert "Attention : capital configuré (20000.0) supérieur au disponible en USD" in capsys.readouterr().out
+    StateStore(state_dir).init("live", "BTC/USD", 20_000.0)
+    state = StateStore(state_dir).load()
+    state.cash, state.qty = 2_000.0, 1.0  # investi : il reste 2 000 USD au bot
+    StateStore(state_dir).save(state)
+    assert check(mode="live", capital=20_000) == 0
+    assert "supérieur au disponible" not in capsys.readouterr().out
+    ex.free["USD"] = 500.0
+    assert check(mode="live", capital=20_000) == 0
+    assert ("Attention : liquidités du bot (2,000.00 USD) supérieures au disponible (500.00)"
+            in capsys.readouterr().out)
+
+
 def test_check_verifies_history_and_order_rights(single_bot, monkeypatch, capsys):
     check, ex, state_dir = single_bot
     monkeypatch.setenv("TRADEBOT_API_KEY", "cle")
