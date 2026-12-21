@@ -376,7 +376,8 @@ def test_portfolio_check_waits_until_an_executed_stop_is_recorded(tmp_path):
     ok, lines = check_lines(with_sol, ex, now)
     assert not ok
     (line,) = failures(lines, "BTC/USD")
-    assert line.startswith(f"✗ BTC/USD : stop {stop.stop_order_id} exécuté chez la plateforme depuis le dernier passage")
+    assert line.startswith(f"✗ BTC/USD : stop {stop.stop_order_id} exécuté chez la plateforme "
+                           "depuis le dernier passage")
     assert "Lancez d'abord un passage (portfolio run --once) avant d'ajouter un bot" in line
     assert lines[-1].startswith("✗ Liquidités") and lines[-1].endswith("(à revérifier après un passage)")
     pf.run_once(now)  # le passage enregistre le stop : le contrôle redevient fiable
