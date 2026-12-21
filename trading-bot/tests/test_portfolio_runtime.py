@@ -325,6 +325,26 @@ def test_a_portfolio_that_cannot_start_is_logged_and_reported_once(tmp_path, mon
     assert not (state / "erreur-passage.txt").exists()
 
 
+def test_a_bot_waiting_for_its_cash_makes_the_cron_pass_exit_with_2(tmp_path, monkeypatch, capsys, cli_env):
+    """« non lancé » attend une action de l'utilisateur (un dépôt) : code de
+    sortie 2, comme une erreur, puis 0 une fois le bot démarré."""
+    from tradebot.cli import main
+    from tradebot.state import StateStore
+
+    monkeypatch.setenv("TRADEBOT_CONFIRM_LIVE", "oui")
+    ex = market_until_today()
+    ex.free["USD"] = 9_000.0  # 6 000 + 4 000 nécessaires
+    monkeypatch.setattr("tradebot.portfolio.connect", lambda cfg: ex)
+    path = write(tmp_path)
+    args = ["portfolio", "run", "--config", str(path), "--once"]
+    assert main(args) == 2
+    assert "• ETH/USD : non lancé — liquidités insuffisantes" in capsys.readouterr().out
+    eth = load_portfolio(path).bots[1]
+    assert not StateStore(eth.state_dir).exists()
+    ex.free["USD"] += 1_000.0  # dépôt
+    assert main(args) == 0 and StateStore(eth.state_dir).exists()
+
+
 SINGLE = """
 mode: live
 capital: 1000
@@ -492,16 +512,19 @@ def test_new_bots_start_one_at_a_time_in_config_order(tmp_path):
     assert eth_out.action == "non lancé" and not pf.traders[1].store.exists()
 
 
+def broken(limit):
+    raise RuntimeError("panne de la plateforme")
+
+
 def test_no_new_bot_starts_while_another_bot_is_in_doubt(tmp_path):
-    """Ordre en suspens ou bot lancé en erreur : son grand livre n'est peut-être
-    pas à jour, le nouveau bot attend même si l'argent semble là."""
+    """Ordre en suspens, ou bot lancé en erreur alors qu'il détient une
+    position et son stop : son grand livre n'est peut-être pas à jour, le
+    nouveau bot attend même si l'argent semble là."""
     ex, btc = market(cash=10_300.0)  # la part de SOL est sur le compte
     cfg, pf = portfolio(write(tmp_path), ex)
-    k = WARMUP + 5
-    run(pf, ex, btc, WARMUP - 1, k)
+    i, state = invested(pf, ex, btc)
     btc_bot = pf.traders[0]
-    state = btc_bot.store.load()
-    now = close_time(btc, k)
+    now = close_time(btc, i) + pd.Timedelta(minutes=15)
     state.pending = {"client_id": "tb0123", "side": "buy", "amount": 1.0, "value": 100.0, "reason": "test",
                      "candle": state.last_candle, "sent_at": pd.Timestamp(now).isoformat(), "base_before": 0.0}
     btc_bot.store.save(state)
@@ -513,16 +536,34 @@ def test_no_new_bot_starts_while_another_bot_is_in_doubt(tmp_path):
     state.pending = None
     btc_bot.store.save(state)
 
-    def broken(limit):
-        raise RuntimeError("panne de la plateforme")
-
     pf.traders[0].broker.fetch_candles = broken
-    sol_out = run(pf, ex, btc, k + 1, k + 2)[0].outcomes[2]
+    sol_out = run(pf, ex, btc, i + 1, i + 2)[0].outcomes[2]
     assert sol_out.action == "non lancé" and sol_out.note.startswith("BTC/USD en erreur")
     assert not pf.traders[2].store.exists()
     del pf.traders[0].broker.fetch_candles  # retour à la normale
-    rep = run(pf, ex, btc, k + 2, k + 3)[0]
+    rep = run(pf, ex, btc, i + 2, i + 3)[0]
     assert not rep.errors and not rep.waiting and pf.traders[2].store.exists()
+    cash, account = ledgers_and_account(pf, ex)
+    assert cash == pytest.approx(account, rel=1e-9)
+
+
+def test_a_failing_bot_that_holds_only_cash_does_not_hold_back_a_new_bot(tmp_path):
+    """Bot lancé en panne durable (paire retirée, historique insuffisant...)
+    mais sans position ni stop : rien ne peut manquer à son grand livre, le
+    nouveau bot n'attend pas qu'on le répare."""
+    ex, btc = market(cash=10_300.0)
+    cfg, pf = portfolio(write(tmp_path), ex)
+    k = WARMUP + 5
+    run(pf, ex, btc, WARMUP - 1, k)
+    state = pf.traders[0].store.load()
+    assert state.qty == 0 and not state.stop_order_id  # scénario : BTC n'a que des liquidités
+    cfg, pf = portfolio(write(tmp_path, bots=BOTS + SOL), ex)
+    pf.traders[0].broker.fetch_candles = broken
+    btc_out, eth_out, sol_out = run(pf, ex, btc, k, k + 1)[0].outcomes
+    assert btc_out.error and sol_out.error is None and sol_out.action != "non lancé"
+    assert pf.traders[2].store.load().initial_capital == 300.0
+    cash, account = ledgers_and_account(pf, ex)
+    assert cash == pytest.approx(account, rel=1e-9)
 
 
 # --------------------------------------------------------------------------- #

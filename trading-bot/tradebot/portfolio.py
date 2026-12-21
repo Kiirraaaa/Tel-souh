@@ -192,8 +192,9 @@ class BotOutcome:
     @property
     def new_candle(self) -> bool:
         """Nouvelle bougie traitée ou événement (stop exécuté, ordre retrouvé) :
-        une ligne dans passages.csv, et un résumé s'il y a eu un ordre. Un bot
-        arrêté qui revoit la même bougie n'a rien de nouveau."""
+        une ligne dans passages.csv, et un résumé s'il s'est passé quelque
+        chose (ordre, stop, arrêt). Un bot arrêté qui revoit la même bougie
+        n'a rien de nouveau."""
         return self.news and self.error is None
 
 
@@ -249,8 +250,10 @@ class Portfolio:
         """En réel, un nouveau bot démarre-t-il ? Il lui faut sa part entière
         parmi les liquidités libres du compte qui n'appartiennent à aucun bot
         déjà lancé, et des grands livres sûrs : aucun ordre en suspens, aucun
-        bot lancé en erreur à ce passage (un stop exécuté pourrait ne pas y
-        être enregistré). None : il démarre ; sinon (raison, détail).
+        bot lancé en erreur à ce passage alors qu'il détient une position ou
+        un stop (un stop exécuté pourrait ne pas y être enregistré ; un bot
+        en erreur qui n'a que des liquidités ne bloque personne). None : il
+        démarre ; sinon (raison, détail).
 
         Les liquidités sont vérifiées avant les doutes : un bot qui attend un
         dépôt garde la même raison quand un autre bot a une erreur passagère
@@ -268,7 +271,8 @@ class Portfolio:
                 continue
             if doubt is None and state.pending:
                 doubt = f"ordre en suspens chez {symbol} : liquidités du compte incertaines"
-            elif doubt is None and outcomes[symbol].error:
+            elif (doubt is None and outcomes[symbol].error
+                  and (state.qty > 0 or state.stop_order_id or state.stop_client_id)):
                 doubt = f"{symbol} en erreur : ses liquidités ne sont peut-être pas à jour"
             reserved += state.cash
         try:
