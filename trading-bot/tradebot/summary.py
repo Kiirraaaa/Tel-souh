@@ -62,6 +62,11 @@ def stop_place(state: BotState, compact: bool = False) -> str:
         return "chez la plateforme" if compact else "posé chez la plateforme"
     if state.mode == "paper":
         return "simulé en papier" if compact else "vérifié par le bot (papier)"
+    if state.halted:
+        # Bot arrêté sans stop chez la plateforme : il prévient, mais ne vend
+        # pas tout seul (voir Trader._soft_stop).
+        return ("non exécuté : bot arrêté" if compact
+                else "NON exécuté tant que le bot est arrêté : vendez à la main si nécessaire")
     return "vérifié par le bot" if compact else "vérifié par le bot à chaque bougie"
 
 

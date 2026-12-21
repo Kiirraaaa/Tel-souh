@@ -454,6 +454,18 @@ def test_event_comes_first_and_a_halted_bot_says_what_to_do():
     assert lines[2] == ("Le bot ne passe plus d'ordre. Après vérification, pour reprendre : "
                         "python -m tradebot reset-halt --config config-live.yaml")
     assert "ORDRE EN SUSPENS (vente)" in text
+    assert "Stop : 81 300,00 USD (-6,8 %), posé chez la plateforme" in text  # il protège encore
+    # Sans stop chez la plateforme, un bot réel arrêté ne vend pas sur son
+    # stop (il prévient seulement) : le message ne doit pas laisser croire le contraire.
+    soft = plain(bot_text(cfg_for(), held_state(halted=True, halt_reason="anomalie", stop_order_id=None,
+                                                stop_order_price=None),
+                          price=87250.0, candle="2026-12-20T00:00:00+00:00"))
+    assert ("Stop : 81 300,00 USD (-6,8 %), NON exécuté tant que le bot est arrêté : vendez à la main si "
+            "nécessaire") in soft
+    paper = plain(bot_text(cfg_for("paper"), held_state(mode="paper", halted=True, halt_reason="anomalie",
+                                                        stop_order_id="papier"),
+                           price=87250.0, candle="2026-12-20T00:00:00+00:00"))
+    assert "vérifié par le bot (papier)" in paper  # en papier, le stop simulé part même bot arrêté
     assert "Prochain signal" not in text and "Note" not in text  # il ne décide plus rien
 
 
