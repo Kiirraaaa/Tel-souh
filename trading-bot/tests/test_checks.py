@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
+import ccxt
 import pytest
 
 import tradebot.broker as broker_mod
@@ -163,3 +164,152 @@ def test_reset_halt_leaves_a_running_bot_untouched(tmp_path, capsys):
     assert _reset_halt(trader.cfg, reset_args()) == 0
     assert "pas arrêté" in capsys.readouterr().out
     assert os.stat(trader.store.path).st_ino == inode
+
+
+# --------------------------------------------------------------------------- #
+# portfolio check : les mêmes contrôles que check
+# --------------------------------------------------------------------------- #
+
+def portfolio_with(tmp_path, mode="paper", passes=0, **kw):
+    """Portefeuille du test_portfolio (BTC 6 000, ETH 4 000), après `passes` passages."""
+    from test_portfolio import run as run_portfolio, setup as setup_portfolio
+
+    cfg, pf, ex, candles, notifier, warmup = setup_portfolio(tmp_path, mode=mode, **kw)
+    if passes:
+        run_portfolio(pf, ex, candles, warmup - 1, warmup - 1 + passes)
+    else:
+        ex.set_time(close_time(candles, warmup - 1))
+    return cfg, pf, ex, candles, warmup
+
+
+def reload(tmp_path, mode, **capitals):
+    from test_portfolio import YAML, write
+    from tradebot.portfolio import load_portfolio
+
+    text = YAML.format(mode=mode)
+    for old, new in capitals.items():
+        text = text.replace(f"capital: {old}", f"capital: {new}")
+    return load_portfolio(write(tmp_path, text))
+
+
+def test_portfolio_check_verifies_the_api_key_can_read_orders(tmp_path):
+    """Clé qui peut trader mais pas relire les ordres clos (case « Query Closed
+    Orders & Trades » oubliée) : le premier achat ne pourrait pas être relu."""
+    from tradebot.portfolio import check_lines
+
+    cfg, pf, ex, candles, warmup = portfolio_with(tmp_path, mode="live")
+    ok, lines = check_lines(cfg, ex)
+    assert ok and "✓ Lecture des ordres : autorisée" in lines
+    ex.inject("fetch_closed_orders", ccxt.PermissionDenied('kraken {"error":["EGeneral:Permission denied"]}'),
+              times=10)
+    ok, lines = check_lines(cfg, ex)
+    assert not ok
+    assert any(line.startswith("✗ Lecture des ordres : la clé API ne peut pas consulter les ordres")
+               for line in lines)
+
+
+def test_portfolio_check_verifies_the_history_covers_the_warmup(tmp_path):
+    from tradebot.portfolio import check_lines
+
+    cfg, pf, ex, candles, warmup = portfolio_with(tmp_path)
+    now = close_time(candles, warmup - 10)
+    ex.set_time(now)
+    ok, lines = check_lines(cfg, ex, now)
+    assert not ok
+    assert f"✗ BTC/USD : il faut au moins {warmup} bougies clôturées ({warmup - 9} reçues)" in lines
+    now = close_time(candles, warmup - 1)
+    ex.set_time(now)
+    assert check_lines(cfg, ex, now)[0]
+
+
+def test_portfolio_check_refuses_states_of_another_mode(tmp_path):
+    """Passage du papier au réel sans changer state_dir : chaque bot refuserait
+    de tourner ; check le dit au lieu de compter les liquidités du papier."""
+    from tradebot.portfolio import check_lines
+
+    cfg, pf, ex, candles, warmup = portfolio_with(tmp_path, passes=30)
+    ok, lines = check_lines(reload(tmp_path, "live"), ex)
+    assert not ok
+    assert ("✗ BTC/USD : L'état enregistré (paper, BTC/USD) ne correspond pas à la configuration "
+            "(live, BTC/USD). Utilisez un autre state_dir.") in lines
+
+
+def test_portfolio_check_warns_that_a_new_capital_is_ignored_after_start(tmp_path):
+    from tradebot.portfolio import check_lines
+
+    cfg, pf, ex, candles, warmup = portfolio_with(tmp_path, passes=5)
+    ok, lines = check_lines(reload(tmp_path, "paper", **{"6000": 9000}), ex)
+    assert ok  # simple avertissement
+    assert ("⚠ BTC/USD : capital 9,000.00 USD dans la configuration, mais le bot a démarré avec 6,000.00 : "
+            "la nouvelle valeur est ignorée une fois le bot lancé") in lines
+    assert not any(line.startswith("⚠ ETH/USD") for line in lines)
+
+
+# --------------------------------------------------------------------------- #
+# check (un bot)
+# --------------------------------------------------------------------------- #
+
+CONFIG = """
+mode: {mode}
+capital: {capital}
+exchange: {{id: kraken, symbol: BTC/USD, timeframe: 1d}}
+strategy: {{name: donchian}}
+state_dir: etat
+"""
+
+
+@pytest.fixture
+def single_bot(tmp_path, monkeypatch):
+    """check d'un bot seul, sur la plateforme virtuelle (sans clés API par défaut)."""
+    from conftest import FakeExchange
+
+    for name in ("TRADEBOT_API_KEY", "TRADEBOT_API_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    candles = make_candles(300, seed=5)
+    ex = FakeExchange(candles)
+    ex.set_time(close_time(candles, 299))
+    monkeypatch.setattr(broker_mod, "make_exchange", lambda *a, **k: ex)
+
+    def check(mode="paper", capital=1000):
+        path = tmp_path / "config.yaml"
+        path.write_text(CONFIG.format(mode=mode, capital=capital), encoding="utf-8")
+        return main(["check", "--config", str(path)])
+
+    return check, ex, tmp_path / "etat"
+
+
+def test_check_refuses_a_state_of_another_mode(single_bot, capsys):
+    from tradebot.state import StateStore
+
+    check, ex, state_dir = single_bot
+    StateStore(state_dir).init("paper", "BTC/USD", 1000.0)
+    assert check(mode="live") == 1
+    assert ("ERREUR : L'état enregistré (paper, BTC/USD) ne correspond pas à la configuration (live, BTC/USD). "
+            "Utilisez un autre state_dir.") in capsys.readouterr().out
+
+
+def test_check_warns_that_a_new_capital_is_ignored_after_start(single_bot, capsys):
+    from tradebot.state import StateStore
+
+    check, ex, state_dir = single_bot
+    assert check(capital=2000) == 0
+    assert "Attention : capital" not in capsys.readouterr().out
+    StateStore(state_dir).init("paper", "BTC/USD", 1000.0)
+    assert check(capital=2000) == 0
+    assert ("Attention : capital 2,000.00 USD dans la configuration, mais le bot a démarré avec 1,000.00"
+            in capsys.readouterr().out)
+
+
+def test_check_verifies_history_and_order_rights(single_bot, monkeypatch, capsys):
+    check, ex, state_dir = single_bot
+    monkeypatch.setenv("TRADEBOT_API_KEY", "cle")
+    monkeypatch.setenv("TRADEBOT_API_SECRET", "secret")
+    assert check() == 0
+    assert "Lecture des ordres : autorisée" in capsys.readouterr().out
+    ex.inject("fetch_open_orders", ccxt.PermissionDenied("EGeneral:Permission denied"))
+    assert check() == 1
+    assert "ERREUR : la clé API ne peut pas consulter les ordres" in capsys.readouterr().out
+    ex.set_time(close_time(ex.candles, 40))
+    assert check() == 1
+    assert "ERREUR : il faut au moins" in capsys.readouterr().out
+    assert not state_dir.exists()  # check n'écrit rien

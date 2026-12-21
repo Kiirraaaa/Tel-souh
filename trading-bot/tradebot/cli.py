@@ -367,15 +367,22 @@ def cmd_check(args) -> int:
     """Vérifications en lecture seule avant de passer en réel."""
     import os
 
-    import ccxt
-
     from .broker import make_exchange, stop_support
-    from .data import drop_incomplete
+    from .checks import capital_note, closed_candles, history_error, order_rights_error, saved_state, state_mismatch
 
     cfg = load_config(args.config)
     ex = cfg.exchange
     strategy = cfg.build_strategy()
     print(f"Configuration valide : mode {cfg.mode}, {ex.id} {ex.symbol} {ex.timeframe}, {strategy.describe()}")
+    state = saved_state(cfg.state_dir)
+    if state is not None:
+        problem = state_mismatch(state, cfg)
+        if problem:
+            print(f"ERREUR : {problem}")
+            return 1
+        changed = capital_note(state, cfg)
+        if changed:
+            print(f"Attention : {changed}")
     key, secret = os.environ.get(ex.api_key_env), os.environ.get(ex.api_secret_env)
     exchange = make_exchange(ex.id, key, secret, ex.sandbox, ex.options)
     exchange.load_markets()
@@ -391,13 +398,11 @@ def cmd_check(args) -> int:
           f"montant {(limits.get('cost') or {}).get('min')}")
     on, note = stop_support(exchange, ex.exchange_stops)
     print(f"Stops posés chez la plateforme : {note}")
-    from .live import history_limit
-
-    raw = fetch_ccxt(exchange, ex.symbol, ex.timeframe, limit=history_limit(strategy))
-    candles = drop_incomplete(raw, ex.timeframe)
+    candles = closed_candles(exchange, ex.symbol, ex.timeframe, strategy)
     print(f"Bougies clôturées reçues : {len(candles)} (dernière : {candles.index[-1] if len(candles) else '—'})")
-    if len(candles) < strategy.warmup:
-        print(f"ERREUR : il faut au moins {strategy.warmup} bougies")
+    problem = history_error(candles, strategy)
+    if problem:
+        print(f"ERREUR : {problem}")
         return 1
     if key and secret:
         bal = exchange.fetch_balance()
@@ -405,15 +410,11 @@ def cmd_check(args) -> int:
         print(f"Clés API valides. Disponible : {free.get(cfg.quote, 0)} {cfg.quote}, {free.get(cfg.base, 0)} {cfg.base}")
         # Le bot doit pouvoir relire ses ordres : c'est ce qui lui évite de
         # renvoyer un ordre dont la réponse s'est perdue.
-        try:
-            exchange.fetch_open_orders(ex.symbol)
-            if exchange.has.get("fetchClosedOrders"):
-                exchange.fetch_closed_orders(ex.symbol, None, 1)
-            print("Lecture des ordres : autorisée")
-        except ccxt.AuthenticationError as exc:
-            print(f"ERREUR : la clé API ne peut pas consulter les ordres ({exc}). Donnez-lui aussi les droits "
-                  "de lecture des ordres ouverts et clos (jamais celui de retrait).")
+        problem = order_rights_error(exchange, ex.symbol)
+        if problem:
+            print(f"ERREUR : {problem}")
             return 1
+        print("Lecture des ordres : autorisée")
         if cfg.mode == "live" and float(free.get(cfg.quote) or 0) < cfg.capital:
             print(f"Attention : capital configuré ({cfg.capital}) supérieur au disponible en {cfg.quote}")
     else:

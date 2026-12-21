@@ -414,14 +414,26 @@ def status_lines(cfg: PortfolioConfig) -> list[str]:
     return lines
 
 
-def check_lines(cfg: PortfolioConfig, exchange) -> tuple[bool, list[str]]:
-    """Vérifications avant de lancer le portefeuille : paires, minimums, stops, liquidités."""
+def check_lines(cfg: PortfolioConfig, exchange, now: datetime | None = None) -> tuple[bool, list[str]]:
+    """Vérifications avant de lancer le portefeuille : paires, historique, états déjà
+    enregistrés, stops et, en réel, droits de la clé API et liquidités. Mêmes
+    contrôles que « check » pour un bot seul (module checks)."""
+    from .checks import capital_note, closed_candles, history_error, order_rights_error, saved_state, state_mismatch
+
     ok, lines = True, []
     exchange.load_markets()
     ok_stops, note = stop_support(exchange, cfg.exchange.exchange_stops)
     lines.append(f"Plateforme {cfg.exchange.id} : stops chez la plateforme {'oui' if ok_stops else 'non'} ({note})")
+    states: dict[str, Any] = {}  # bots déjà lancés, avec un état conforme à la configuration
     for b in cfg.bots:
         symbol = b.exchange.symbol
+        try:
+            state = saved_state(b.state_dir)
+            problem = state_mismatch(state, b) if state is not None else None
+        except Exception as exc:  # état illisible, dossier d'une simulation...
+            state, problem = None, f"état illisible dans {b.state_dir} : {exc}"
+        if state is not None and problem is None:
+            states[symbol] = state
         market = exchange.markets.get(symbol)
         if not market:
             ok = False
@@ -431,6 +443,19 @@ def check_lines(cfg: PortfolioConfig, exchange) -> tuple[bool, list[str]]:
             ok = False
             lines.append(f"✗ {symbol} : ce n'est pas un marché au comptant")
             continue
+        if problem:
+            ok = False
+            lines.append(f"✗ {symbol} : {problem}")
+            continue
+        strategy = b.build_strategy()
+        try:
+            problem = history_error(closed_candles(exchange, symbol, b.exchange.timeframe, strategy, now), strategy)
+        except Exception as exc:
+            problem = f"bougies illisibles ({type(exc).__name__}: {exc})"
+        if problem:
+            ok = False
+            lines.append(f"✗ {symbol} : {problem}")
+            continue
         limits = market.get("limits") or {}
         min_cost = float((limits.get("cost") or {}).get("min") or 0.0)
         floor = max(min_cost, b.risk.min_order_value)
@@ -438,10 +463,23 @@ def check_lines(cfg: PortfolioConfig, exchange) -> tuple[bool, list[str]]:
         if b.capital < 3 * floor:
             warn = f" — part faible : un ordre minimal vaut {floor:,.2f} {b.quote}"
         lines.append(f"✓ {symbol} : stratégie {b.strategy.name}, part {b.capital:,.2f} {b.quote}{warn}")
+        changed = capital_note(state, b) if state is not None else None
+        if changed:
+            lines.append(f"⚠ {symbol} : {changed}")
     if cfg.mode == "live":
+        problem = None
+        for b in cfg.bots:  # droits de la clé : une seule réponse pour tout le compte
+            if b.exchange.symbol in exchange.markets:
+                problem = order_rights_error(exchange, b.exchange.symbol)
+                if problem:
+                    break
+        ok = ok and problem is None
+        lines.append(f"✗ Lecture des ordres : {problem}" if problem else "✓ Lecture des ordres : autorisée")
         free = float((exchange.fetch_balance().get("free") or {}).get(cfg.quote) or 0.0)
-        reserved = sum(StateStore(b.state_dir).load().cash for b in cfg.bots if StateStore(b.state_dir).exists())
-        needed = reserved + sum(b.capital for b in cfg.bots if not StateStore(b.state_dir).exists())
+        # Bots lancés : leurs liquidités ; les autres (état d'un autre mode à
+        # remplacer compris) : leur part.
+        needed = sum(states[b.exchange.symbol].cash if b.exchange.symbol in states else b.capital
+                     for b in cfg.bots)
         mark = "✓" if free + 1e-9 >= needed else "✗"
         ok = ok and mark == "✓"
         lines.append(f"{mark} Liquidités : {free:,.2f} {cfg.quote} disponibles, {needed:,.2f} nécessaires")
