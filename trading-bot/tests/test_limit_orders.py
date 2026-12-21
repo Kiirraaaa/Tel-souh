@@ -4,6 +4,7 @@ marché."""
 
 from __future__ import annotations
 
+import html
 import logging
 import math
 from typing import Mapping
@@ -391,8 +392,9 @@ def test_cli_backtest_with_limit_orders_reports_fills(candles_csv, tmp_path, res
     assert "Stops au marché : frais 0.80%, glissement 0.05%" in out
     assert "Ordres limites : " in out and "exécutés en ordre limite : " in out
     assert "au marché après un ordre limite non exécuté" not in out
-    page = report.read_text(encoding="utf-8")
+    page = html.unescape(report.read_text(encoding="utf-8"))
     assert "ordres limites : frais 0,40 %" in page and "Stops au marché" in page
+    assert "s'il ne l'est pas, la stratégie redécide à la clôture suivante." in page
 
     assert cli.main(["backtest", "--data", str(candles_csv), "--entry-orders", "limit", "--unfilled", "market",
                      "--limit-margin", "0.002"]) == 0

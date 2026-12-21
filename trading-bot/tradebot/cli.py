@@ -253,11 +253,11 @@ def cmd_backtest(args) -> int:
         ]
         order_costs = f"frais {pct(costs.fee_rate, digits=2)} et glissement {pct(costs.slippage, digits=2)} par ordre"
         if orders:
-            retry = ("passés au marché à l'ouverture suivante" if orders["unfilled"] == "market"
+            retry = ("il passe au marché à l'ouverture suivante" if orders["unfilled"] == "market"
                      else "la stratégie redécide à la clôture suivante")
             notes[1] = (f"Décision à la clôture, ordre limite à ce cours, valable pendant la bougie suivante et exécuté "
                         f"si elle passe {pct(orders['limit_margin'], digits=2)} au-delà (frais "
-                        f"{pct(orders['maker_fee'], digits=2)}, sans glissement) ; non exécutés : {retry}. "
+                        f"{pct(orders['maker_fee'], digits=2)}, sans glissement) ; s'il ne l'est pas, {retry}. "
                         f"Stops au marché, exécutés {fills}.")
             order_costs = (f"ordres limites : frais {pct(orders['maker_fee'], digits=2)} · stops : {order_costs}")
         settings = ", ".join(f"{k}={v}" for k, v in strategy.params.items())
