@@ -5,9 +5,10 @@ Pourquoi : le labo n'a testé la stratégie que sur le bitcoin et l'ether, les
 deux survivants les plus connus. Juger une stratégie sur les gagnants que l'on
 connaît aujourd'hui gonfle les résultats : c'est le biais du survivant.
 
-Ici, l'univers est choisi par une règle mécanique, sans le recul : au
-1er janvier de chaque année de départ, les `size` paires en USDT les plus
-échangées sur Binance pendant le mois précédent (volume en USDT), hors
+Ici, l'univers est choisi par une règle mécanique, sans le recul : à chaque
+date de départ (un premier du mois ; le 1er janvier dans univers.yaml), les
+`size` paires en USDT les plus échangées sur Binance pendant le mois
+précédent (volume en USDT), hors
 stablecoins, devises, jetons à effet de levier et jetons « enveloppés ». Les
 perdantes restent dans le test : retirées de la cote, renommées, suspendues ou
 effondrées (Terra/LUNA, FTX/FTT...).
@@ -69,6 +70,8 @@ DEFAULT_EXCLUDE = [
     "RUB", "UAH", "NGN", "ZAR", "IDRT", "BIDR", "BVND", "SUSD", "WBTC", "WBETH", "BETH", "STETH",
 ]
 LEVERAGED = ("UP", "DOWN", "BULL", "BEAR")
+MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+          "novembre", "décembre")
 
 
 # --------------------------------------------------------------------------- #
@@ -210,6 +213,12 @@ def month_quote_volume(content: bytes) -> float:
         if len(parts) > 7 and parts[0].strip().isdigit():
             total += float(parts[7])
     return total
+
+
+def ranking_month(date: pd.Timestamp) -> str:
+    """Mois du classement d'un départ, en toutes lettres : celui qui le précède."""
+    prev = date - pd.Timedelta(days=1)
+    return f"{MONTHS[prev.month - 1]} {prev.year}"
 
 
 def eligible(symbol: str, quote: str, bases: set[str], exclude: set[str]) -> bool:
@@ -499,7 +508,7 @@ def text_summary(results: list[VintageResult], cfg: UniverseConfig) -> str:
     lines = []
     for res in results:
         lines.append(f"\nDépart le {res.date:%Y-%m-%d} (jusqu'au {res.end:%Y-%m-%d}) : "
-                     f"les {len(res.coins)} paires les plus échangées en décembre {res.date.year - 1}")
+                     f"les {len(res.coins)} paires les plus échangées en {ranking_month(res.date)}")
         head = (f"{'Crypto':<10}{'Période':<26}{'Sharpe bot':>11}{'Sharpe A-C':>11}"
                 f"{'Perte max bot':>14}{'Perte max A-C':>14}{'Total bot':>11}{'Total A-C':>11}")
         lines.append(head)

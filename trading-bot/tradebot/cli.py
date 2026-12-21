@@ -531,7 +531,7 @@ def cmd_universe(args) -> int:
     cfg = load_universe_config(args.config)
     if args.download or args.refresh:
         prepare_data(cfg, refresh=args.refresh)
-    print(f"Test multi-cryptos : {len(cfg.vintages)} départs, {cfg.size} cryptos chacun, "
+    print(f"Test multi-cryptos : {len(cfg.vintages)} départs, jusqu'à {cfg.size} cryptos chacun, "
           f"{len(cfg.strategies)} stratégies, coûts {cfg.costs.fee_rate + cfg.costs.slippage:.2%} par ordre")
     results = run_universes(cfg)
     print(text_summary(results, cfg))

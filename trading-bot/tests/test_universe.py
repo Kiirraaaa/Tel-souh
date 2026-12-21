@@ -202,6 +202,23 @@ def test_dashboard_counts_cases_not_cryptos(tmp_path):
     assert "Cryptos où la perte maximale" not in page
 
 
+def test_texts_follow_the_data_not_hard_coded_values(tmp_path):
+    """Taille réelle de chaque univers, et mois du classement tiré de la date
+    de départ (n'importe quel premier du mois est accepté)."""
+    from tradebot.universe_report import render_universe
+
+    res, cfg, data = small_vintage(tmp_path)  # 3 cryptos choisies, size: 20 par défaut
+    two = [{"symbol": s, "volume": 1.0} for s in ("AAAUSDT", "BBBUSDT")]
+    july = U.run_vintage(pd.Timestamp("2021-07-01", tz="UTC"), two, cfg, data["AAAUSDT"].index[-1])
+    assert "les 2 paires les plus échangées en juin 2021" in U.text_summary([july], cfg)
+    assert "les 3 paires les plus échangées en décembre 2020" in U.text_summary([res], cfg)
+    page = render_universe([res, july], cfg)
+    assert "2 univers de 2 à 3 cryptos" in page and "jusqu'à 20 cryptos" in page
+    assert "janvier" not in page and "au premier jour de chaque mois de départ" in page
+    page = render_universe([july], cfg)
+    assert "1 univers de 2 cryptos" in page and "au 1<sup>er</sup> juillet de chaque année" in page
+
+
 def test_universe_config_rules(tmp_path):
     path = tmp_path / "u.yaml"
     path.write_text("vintages: ['2021-01-15']\nstrategies: [{name: donchian}]\n", encoding="utf-8")

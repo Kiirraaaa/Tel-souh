@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from .lab_report import CSS, JS, SERIES, esc, line_chart, money, num, pct
-from .universe import BUY_HOLD, EQUAL_WEIGHT, UniverseConfig, VintageResult, basket_stats, scoreboard
+from .universe import BUY_HOLD, EQUAL_WEIGHT, MONTHS, UniverseConfig, VintageResult, basket_stats, scoreboard
 
 # Paniers sans stratégie, montrés comme repères après ceux des stratégies.
 REFERENCES = (BUY_HOLD, EQUAL_WEIGHT)
@@ -28,6 +28,22 @@ def _range(values: list[float], signed: bool = False) -> str:
     if abs(hi - lo) < 5e-4:
         return pct(lo, signed=signed)
     return f"{pct(lo, signed=signed)} à {pct(hi, signed=signed)}"
+
+
+def _sizes(results: list[VintageResult]) -> str:
+    """Nombre de cryptos par univers, tel qu'il est (« 19 à 20 ») : un
+    départ peut en compter moins que `size`, faute de paires éligibles."""
+    sizes = [len(r.coins) for r in results]
+    lo, hi = min(sizes), max(sizes)
+    return str(lo) if lo == hi else f"{lo} à {hi}"
+
+
+def _start_day(results: list[VintageResult]) -> str:
+    """Date du choix de l'univers, d'après les départs (un premier du mois)."""
+    months = {r.date.month for r in results}
+    if len(months) == 1:
+        return f"au 1<sup>er</sup> {MONTHS[months.pop() - 1]} de chaque année de départ"
+    return "au premier jour de chaque mois de départ"
 
 
 def _colors(cfg: UniverseConfig) -> dict[str, str]:
@@ -175,10 +191,10 @@ def render_universe(results: list[VintageResult], cfg: UniverseConfig) -> str:
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Au-delà du bitcoin : test sans biais du survivant</title><style>{CSS}{EXTRA_CSS}</style></head>
 <body class="viz"><main>
-<h1>Au-delà du bitcoin : {len(results)} univers de {cfg.size} cryptos</h1>
+<h1>Au-delà du bitcoin : {len(results)} univers de {_sizes(results)} cryptos</h1>
 <p class="sub">Départs du {first:%d/%m/%Y} au {last:%d/%m/%Y}, données jusqu'au {end:%d/%m/%Y} · généré le {generated}</p>
-<p class="intro">Le labo n'avait testé le bot que sur le bitcoin et l'ether, les deux survivants les plus connus. Ici, au
-1<sup>er</sup> janvier de chaque année de départ, on prend les {cfg.size} cryptos les plus échangées le mois précédent,
+<p class="intro">Le labo n'avait testé le bot que sur le bitcoin et l'ether, les deux survivants les plus connus. Ici,
+{_start_day(results)}, on prend jusqu'à {cfg.size} cryptos, les plus échangées le mois précédent,
 telles qu'on les voyait <em>à cette date</em> : les futures perdantes en font partie (retirées de la cote, effondrées).
 Même stratégie, mêmes réglages qu'avant, aucun ajustement sur ces données ; mêmes coûts : {pct(cost, digits=2)} par ordre.</p>
 {_tiles(results, cfg)}
