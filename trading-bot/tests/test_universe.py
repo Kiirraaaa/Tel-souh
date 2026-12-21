@@ -31,6 +31,8 @@ def test_eligible_pairs_exclude_stablecoins_wrapped_and_leveraged_tokens():
     assert U.eligible("BTCUSDT", "USDT", bases, ex)
     assert U.eligible("JUPUSDT", "USDT", bases, ex)  # « UP » sans crypto « J » : un vrai jeton
     assert not U.eligible("BTCUPUSDT", "USDT", bases, ex)  # jeton à effet de levier
+    assert not U.eligible("BULLUSDT", "USDT", bases | {"BULL"}, ex)  # jetons 3x seuls, sur le bitcoin
+    assert not U.eligible("BEARUSDT", "USDT", bases | {"BEAR"}, ex)
     assert not U.eligible("USDCUSDT", "USDT", bases, ex)
     assert not U.eligible("WBTCUSDT", "USDT", bases, ex)
     assert not U.eligible("BTCBUSD", "USDT", bases, ex)

@@ -208,9 +208,10 @@ def eligible(symbol: str, quote: str, bases: set[str], exclude: set[str]) -> boo
     if not base or base in exclude:
         return False
     # Jetons à effet de levier (BTCUP, ETHDOWN...) : le suffixe accolé à une
-    # crypto existante. JUP, par exemple, reste éligible.
+    # crypto existante, ou seul (BULL et BEAR, jetons 3x sur le bitcoin). JUP,
+    # par exemple, reste éligible.
     for suffix in LEVERAGED:
-        if base.endswith(suffix) and base[: -len(suffix)] in bases:
+        if base.endswith(suffix) and (base == suffix or base[: -len(suffix)] in bases):
             return False
     return True
 
