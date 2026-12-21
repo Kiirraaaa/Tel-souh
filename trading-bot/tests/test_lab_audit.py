@@ -13,8 +13,8 @@ import pytest
 
 from tradebot.backtest import COST_PRESETS, run_backtest
 from tradebot.data import save_csv
-from tradebot.lab import (cap_weights, check_simulation, combine, load_lab, period_stats, run_lab, split_periods,
-                          text_summary)
+from tradebot.lab import (_candidate, cap_weights, check_simulation, combine, load_lab, period_stats, run_lab,
+                          split_periods, text_summary)
 from tradebot.lab_report import line_chart, render_lab, stacked_area
 from tradebot.risk import RiskLimits
 from tradebot.strategies import build_strategy
@@ -42,6 +42,8 @@ class _Text(HTMLParser):
             self.rows.append([])
         elif tag in ("th", "td"):
             self._cell = []
+        elif self._cell is not None:  # balise dans une cellule (étiquette sur sa ligne)
+            self._cell.append(" ")
         self.parts.append(" ")
 
     def handle_endtag(self, tag):
@@ -200,7 +202,11 @@ def test_benchmark_without_common_test_period_is_skipped(tmp_path):
     text = LAB_YAML.replace('holdout_start: "2019-01-01"', 'holdout_start: "2019-09-01"')
     res = run_lab(load_lab(_write_lab(tmp_path, text)), simulate=False, **QUIET)
     assert "60/40" not in res.benchmarks and "Actions seules" in res.benchmarks
-    render_lab(res)  # le tableau de bord se construit quand même
+    # Le tableau de bord se construit quand même, et dit pourquoi la référence manque.
+    why = "ses composantes n'ont pas de période commune pendant le test"
+    assert res.skipped == {"60/40": why}
+    assert f"Référence « 60/40 » non montrée : {why}." in _text(render_lab(res))
+    assert f"Référence « 60/40 » non calculée : {why}." in text_summary(res)
 
 
 def test_early_end_is_stated_in_summary_and_dashboard(lab_run):
@@ -228,6 +234,13 @@ def test_early_end_is_stated_in_summary_and_dashboard(lab_run):
             if s["n"].startswith("60/40") and chart["k"] != "share":
                 last = max(i for i, v in enumerate(s["v"]) if v is not None)
                 assert chart["d"][last] == "23/07/2019"
+    # Tournoi : les Sharpe de test des obligations s'arrêtent aussi le 23/07/2019.
+    tournament = _text(page[page.index("Le tournoi en détail"):page.index("Les bots se ressemblent-ils")])
+    assert "Obligations sélection dès le" in tournament and "test jusqu'au 23/07/2019" in tournament
+    assert tournament.count("test jusqu'au") == 1
+    # Portefeuille sans aucune révision calculée : la note reste lisible.
+    bare = dataclasses.replace(lab_run, portfolio=dataclasses.replace(lab_run.portfolio, weights=pd.DataFrame()))
+    assert "est ensuite répartie entre les autres bots à la révision suivante" in _text(render_lab(bare))
 
 
 # --------------------------------------------------------------------------- #
@@ -249,6 +262,18 @@ def test_combine_keeps_capped_remainder_in_cash():
     assert p.weights.sum(axis=1).to_numpy() == pytest.approx(0.75)
     # Vingt jours plus tard, avant la révision de mai : 750 placés, 250 en liquidités.
     assert p.equity.loc[idx[120]] == pytest.approx(750 * 1.001 ** 20 + 250, rel=1e-9)
+
+
+def test_combine_without_cap_keeps_nothing_in_cash():
+    # Poids qui font 1 (poids égaux, références) : tout est placé, comme avant
+    # le plafond ; pas même un reliquat d'arrondi gardé à part, qui ferait
+    # encore valoir quelque chose à des courbes ruinées.
+    idx = pd.date_range("2020-01-01", periods=40, freq="1D", tz="UTC")
+    ruined = pd.Series(np.r_[1.0, np.zeros(39)], index=idx)
+    for k in range(20):
+        p = combine({n: ruined for n in "abc"}, idx[0], 1000.0 + 0.37 * k, fixed={n: 1.0 for n in "abc"})
+        assert p.equity.iloc[0] == pytest.approx(1000.0 + 0.37 * k, rel=1e-15)
+        assert p.equity.iloc[-1] == 0.0
 
 
 def test_dashboard_states_the_cap_and_shows_the_cash(lab_run):
@@ -369,6 +394,14 @@ def test_valid_lab_yaml_and_shipped_lab_yaml_load(tmp_path):
     ('weights: {A/USD: 1.0}', 'weight: {A/USD: 1.0}', "weight", "« lab.yaml › benchmarks › A seul »"),
     ("enabled: false", "enable: false", "enable", "« lab.yaml › simulate »"),
     (", file: data/A.csv", "", "file", "« lab.yaml › bots › A »"),
+    # Réglage ou stratégie inconnus : refusés par la stratégie, mais situés.
+    ("{entry: 20, exit: 10}", "{entr: 20, exit: 10}", "entr", "« lab.yaml › candidates › crypto › donchian »"),
+    ("default: {name: buy_hold}", "default: {name: buy_and_hold}", "buy_and_hold", "« lab.yaml › bots › A › default »"),
+    # Une référence sur un marché mal écrit ne disparaît pas en silence.
+    ("weights: {A/USD: 1.0}", "weights: {A/USDT: 1.0}", "A/USDT", "« lab.yaml › benchmarks › A seul › weights »"),
+    ("weights: {A/USD: 1.0}", 'weights: {A/USD: "0,6"}', "0,6", "« lab.yaml › benchmarks › A seul › weights »"),
+    ("weights: {A/USD: 1.0}", "weights: {A/USD: -1}", "-1", "« lab.yaml › benchmarks › A seul › weights »"),
+    ("weights: {A/USD: 1.0}", "weights: {}", "poids positif", "« lab.yaml › benchmarks › A seul › weights »"),
 ])
 def test_lab_yaml_rejects_unknown_or_missing_keys(tmp_path, old, new, key, where):
     assert old in VALID_YAML
@@ -377,6 +410,14 @@ def test_lab_yaml_rejects_unknown_or_missing_keys(tmp_path, old, new, key, where
         load_lab(tmp_path / "lab.yaml")
     message = str(err.value)
     assert key in message and where in message
+
+
+def test_candidate_alone_names_the_strategy_in_errors():
+    # Appel à un seul argument (comme pour l'univers de marchés) : message situé lui aussi.
+    assert _candidate({"name": "donchian", "params": {"entry": 20}}).params == {"entry": 20}
+    with pytest.raises(ValueError) as err:
+        _candidate({"name": "donchian", "params": {"entr": 20}})
+    assert "« stratégie »" in str(err.value) and "entr" in str(err.value)
 
 
 # --------------------------------------------------------------------------- #
@@ -475,7 +516,8 @@ def test_dashboard_and_summary_do_not_call_an_idle_bot_identical(lab_run, twin):
     page = render_lab(lab)
     # Ligne du bot dans le tableau de la simulation : ordres bot, backtest,
     # identiques, stops, rendements, écart de capital, perte max, erreurs, verdict.
-    row = _row(page, "Actions", after="Le vrai bot sur la plateforme virtuelle</h2>")
+    # (Les données d'emprunt s'arrêtent avant la fin du labo, ce que dit le nom.)
+    row = _row(page, f"Actions jusqu'au {df.index[-1]:%d/%m/%Y}", after="Le vrai bot sur la plateforme virtuelle</h2>")
     assert "identiques" not in row[-1]
     assert row[-1].startswith(f"différents : {len(res.trades)} ordre(s) sans équivalent, le premier le ")
     assert row[1:4] == ["0", str(len(res.trades)), "0"] and row[-2] == "1"
@@ -487,6 +529,30 @@ def test_dashboard_and_summary_do_not_call_an_idle_bot_identical(lab_run, twin):
     assert f"0/{len(res.trades)}" in row and "différents" in row
 
 
+def test_simulation_of_a_market_that_ends_early_says_so(lab_run):
+    # Le vrai bot des obligations s'arrête avec leurs données (23/07/2019),
+    # dix mois avant les autres : son tableau le dit, comme celui des bots.
+    strat = {"name": "donchian", "params": {"entry": 20, "exit": 10}}
+    bots = []
+    for b in lab_run.bots:
+        if b.spec.name in ("Actions", "Obligations"):
+            res = run_backtest(b.data, build_strategy(strat["name"], "1d", strat["params"]), COST_PRESETS["etf"],
+                               RiskLimits(), starting_cash=1000.0, start_at=lab_run.config.holdout_start)
+            b = dataclasses.replace(b, simulation=(_sim(b.data, res), res))
+        bots.append(b)
+    lab = dataclasses.replace(lab_run, bots=bots)
+    section = render_lab(lab)
+    section = section[section.index("Le vrai bot sur la plateforme virtuelle</h2>"):]
+    flat = _text(section[:section.index("</table>")])
+    assert "Obligations jusqu'au 23/07/2019" in flat and flat.count("jusqu'au") == 1
+    assert _row(section, "Obligations jusqu'au 23/07/2019")[-1] == "identiques"
+    assert _row(section, "Actions")[-1] == "identiques"
+    summary = text_summary(lab).splitlines()
+    line = next(r for r in summary if r.startswith("Obligations") and "identiques" in r)
+    assert line.endswith("(jusqu'au 2019-07-23, fin des données)")
+    assert "jusqu'au" not in next(r for r in summary if r.startswith("Actions") and "identiques" in r)
+
+
 # --------------------------------------------------------------------------- #
 # Texte du tableau de bord : exécution des stops, actions et crypto / forex
 # --------------------------------------------------------------------------- #
@@ -496,3 +562,6 @@ def test_dashboard_describes_both_stop_fills(lab_run):
     assert ("Actions et crypto : un stop est exécuté à son prix, ou à l'ouverture si le cours a sauté par-dessus. "
             "Forex : les données n'ont qu'un cours par jour (le fixing) ; un stop franchi est exécuté au fixing, "
             "hypothèse prudente.") in flat
+    # « À savoir » le dit aussi, à côté de la source des cours de forex.
+    assert ("Les stops y sont vérifiés d'une clôture à l'autre, pas en séance : un stop franchi est exécuté au "
+            "fixing qui le franchit, pas à son niveau (hypothèse prudente).") in flat

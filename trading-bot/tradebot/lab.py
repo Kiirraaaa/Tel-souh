@@ -5,8 +5,9 @@ Pour chaque bot (un marché : bitcoin, S&P 500, EUR/USD...) :
 1. chaque stratégie candidate est testée sur tout l'historique, avec les
    coûts de sa classe d'actifs ;
 2. on retient celle qui a le meilleur ratio de Sharpe sur la période de
-   sélection (avant `holdout_start`) — ou le choix a priori si l'historique
-   est trop court, ou rien (liquidités) si aucune n'est assez bonne ;
+   sélection (avant `holdout_start`, la même pour toutes les candidates) —
+   ou le choix a priori si l'historique est trop court, ou rien
+   (liquidités) si aucune n'est assez bonne ;
 3. on la juge sur la période de test, jamais vue pendant la sélection.
 
 Les bots retenus forment ensuite un portefeuille (parité de risque, revu
@@ -145,8 +146,26 @@ def _items(data: Any, where: str) -> list[tuple[str, Any]]:
 def _candidate(d: Any, where: str = "stratégie") -> Candidate:
     d = _section(d, where, CANDIDATE_KEYS, required=("name",))
     c = Candidate(d["name"], dict(_mapping(d.get("params"), f"{where} › params")))
-    build_strategy(c.name, "1d", c.params)  # nom et paramètres valides ?
+    try:
+        build_strategy(c.name, "1d", c.params)  # nom et paramètres valides ?
+    except ValueError as exc:  # stratégie ou paramètre inconnu : dire où
+        raise ValueError(f"« {where} » : {exc}") from None
     return c
+
+
+def _weights(data: Any, where: str, symbols: list[str]) -> dict[str, float]:
+    """Poids d'une référence : des marchés du labo, avec des poids positifs."""
+    weights = _mapping(data, where)
+    unknown = [str(s) for s in weights if s not in symbols]
+    if unknown:
+        raise ValueError(f"Marché(s) inconnu(s) dans « {where} » : {', '.join(unknown)} "
+                         f"(marchés du labo : {', '.join(symbols)})")
+    bad = [f"{s} : {v!r}" for s, v in weights.items()
+           if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0]
+    if bad or not weights:
+        raise ValueError(f"« {where} » : un poids positif par marché est attendu"
+                         + (f" ({', '.join(bad)})" if bad else ""))
+    return weights
 
 
 def load_lab(path: str | Path) -> LabConfig:
@@ -179,9 +198,11 @@ def load_lab(path: str | Path) -> LabConfig:
     limits = RiskLimits(**_section(raw.get("risk"), f"{top} › risk", tuple(RiskLimits.__dataclass_fields__)))
     limits.validate()
     benchmarks = []
+    symbols = [b.symbol for b in bots]
     for where, bench in _items(raw.get("benchmarks"), f"{top} › benchmarks"):
         bench = _section(bench, where, BENCHMARK_KEYS, required=("name", "weights"))
-        _mapping(bench["weights"], f"{where} › weights")
+        # Une faute de frappe dans un marché ferait disparaître la référence.
+        _weights(bench["weights"], f"{where} › weights", symbols)
         benchmarks.append(bench)
     return LabConfig(
         bots=bots,
@@ -396,7 +417,10 @@ def combine(
                 paid += cost
                 total -= cost
                 hold = (w * total).reindex(names, fill_value=0.0)
-                cash = max(0.0, total - float(hold.sum()))  # part que le plafond laisse hors des courbes
+                # Part que le plafond laisse hors des courbes ; aucune quand les
+                # poids font 1 (pas de reliquat d'arrondi gardé en liquidités).
+                idle = 1.0 - float(w.sum())
+                cash = total * idle if idle > 1e-9 else 0.0
                 weight_rows.append(w.rename(t))
             else:
                 cash, hold = total, hold * 0.0
@@ -421,6 +445,9 @@ class LabResult:
     portfolio: Portfolio | None
     equal_weight: Portfolio | None
     benchmarks: dict[str, Portfolio]
+    # Références de lab.yaml qui n'ont pas pu être calculées, avec la raison
+    # (à dire là où les autres sont montrées, plutôt que de les taire).
+    skipped: dict[str, str] = field(default_factory=dict)
 
     def active_bots(self) -> list[BotResult]:
         return [b for b in self.bots if b.active]
@@ -460,12 +487,13 @@ def run_lab(lab: LabConfig, simulate: bool | None = None, progress=print) -> Lab
         equal = combine(curves, start, lab.starting_cash, tcost, fixed={k: 1.0 for k in curves})
 
     by_symbol = {b.spec.symbol: b for b in bots}
-    benchmarks = {}
+    benchmarks, skipped = {}, {}
     for bench in lab.benchmarks:
         weights = bench["weights"]
         missing = [s for s in weights if s not in by_symbol]
         if missing:
             log.warning("Référence %s ignorée : %s absent du labo", bench["name"], missing)
+            skipped[bench["name"]] = f"{', '.join(map(str, missing))} absent du labo"
             continue
         curves = {s: by_symbol[s].buy_hold for s in weights}
         # Une référence à poids fixes ne vaut que là où toutes ses composantes
@@ -476,6 +504,7 @@ def run_lab(lab: LabConfig, simulate: bool | None = None, progress=print) -> Lab
         if last <= max(start, first, lab.holdout_start):
             log.warning("Référence %s ignorée : ses composantes n'ont pas de période commune pendant le test",
                         bench["name"])
+            skipped[bench["name"]] = "ses composantes n'ont pas de période commune pendant le test"
             continue
         curves = {s: c[c.index <= last] for s, c in curves.items()}
         tcost = {s: lab.costs[by_symbol[s].spec.asset_class].fee_rate + lab.costs[by_symbol[s].spec.asset_class].slippage
@@ -500,7 +529,7 @@ def run_lab(lab: LabConfig, simulate: bool | None = None, progress=print) -> Lab
             twin = run_backtest(b.data, build_strategy(c.name, "1d", c.params), costs, lab.limits,
                                 starting_cash=lab.starting_cash, start_at=lab.holdout_start)
             b.simulation = (sim, twin)
-    return LabResult(lab, bots, portfolio, equal, benchmarks)
+    return LabResult(lab, bots, portfolio, equal, benchmarks, skipped)
 
 
 # --------------------------------------------------------------------------- #
@@ -661,12 +690,19 @@ def text_summary(res: LabResult) -> str:
         for stop, names in sorted(ended.items()):
             lines.append(f"{', '.join(names)} : plus de données après le {stop:%Y-%m-%d} ; dans les portefeuilles "
                          f"de bots, {'sa' if len(names) == 1 else 'leur'} part va aux autres bots à la révision suivante.")
+    if res.skipped:
+        if res.portfolio is None:
+            lines.append("")
+        lines += [f"Référence « {name} » non calculée : {why}." for name, why in res.skipped.items()]
     checks = [(b, check_simulation(*b.simulation, b.data.index)) for b in res.bots if b.simulation]
     if checks:
         lines.append("")
         lines.append("Le vrai bot sur la plateforme virtuelle, comparé à son backtest sur la période de test :")
         lines.append(f"{'Bot':<32}{'Ordres bot/backtest':>20}{'Identiques':>12}{'Écart de capital max':>22}   Verdict")
         for b, chk in checks:
+            gap = "—" if math.isnan(chk.equity_gap) else f"{chk.equity_gap * 100:.1f}%"
+            end = res.early_end(b.simulation[1].active_equity)
             lines.append(f"{b.spec.name:<32}{f'{chk.bot_orders}/{chk.backtest_orders}':>20}{chk.matching:>12}"
-                         f"{chk.equity_gap * 100:>21.1f}%   {chk.verdict('%Y-%m-%d')}")
+                         f"{gap:>22}   {chk.verdict('%Y-%m-%d')}"
+                         + (f"   (jusqu'au {end:%Y-%m-%d}, fin des données)" if end is not None else ""))
     return "\n".join(lines)

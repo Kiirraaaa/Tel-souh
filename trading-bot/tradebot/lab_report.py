@@ -341,6 +341,9 @@ def _tournament(res: LabResult) -> str:
                 )
             since = (f"<span class='until'>sélection dès le {b.selection_start:%d/%m/%Y}</span>"
                      if b.selection_start is not None and b.selection_start < res.config.holdout_start else "")
+            end = res.early_end(b.data["close"])  # test plus court que les autres : le dire ici aussi
+            if end is not None:
+                since += f"<span class='until'>test jusqu'au {end:%d/%m/%Y}</span>"
             body.append(f"<tr><th scope='row'>{esc(b.spec.name)}{since}</th>{''.join(cells)}</tr>")
         out.append(
             f"<h3>{esc(CLASS_LABELS.get(cls, cls))}</h3><div class='scroll'><table class='tourn'>"
@@ -396,8 +399,10 @@ def _simulation_rows(res: LabResult) -> tuple[str, str]:
         sim, twin = b.simulation
         chk = check_simulation(sim, twin, b.data.index)
         a, t = summarize(sim.equity, "1d"), summarize(twin.active_equity, "1d")
+        end = res.early_end(twin.active_equity)  # simulation arrêtée avec les données du marché
+        until = f"<span class='until'>jusqu'au {end:%d/%m/%Y}</span>" if end is not None else ""
         rows.append(
-            f"<tr><th scope='row'>{esc(b.spec.name)}</th><td>{chk.bot_orders}</td><td>{chk.backtest_orders}</td>"
+            f"<tr><th scope='row'>{esc(b.spec.name)}{until}</th><td>{chk.bot_orders}</td><td>{chk.backtest_orders}</td>"
             f"<td>{chk.matching}</td><td>{sim.stops_placed}</td><td>{pct(a.get('cagr'), signed=True)}</td>"
             f"<td>{pct(t.get('cagr'), signed=True)}</td><td>{pct(chk.equity_gap)}</td><td>{pct(a.get('max_drawdown'))}</td>"
             f"<td>{len(chk.errors)}</td><td class='l'>{esc(chk.verdict())}</td></tr>"
@@ -549,6 +554,8 @@ def _ended_notes(res: LabResult) -> str:
             if stop is not None:
                 by_date.setdefault(stop, []).append(b.spec.name)
         revisions = res.portfolio.weights.index
+        if not isinstance(revisions, pd.DatetimeIndex):  # aucune révision (aucun poids calculé)
+            revisions = pd.DatetimeIndex([], tz="UTC")
         for stop, names in sorted(by_date.items()):
             after = revisions[revisions > stop]
             when = f"à la révision du {after[0]:%d/%m/%Y}" if len(after) else "à la révision suivante"
@@ -565,6 +572,8 @@ def _ended_notes(res: LabResult) -> str:
                  else f", avec les données de ses composantes {_and(cut)}" if cut else "")
         notes.append(f"« {bench['name']} » s'arrête le {stop:%d/%m/%Y}{whose} : une référence à poids fixes n'est "
                      "pas recomposée avec ce qui reste.")
+    for name, why in res.skipped.items():
+        notes.append(f"Référence « {name} » non montrée : {why}.")
     return "".join(f"<p class='method'>{esc(n)}</p>" for n in notes)
 
 
@@ -739,7 +748,7 @@ Pour un même marché, toutes les candidates sont mesurées sur la même périod
 ETF {pct(lab.costs['etf'].fee_rate, digits=2)} et {pct(lab.costs['etf'].slippage, digits=2)} ; forex {pct(lab.costs['forex'].fee_rate, digits=3)} et {pct(lab.costs['forex'].slippage, digits=2)},
 plus {pct(lab.costs['forex'].long_rate, digits=0)} par an de portage (« swap ») dans les deux sens, une hypothèse prudente qui ignore le différentiel de taux réel.</li>
 <li>Les liquidités ne rapportent rien dans ces calculs. En réalité, l'argent hors marché rapporte un intérêt, ce qui avantagerait les stratégies souvent en liquidités.</li>
-<li>Forex : cours de clôture de la Réserve fédérale seulement. Les stops y sont vérifiés d'une clôture à l'autre, pas en séance, et le bot réel ne vend pas à découvert : ces bots n'existent que dans le labo.</li>
+<li>Forex : cours de clôture de la Réserve fédérale seulement, un par jour (le fixing). Les stops y sont vérifiés d'une clôture à l'autre, pas en séance : un stop franchi est exécuté au fixing qui le franchit, pas à son niveau (hypothèse prudente). Le bot réel ne vend pas à découvert : ces bots n'existent que dans le labo.</li>
 <li>Bourse : ETF ajustés des dividendes.</li>
 {_data_ends(res)}
 <li>Crypto : moins de deux ans d'historique avant le test, trop peu pour un tournoi. Le canal de Donchian 55/20 y est donc un choix a priori : ce sont les réglages classiques des « Turtles », mais je connaissais déjà l'historique complet en les choisissant. Ce n'est donc pas un test parfaitement aveugle.</li>

@@ -4,8 +4,9 @@
 # 1. Chaque bot essaie plusieurs stratégies classiques, avec leurs réglages
 #    publiés (aucune optimisation).
 # 2. On garde, pour chaque bot, celle qui a le meilleur ratio de Sharpe sur
-#    la période de SÉLECTION (avant holdout_start), s'il y a au moins
-#    min_selection_years d'historique. Sinon, le choix a priori (`default`).
+#    la période de SÉLECTION (avant holdout_start), la même pour toutes : à
+#    partir du jour où la plus lente à démarrer peut agir. Il faut au moins
+#    min_selection_years d'historique ; sinon, le choix a priori (`default`).
 # 3. Si même la meilleure fait moins que min_sharpe sur la sélection, le
 #    bot reste en liquidités : mieux vaut ne rien faire qu'un mauvais bot.
 # 4. On juge ensuite sur la période de TEST (holdout_start → aujourd'hui),
