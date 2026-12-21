@@ -765,4 +765,8 @@ def test_fit_keeps_whole_lines():
     # Tout le détail tient : rien d'abrégé.
     assert fit(head, blocks[:3], limit=600) == "\n".join(head + [line for lines, _ in blocks[:3] for line in lines])
     few = fit(head, blocks[:5], limit=600, more="status", keep=[False, True, False, False, False])
+    # Un seul bot omis : singulier.
+    one = fit(head, [([f"• bot {i} " + "x" * 80], f"• bot {i} " + "z" * 60) for i in range(3)], limit=185,
+              more="status")
+    assert one.splitlines()[-1] == "… et 1 autre bot : status", one
     assert few.splitlines()[1:5] == ["• bot 0", blocks[1][0][0], blocks[1][0][1], "• bot 2"]

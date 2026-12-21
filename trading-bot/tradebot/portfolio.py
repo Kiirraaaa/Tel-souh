@@ -524,7 +524,8 @@ def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
     lignes par bot ; « non lancé » et « erreur » marqués."""
     bots = {b.exchange.symbol: b for b in cfg.bots}
     candles = [o.candle for o in report.outcomes if o.candle]
-    head = f"[{cfg.mode}] Portefeuille de {len(report.outcomes)} bots"
+    n = len(report.outcomes)
+    head = f"[{cfg.mode}] Portefeuille de {n} bot{'s' if n > 1 else ''}"
     if candles:
         head += f" — clôture {fmt.candle(max(candles), cfg.timeframe)}"
     events = [f"{e.split(' : ', 1)[0]} {o.symbol} : {e.split(' : ', 1)[1]}" if " : " in e else f"{o.symbol} : {e}"

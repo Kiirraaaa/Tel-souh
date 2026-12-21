@@ -231,7 +231,8 @@ def fit(head: list[str], blocks: list[tuple[list[str], str]], limit: int = LIMIT
     shorts = tries[-1]
     out = list(head)
     for i, line in enumerate(shorts):
-        tail = f"… et {len(shorts) - i} autres bots : {more}"
+        left = len(shorts) - i
+        tail = f"… et {left} autre{'s' if left > 1 else ''} bot{'s' if left > 1 else ''} : {more}"
         if len("\n".join(out + [line, tail])) > limit:
             out.append(tail)
             break
