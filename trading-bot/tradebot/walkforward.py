@@ -32,19 +32,44 @@ from .strategies.base import Context, Signal, Strategy
 def param_grid(grid: dict[str, list[Any]], strategy: str = "trend", base_params: dict[str, Any] | None = None,
                timeframe: str = "1d") -> list[dict[str, Any]]:
     """Toutes les combinaisons de la grille valides une fois complétées par
-    `base_params` (les autres réglages, ceux qui serviront vraiment)."""
+    `base_params` (les autres réglages, ceux qui serviront vraiment).
+
+    Une stratégie ou un nom de paramètre inconnus (faute de frappe dans la
+    grille ou dans les réglages de base) sont des erreurs, pas des
+    combinaisons à sauter."""
+    base_params = base_params or {}
+    if strategy not in REGISTRY:
+        build_strategy(strategy, timeframe)  # lève « Stratégie inconnue »
+    unknown = (set(grid) | set(base_params)) - set(REGISTRY[strategy].defaults)
+    if unknown:
+        raise ValueError(f"Paramètre(s) inconnu(s) pour {strategy} : {sorted(unknown)}")
     keys = list(grid)
     combos = []
     for values in itertools.product(*(grid[k] for k in keys)):
         params = dict(zip(keys, values))
         try:
-            build_strategy(strategy, timeframe, {**(base_params or {}), **params})
+            build_strategy(strategy, timeframe, {**base_params, **params})
         except ValueError:
-            if strategy not in REGISTRY:
-                raise  # stratégie inconnue : aucune combinaison à sauter
             continue  # ex. fast >= slow
         combos.append(params)
     return combos
+
+
+def _valid_combos(grid: dict[str, list[Any]], strategy: str, base_params: dict[str, Any],
+                  timeframe: str) -> list[dict[str, Any]]:
+    """`param_grid` ; si aucune combinaison n'est valide, l'erreur dit pourquoi
+    (raison du rejet de la première, ex. un réglage de base invalide)."""
+    combos = param_grid(grid, strategy, base_params, timeframe)
+    if combos:
+        return combos
+    reason = ""
+    for values in itertools.product(*grid.values()):
+        try:
+            build_strategy(strategy, timeframe, {**base_params, **dict(zip(grid, values))})
+        except ValueError as exc:
+            reason = f" ({exc})"
+        break
+    raise ValueError(f"Grille de paramètres vide ou entièrement invalide{reason}")
 
 
 def sweep(
@@ -63,9 +88,7 @@ def sweep(
     démarre en liquidités ; sinon, une chauffe courte serait jugée sur des mois
     de plus, et donc sur un autre marché."""
     base_params = base_params or {}
-    combos = param_grid(grid, strategy, base_params, timeframe)
-    if not combos:
-        raise ValueError("Grille de paramètres vide ou entièrement invalide")
+    combos = _valid_combos(grid, strategy, base_params, timeframe)
     strategies = [build_strategy(strategy, timeframe, {**base_params, **p}) for p in combos]
     warm = max(s.warmup for s in strategies)
     start = df.index[warm - 1] if warm <= len(df) else None  # sinon run_backtest signale le manque
@@ -167,11 +190,11 @@ def walk_forward(
 ) -> WalkForwardResult:
     """Les trois courbes partent du même capital, en liquidités, à la clôture
     qui précède la première bougie de test : le premier jour de test et les
-    frais d'entrée y sont comptés."""
+    frais d'entrée y sont comptés. Apprentissage et test simulent le même
+    compte (`starting_cash`) : avec un plafond d'ordre, le résultat dépend de
+    la taille du compte."""
     base_params = base_params or {}
-    combos = param_grid(grid, strategy, base_params, timeframe)
-    if not combos:
-        raise ValueError("Grille de paramètres vide ou entièrement invalide")
+    combos = _valid_combos(grid, strategy, base_params, timeframe)
     # Historique de chauffe nécessaire au plus exigeant des jeux de paramètres.
     warm = max(build_strategy(strategy, timeframe, {**base_params, **p}).warmup for p in combos) + 1
     if len(df) < warm + train_bars + test_bars:
@@ -186,7 +209,8 @@ def walk_forward(
         train_df = df.iloc[train_lo - warm: test_lo]
         best, best_score = None, -math.inf
         for params in combos:
-            res = run_backtest(train_df, build_strategy(strategy, timeframe, {**base_params, **params}), costs, limits)
+            res = run_backtest(train_df, build_strategy(strategy, timeframe, {**base_params, **params}), costs, limits,
+                               starting_cash=starting_cash)
             score = _objective(summarize(res.equity.iloc[warm:], timeframe), objective)
             if score > best_score:
                 best, best_score = params, score

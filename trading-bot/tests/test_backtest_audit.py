@@ -223,6 +223,22 @@ def test_parameter_switch_keeps_one_memory_per_parameter_set_up_to_date():
     assert res.signals[20].reason == "décision 21"
 
 
+def test_walkforward_learns_and_tests_on_the_same_account_size():
+    """Avec un plafond d'ordre, le résultat dépend de la taille du compte :
+    l'apprentissage simule le même capital que le test. Capital, plafond et
+    ordre minimal multipliés par 10 : mêmes choix, courbe multipliée par 10
+    (avant, l'apprentissage tournait toujours sur 10 000)."""
+    df = make_candles(700, seed=3)
+    costs = Costs(fee_rate=0.001, slippage=0.0005)
+    grid = {"entry": [10, 30, 60], "exit": [10, 30]}
+    small = walk_forward(df, "donchian", "1d", grid, 200, 100, costs,
+                         RiskLimits(min_order_value=10, max_order_value=300), starting_cash=1_000)
+    big = walk_forward(df, "donchian", "1d", grid, 200, 100, costs,
+                       RiskLimits(min_order_value=100, max_order_value=3_000), starting_cash=10_000)
+    pd.testing.assert_frame_equal(small.windows[["entry", "exit"]], big.windows[["entry", "exit"]])
+    np.testing.assert_allclose(small.oos_equity * 10, big.oos_equity, rtol=1e-9)
+
+
 def test_parameter_switch_long_only_set_covers_a_short_it_cannot_manage():
     df = make_candles(40, seed=3)
     t = df.index
@@ -275,6 +291,25 @@ def test_sweep_and_walkforward_skip_combinations_invalid_with_the_base_parameter
     wf = walk_forward(df, "trend", "1d", {"fast": [20, 50, 80]}, 400, 200, base_params={"slow": 60})
     assert len(wf.windows) and set(wf.windows["fast"]) <= {20, 50}
     with pytest.raises(ValueError, match="Grille"):
+        sweep(df, "trend", "1d", {"fast": [80, 90]}, base_params={"slow": 60})
+
+
+def test_grid_errors_name_the_unknown_parameter_or_the_reason():
+    """Une faute de frappe (grille ou réglages de base) n'est pas une
+    combinaison à sauter : l'erreur la nomme, comme avant la vérification des
+    combinaisons ; une grille sans combinaison valide dit pourquoi."""
+    with pytest.raises(ValueError, match=r"inconnu.*entyr"):
+        param_grid({"exit": [10, 20]}, "donchian", {"entyr": 30})
+    with pytest.raises(ValueError, match=r"inconnu.*exti"):
+        param_grid({"exti": [10, 20]}, "donchian")
+    df = make_candles(400, seed=4)
+    with pytest.raises(ValueError, match=r"inconnu.*entyr"):
+        sweep(df, "donchian", "1d", {"exit": [10, 20]}, base_params={"entyr": 30})
+    with pytest.raises(ValueError, match=r"inconnu.*entyr"):
+        walk_forward(df, "donchian", "1d", {"exit": [10, 20]}, 100, 50, base_params={"entyr": 30})
+    with pytest.raises(ValueError, match=r"Grille.*au moins 2"):
+        walk_forward(df, "donchian", "1d", {"exit": [10, 20]}, 100, 50, base_params={"entry": 1})
+    with pytest.raises(ValueError, match=r"Grille.*fast < slow"):
         sweep(df, "trend", "1d", {"fast": [80, 90]}, base_params={"slow": 60})
 
 
