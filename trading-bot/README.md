@@ -70,13 +70,14 @@ suiveur en ATR), est fournie pour comparaison, et `buy_hold`
 ## Résultats du backtest
 
 Données : archives publiques Binance, bougies journalières, du 11 octobre 2017
-au 17 décembre 2026. Frais de 0,40 % et glissement de 0,05 % sur chaque ordre.
+au 17 décembre 2026. Frais de 0,80 % (Kraken, ordre au marché) et glissement de
+0,05 % sur chaque ordre.
 
 | | BTC Donchian | BTC achat-conservation | ETH Donchian | ETH achat-conservation |
 |---|---:|---:|---:|---:|
-| Rendement annualisé | **33,9 %** | 27,4 % | **28,3 %** | 18,4 % |
-| Ratio de Sharpe | **1,12** | 0,70 | **0,94** | 0,63 |
-| Perte maximale | **38,5 %** | 83,2 % | **35,3 %** | 94,0 % |
+| Rendement annualisé | **31,3 %** | 27,4 % | **26,1 %** | 18,3 % |
+| Ratio de Sharpe | **1,05** | 0,70 | **0,88** | 0,63 |
+| Perte maximale | **39,2 %** | 83,2 % | **38,0 %** | 94,0 % |
 | Temps investi | 34 % | 100 % | 30 % | 100 % |
 | Allers-retours (9 ans) | 24 | — | 25 | — |
 
@@ -84,35 +85,41 @@ BTC, année par année :
 
 | | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026* |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Donchian | −21 % | +115 % | +91 % | +61 % | −12 % | +23 % | +67 % | −8 % | −11 % |
+| Donchian | −22 % | +113 % | +86 % | +58 % | −13 % | +19 % | +63 % | −10 % | −14 % |
 | Achat-conservation | −73 % | +94 % | +302 % | +60 % | −64 % | +156 % | +121 % | −6 % | −49 % |
 
 \* 2026 : jusqu'au 17 décembre.
 
 **Validation walk-forward** (BTC, janvier 2021 à janvier 2026, cinq années de
-test jamais vues) :
+test jamais vues ; les trois partent en liquidités le 15 janvier 2021, paient
+leurs propres entrées et forment chacune un seul compte sur les cinq ans) :
 
 | | Paramètres fixes 55/20 | Paramètres ré-optimisés chaque année | Achat-conservation |
 |---|---:|---:|---:|
-| Rendement annualisé | 16,9 % | 6,6 % | 21,1 % |
-| Ratio de Sharpe | **0,71** | 0,36 | 0,62 |
-| Perte maximale | **26,6 %** | 53,8 % | 76,6 % |
+| Rendement annualisé | 11,0 % | 2,5 % | **19,3 %** |
+| Ratio de Sharpe | 0,53 | 0,23 | **0,59** |
+| Perte maximale | **30,1 %** | 55,9 % | 76,6 % |
 
 ### Lecture honnête de ces chiffres
 
 * Le bot **ne bat pas l'achat-conservation pendant les fortes hausses** (2020,
   2023, 2024) : il n'est investi qu'un tiers du temps, souvent partiellement.
-  Son intérêt est d'**éviter les krachs** (2018, 2022, 2026). On obtient un
-  rendement voisin pour une perte maximale divisée par deux.
+  Son intérêt est d'**éviter les krachs** (2018, 2022, 2026). Sur neuf ans, le
+  rendement est voisin, pour une perte maximale divisée par deux.
+* **Sur 2021-2026, l'achat-conservation a fait mieux en rendement et en
+  Sharpe** (walk-forward) ; le bot n'y garde que l'avantage de la perte
+  maximale (30 % contre 77 %). Sur une période donnée, le suivi de tendance
+  peut rester derrière.
 * **Optimiser les paramètres sur le passé dégrade les résultats** (voir le
   walk-forward). C'est la signature du sur-ajustement. Gardez des paramètres
   ronds et classiques, et ne les retouchez pas après chaque mauvaise passe.
 * Les paramètres voisins (entrée 20 à 150, sortie 20 à 60) donnent tous des
-  Sharpe entre 0,8 et 1,15 sur BTC. C'est un plateau, pas un pic isolé, ce qui
-  est bon signe.
+  Sharpe entre 0,71 et 0,94 sur BTC, mesurés sur la même période (depuis le
+  14 janvier 2018). C'est un plateau, pas un pic isolé, ce qui est bon signe.
+  Une sortie plus rapide (10 jours) coûte cher en frais : Sharpe de 0,5 à 0,6.
 * Les frais comptent, mais modérément à ce rythme : le Sharpe BTC passe de
-  1,17 avec 0,10 % de frais à 1,05 avec 0,80 %.
-* Mi-décembre 2026, la stratégie BTC est en recul d'environ 29 % depuis son
+  1,17 avec 0,10 % de frais à 1,12 avec 0,40 % et 1,05 avec 0,80 %.
+* Mi-décembre 2026, la stratégie BTC est en recul d'environ 33 % depuis son
   sommet de décembre 2024, et hors du marché depuis un stop le 15 octobre
   2026. Des périodes creuses de plus d'un an sont normales pour ce type de
   système.

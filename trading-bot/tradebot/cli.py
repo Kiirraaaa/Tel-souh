@@ -14,10 +14,10 @@ from typing import Any
 import pandas as pd
 import yaml
 
-from .backtest import COST_PRESETS, Costs, run_backtest
+from .backtest import COST_PRESETS, Costs, is_close_only, run_backtest
 from .config import (Config, live_confirmed, load_config, load_dotenv, typed_params, validate_costs,
                      LIVE_CONFIRM_ENV)
-from .data import check_gaps, download_binance, fetch_ccxt, load_csv, save_csv
+from .data import download_binance, fetch_ccxt, load_csv, save_csv
 from .metrics import LABELS, comparison_table, summarize
 from .risk import RiskLimits
 from .strategies import REGISTRY, build_strategy
@@ -104,7 +104,11 @@ def _settings(args) -> tuple[str, dict[str, Any], Costs, RiskLimits, float]:
         slippage=args.slippage if args.slippage is not None else base.slippage,
     )
     validate_costs(costs, {"fee_rate": "--fee", "slippage": "--slippage"})
-    capital = args.capital if getattr(args, "capital", None) is not None else 10_000.0
+    # Avec --config : le capital du bot, comme le plafond d'ordre et l'ordre
+    # minimal qui en dépendent ; sinon 10 000.
+    capital = getattr(args, "capital", None)
+    if capital is None:
+        capital = cfg.capital if getattr(args, "config", None) else 10_000.0
     if not 0 < capital < math.inf:
         raise ValueError(f"--capital doit être un montant positif, pas {capital:g}")
     return name, params, costs, cfg.risk, capital
@@ -169,9 +173,11 @@ def cmd_backtest(args) -> int:
     if args.report:
         from .report import render_report, write_report
 
+        fills = ("au pire du prix de stop, de l'ouverture et de la clôture (un seul cours par jour)"
+                 if is_close_only(df) else "au pire du prix de stop et de l'ouverture")
         notes = [
             "Résultats passés : ils ne garantissent rien pour l'avenir.",
-            "Décision à la clôture, exécution à l'ouverture suivante ; stops exécutés au pire du prix de stop et de l'ouverture.",
+            f"Décision à la clôture, exécution à l'ouverture suivante ; stops exécutés {fills}.",
         ]
         page = render_report(
             f"Backtest {strategy.describe()}",
@@ -561,7 +567,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--strategy", choices=sorted(REGISTRY))
         sp.add_argument("--param", action="append", help="paramètre de stratégie, ex. entry=55")
         sp.add_argument("--timeframe", help="déduite des données par défaut")
-        sp.add_argument("--fee", type=float, help="frais par ordre, ex. 0.004 pour 0,40 %%")
+        sp.add_argument("--fee", type=float, help="frais par ordre, ex. 0.008 pour 0,80 %%")
         sp.add_argument("--slippage", type=float)
         sp.add_argument("--costs", choices=sorted(COST_PRESETS),
                         help="modèle de coûts d'une classe d'actifs (frais, glissement, portage)")
@@ -570,7 +576,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("backtest", help="tester une stratégie sur l'historique")
     data_args(b)
-    b.add_argument("--capital", type=float, default=10_000.0)
+    b.add_argument("--capital", type=float, help="capital de départ (par défaut : celui de --config, sinon 10 000)")
     b.add_argument("--report", help="fichier HTML de rapport")
     b.add_argument("--trades", help="fichier CSV des ordres simulés")
     b.set_defaults(func=cmd_backtest)
@@ -598,7 +604,7 @@ def build_parser() -> argparse.ArgumentParser:
     sm = sub.add_parser("simulate", help="faire tourner le vrai bot sur une plateforme virtuelle (historique rejoué)")
     data_args(sm)
     sm.add_argument("--symbol", default="BTC/USD", help="paire au format BASE/COTATION")
-    sm.add_argument("--capital", type=float, default=10_000.0)
+    sm.add_argument("--capital", type=float, help="capital de départ (par défaut : celui de --config, sinon 10 000)")
     sm.add_argument("--from", dest="from_date", help="date à laquelle le bot démarre (AAAA-MM-JJ)")
     sm.add_argument("--state-dir", default="state/virtuel", help="dossier de l'état et du journal simulés")
     sm.set_defaults(func=cmd_simulate)

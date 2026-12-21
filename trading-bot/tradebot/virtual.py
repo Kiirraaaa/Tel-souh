@@ -29,6 +29,7 @@ import copy
 import itertools
 import logging
 import math
+import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -434,6 +435,9 @@ def simulate(
         # Bourse fermée le week-end et les jours fériés : le lundi, la
         # dernière bougie a trois jours ou plus sans être « périmée ».
         limits = replace(limits, stale_bars=max(limits.stale_bars, 7))
+    # Avant toute écriture sur le disque.
+    if not re.fullmatch(r"[^/:\s]+/[^/:\s]+", symbol):
+        raise ValueError(f"Paire {symbol!r} : format BASE/COTATION attendu, ex. BTC/USD")
     state_dir = prepare_simulation_dir(state_dir)
     base, quote = symbol.split("/")
     cfg = Config(

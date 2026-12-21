@@ -42,7 +42,7 @@ from .strategies.base import Context, Signal, Strategy
 
 @dataclass
 class Costs:
-    fee_rate: float = 0.004   # frais par ordre, en fraction du montant (0,40 %)
+    fee_rate: float = 0.008   # frais par ordre, en fraction du montant (0,80 % : Kraken, ordre au marché)
     slippage: float = 0.0005  # écart défavorable moyen entre prix visé et prix obtenu
     # Coûts annuels de portage, en fraction de la valeur de la position :
     # emprunt des titres vendus à découvert, ou « swap » du forex.
@@ -52,8 +52,9 @@ class Costs:
 
 # Hypothèses de coûts prudentes par classe d'actifs (à ajuster à votre courtier).
 COST_PRESETS: dict[str, Costs] = {
-    # Plateforme crypto, premier palier de frais, ordres au marché.
-    "crypto": Costs(fee_rate=0.004, slippage=0.0005),
+    # Plateforme crypto, premier palier de frais, ordres au marché : Kraken
+    # facture 0,80 % depuis juillet 2026 (0,40 % pour un ordre limite).
+    "crypto": Costs(fee_rate=0.008, slippage=0.0005),
     # ETF américains très liquides : courtage ~0,02 %, demi-écart ~0,03 %,
     # emprunt des titres ~1 %/an.
     "etf": Costs(fee_rate=0.0002, slippage=0.0003, short_rate=0.01),
