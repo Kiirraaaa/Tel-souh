@@ -28,6 +28,7 @@ import pandas as pd
 import yaml
 
 from .backtest import COST_PRESETS, BacktestResult, Costs, run_backtest
+from .config import _typed, typed_params, validate_costs
 from .data import load_csv
 from .metrics import summarize
 from .risk import RiskLimits
@@ -145,12 +146,24 @@ def _items(data: Any, where: str) -> list[tuple[str, Any]]:
 
 def _candidate(d: Any, where: str = "stratégie") -> Candidate:
     d = _section(d, where, CANDIDATE_KEYS, required=("name",))
-    c = Candidate(d["name"], dict(_mapping(d.get("params"), f"{where} › params")))
+    # Comme dans config.yaml : « allow_short: "false" » ou « non » serait vrai,
+    # « sma: "200" » un message obscur.
+    params = typed_params(d["name"], dict(_mapping(d.get("params"), f"{where} › params")), f"« {where} » › params › ")
+    c = Candidate(d["name"], params)
     try:
         build_strategy(c.name, "1d", c.params)  # nom et paramètres valides ?
-    except ValueError as exc:  # stratégie ou paramètre inconnu : dire où
+    except (ValueError, TypeError) as exc:  # stratégie ou paramètre inconnu : dire où
         raise ValueError(f"« {where} » : {exc}") from None
     return c
+
+
+def _costs(data: Any, where: str) -> Costs:
+    """Coûts d'une classe d'actifs, vérifiés comme ceux de config.yaml (une
+    faute de frappe comme « fee_rate: 0.8 », 80 % par ordre, serait acceptée)."""
+    data = _section(data, where, tuple(Costs.__dataclass_fields__))
+    costs = Costs(**{k: _typed(f"« {where} » › {k}", v, getattr(Costs, k)) for k, v in data.items()})
+    validate_costs(costs, {k: f"« {where} » › {k}" for k in ("fee_rate", "slippage")})
+    return costs
 
 
 def _weights(data: Any, where: str, symbols: list[str]) -> dict[str, float]:
@@ -172,9 +185,7 @@ def load_lab(path: str | Path) -> LabConfig:
     path = Path(path)
     top = path.name
     raw = _section(yaml.safe_load(path.read_text()), top, LAB_KEYS)
-    cost_keys = tuple(Costs.__dataclass_fields__)
-    costs = {k: Costs(**_section(v, f"{top} › costs › {k}", cost_keys))
-             for k, v in _mapping(raw.get("costs"), f"{top} › costs").items()}
+    costs = {k: _costs(v, f"{top} › costs › {k}") for k, v in _mapping(raw.get("costs"), f"{top} › costs").items()}
     for k, v in COST_PRESETS.items():
         costs.setdefault(k, v)
     candidates = {

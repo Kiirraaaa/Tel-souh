@@ -112,3 +112,78 @@ def test_walkforward_uses_the_capital_of_the_config(tmp_path, candles_csv, resto
     assert cli.main(base) == 0
     assert cli.main([*base, "--capital", "5000"]) == 0
     assert seen == [1000.0, 5000.0]
+
+
+# --------------------------------------------------------------------------- #
+# INT-3 : réglages et coûts du labo (et de l'univers) vérifiés comme config.yaml.
+
+LAB_YAML = """
+starting_cash: 1000
+holdout_start: "2019-01-01"
+costs:
+  crypto: {fee_rate: 0.001, slippage: 0.0005}
+candidates:
+  crypto:
+    - {name: buy_hold}
+    - CANDIDATE
+bots:
+  - {name: A, symbol: A/USD, class: crypto, file: data/A.csv}
+"""
+
+
+@pytest.mark.parametrize("candidate, expected", [
+    # Avant : acceptés, et vrais (« "false" » et « non » sont des textes non vides).
+    ('{name: tsmom, params: {lookback: 252, allow_short: "false"}}',
+     "« lab.yaml › candidates › crypto › tsmom » › params › allow_short doit valoir true ou false (sans guillemets)"),
+    ("{name: tsmom, params: {allow_short: non}}", "allow_short doit valoir true ou false, pas 'non'"),
+    ('{name: sma_filter, params: {sma: 200, monthly: "false"}}', "monthly doit valoir true ou false"),
+    # Avant : « '<' not supported between instances of 'str' and 'int' ».
+    ("{name: sma_filter, params: {sma: abc}}",
+     "« lab.yaml › candidates › crypto › sma_filter » › params › sma doit être un nombre, pas 'abc'"),
+])
+def test_lab_refuses_strategy_settings_that_config_yaml_refuses(tmp_path, candidate, expected):
+    from tradebot.lab import load_lab
+
+    (tmp_path / "lab.yaml").write_text(LAB_YAML.replace("CANDIDATE", candidate), encoding="utf-8")
+    with pytest.raises(ValueError) as err:
+        load_lab(tmp_path / "lab.yaml")
+    assert expected in str(err.value)
+
+
+def test_lab_reads_quoted_numbers_like_config_yaml(tmp_path):
+    from tradebot.lab import load_lab
+
+    (tmp_path / "lab.yaml").write_text(LAB_YAML.replace("CANDIDATE", '{name: sma_filter, params: {sma: "200"}}'),
+                                       encoding="utf-8")
+    lab = load_lab(tmp_path / "lab.yaml")
+    assert lab.candidates["crypto"][1].params == {"sma": 200}
+
+
+@pytest.mark.parametrize("costs, expected", [
+    # Avant : 80 % par ordre accepté en silence.
+    ("{fee_rate: 0.8, slippage: 0.0005}", "« lab.yaml › costs › crypto » › fee_rate doit être positif ou nul"),
+    ("{fee_rate: 0.001, slippage: -0.1}", "« lab.yaml › costs › crypto » › slippage doit être positif ou nul"),
+    ('{fee_rate: "0,004"}', "« lab.yaml › costs › crypto » › fee_rate doit être un nombre (point décimal"),
+    ("{fee_rate: 0.001, short_rate: 2}", "short_rate doit être compris entre -1 et 1"),
+])
+def test_lab_checks_costs_like_config_yaml(tmp_path, costs, expected):
+    from tradebot.lab import load_lab
+
+    text = LAB_YAML.replace("CANDIDATE", "{name: buy_hold}").replace("{fee_rate: 0.001, slippage: 0.0005}", costs)
+    (tmp_path / "lab.yaml").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError) as err:
+        load_lab(tmp_path / "lab.yaml")
+    assert expected in str(err.value)
+
+
+def test_universe_strategies_are_checked_like_config_yaml(tmp_path):
+    from tradebot.universe import load_universe_config
+
+    path = tmp_path / "univers.yaml"
+    path.write_text('strategies:\n  - {name: tsmom, params: {allow_short: "false"}}\nvintages: [2021-01-01]\n',
+                    encoding="utf-8")
+    with pytest.raises(ValueError, match="allow_short doit valoir true ou false"):
+        load_universe_config(path)
+    path.write_text('strategies:\n  - {name: donchian, params: {entry: "55"}}\nvintages: [2021-01-01]\n',
+                    encoding="utf-8")
+    assert load_universe_config(path).strategies[0].params == {"entry": 55}
