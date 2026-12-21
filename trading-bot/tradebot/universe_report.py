@@ -8,7 +8,10 @@ from datetime import datetime, timezone
 import numpy as np
 
 from .lab_report import CSS, JS, SERIES, esc, line_chart, money, num, pct
-from .universe import BUY_HOLD, UniverseConfig, VintageResult, basket_stats, scoreboard
+from .universe import BUY_HOLD, EQUAL_WEIGHT, MONTHS, UniverseConfig, VintageResult, basket_stats, scoreboard
+
+# Paniers sans stratégie, montrés comme repères après ceux des stratégies.
+REFERENCES = (BUY_HOLD, EQUAL_WEIGHT)
 
 EXTRA_CSS = """
 details{background:var(--surface);border:1px solid var(--ring);border-radius:10px;margin:10px 0;padding:0 14px}
@@ -27,8 +30,29 @@ def _range(values: list[float], signed: bool = False) -> str:
     return f"{pct(lo, signed=signed)} à {pct(hi, signed=signed)}"
 
 
+def _count(n: int, word: str) -> str:
+    """« 1 départ », « 6 départs »."""
+    return f"{n} {word}{'s' if n > 1 else ''}"
+
+
+def _sizes(results: list[VintageResult]) -> str:
+    """Nombre de cryptos par univers, tel qu'il est (« 19 à 20 ») : un
+    départ peut en compter moins que `size`, faute de paires éligibles."""
+    sizes = [len(r.coins) for r in results]
+    lo, hi = min(sizes), max(sizes)
+    return str(lo) if lo == hi else f"{lo} à {hi}"
+
+
+def _start_day(results: list[VintageResult]) -> str:
+    """Date du choix de l'univers, d'après les départs (un premier du mois)."""
+    months = {r.date.month for r in results}
+    if len(months) == 1:
+        return f"au 1<sup>er</sup> {MONTHS[months.pop() - 1]} de chaque année de départ"
+    return "au premier jour de chaque mois de départ"
+
+
 def _colors(cfg: UniverseConfig) -> dict[str, str]:
-    names = [c.label for c in cfg.strategies] + [BUY_HOLD]
+    names = [c.label for c in cfg.strategies] + list(REFERENCES)
     return {n: SERIES[k % len(SERIES)] for k, n in enumerate(names)}
 
 
@@ -39,17 +63,22 @@ def _tiles(results: list[VintageResult], cfg: UniverseConfig) -> str:
     n = sum(b["n"] for b in boards)
     smaller = sum(b["smaller_drawdown"] for b in boards)
     better = sum(b["better_sharpe"] for b in boards)
+    # Une même crypto revient d'un départ à l'autre : on compte des cas.
+    coins = len({sym for b in boards for sym in b["symbols"]})
     delisted = {c.symbol for r in results for c in r.tested() if c.delisted}
     return (
         "<div class='tiles'>"
         f"<div class='tile'><div class='k'>Panier du bot ({esc(main)}) : rendement par an</div>"
         f"<div class='v'>{_range([s[main]['cagr'] for s in stats], signed=True)}</div>"
-        f"<div class='d'>selon l'année de départ ({len(results)} départs)</div></div>"
+        f"<div class='d'>selon l'année de départ ({_count(len(results), 'départ')}) ; achat-conservation : "
+        f"{_range([s[BUY_HOLD]['cagr'] for s in stats], signed=True)}</div></div>"
         f"<div class='tile'><div class='k'>Perte maximale du panier</div>"
         f"<div class='v'>{_range([s[main]['max_drawdown'] for s in stats])}</div>"
         f"<div class='d'>achat-conservation : {_range([s[BUY_HOLD]['max_drawdown'] for s in stats])}</div></div>"
-        f"<div class='tile'><div class='k'>Cryptos où la perte maximale est plus faible qu'en achat-conservation</div>"
-        f"<div class='v'>{smaller} sur {n}</div><div class='d'>meilleur ratio de Sharpe : {better} sur {n}</div></div>"
+        f"<div class='tile'><div class='k'>Cas crypto × départ où la perte maximale est plus faible qu'en "
+        f"achat-conservation</div><div class='v'>{smaller} sur {n}</div><div class='d'>{n} cas "
+        f"({_count(coins, 'crypto')}, {_count(len(results), 'départ')}) ; meilleur ratio de Sharpe : "
+        f"{better} cas sur {n}</div></div>"
         f"<div class='tile'><div class='k'>Cryptos retirées de la cote ou interrompues</div>"
         f"<div class='v'>{len(delisted)}</div><div class='d'>tous départs confondus ; gardées dans le test "
         "jusqu'à leur dernier cours</div></div>"
@@ -71,7 +100,7 @@ def _basket_table(results: list[VintageResult], colors: dict[str, str]) -> str:
                 f"<td>{money(final)}</td></tr>"
             )
     return (
-        "<div class='scroll'><table><thead><tr><th>Panier à parts égales</th><th>Rendement / an</th><th>Volatilité</th>"
+        "<div class='scroll'><table><thead><tr><th>Panier</th><th>Rendement / an</th><th>Volatilité</th>"
         f"<th>Sharpe</th><th>Perte max</th><th>Capital final</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
     )
 
@@ -81,7 +110,8 @@ def _charts(res: VintageResult, cfg: UniverseConfig, colors: dict[str, str]) -> 
     curves = {n: (p.equity, colors.get(n, SERIES[0])) for n, p in res.baskets.items()}
     out = line_chart(curves, f"Départ le {res.date:%d/%m/%Y} : capital des paniers "
                              f"({money(cfg.starting_cash)} au départ, échelle logarithmique)",
-                     log_scale=True, max_points=300, desc="Paniers à parts égales, une courbe par stratégie.")
+                     log_scale=True, max_points=300,
+                     desc="Une courbe par panier : une par stratégie, puis les deux repères sans stratégie.")
     dd = {n: (s / s.cummax() - 1, c) for n, (s, c) in curves.items() if n in (main, BUY_HOLD)}
     out += line_chart(dd, "Recul depuis le dernier sommet : le bot et l'achat-conservation", kind="pct",
                       height=180, max_points=300, desc="Perte en cours par rapport au plus haut précédent.")
@@ -139,17 +169,18 @@ def _strategy_table(results: list[VintageResult], cfg: UniverseConfig, colors: d
             f"<td>{pct(min(cagr), signed=True)}</td><td>{num(float(np.median(sharpe)))}</td><td>{pct(max(dd))}</td>"
             f"<td>{sum(b['smaller_drawdown'] for b in boards)} / {n}</td><td>{sum(b['better_sharpe'] for b in boards)} / {n}</td></tr>"
         )
-    cagr = [s[BUY_HOLD]["cagr"] for s in stats]
-    rows.append(
-        f"<tr><th scope='row'><span class='lg'><i style='background:{colors[BUY_HOLD]}'></i></span>{BUY_HOLD}</th>"
-        f"<td>{pct(float(np.median(cagr)), signed=True)}</td><td>{pct(min(cagr), signed=True)}</td>"
-        f"<td>{num(float(np.median([s[BUY_HOLD]['sharpe'] for s in stats])))}</td>"
-        f"<td>{pct(max(s[BUY_HOLD]['max_drawdown'] for s in stats))}</td><td>—</td><td>—</td></tr>"
-    )
+    for name in REFERENCES:
+        cagr = [s[name]["cagr"] for s in stats]
+        rows.append(
+            f"<tr><th scope='row'><span class='lg'><i style='background:{colors[name]}'></i></span>{esc(name)}</th>"
+            f"<td>{pct(float(np.median(cagr)), signed=True)}</td><td>{pct(min(cagr), signed=True)}</td>"
+            f"<td>{num(float(np.median([s[name]['sharpe'] for s in stats])))}</td>"
+            f"<td>{pct(max(s[name]['max_drawdown'] for s in stats))}</td><td>—</td><td>—</td></tr>"
+        )
     return (
         "<div class='scroll'><table><thead><tr><th>Stratégie (paniers)</th><th>Rdt/an médian</th><th>Pire rdt/an</th>"
-        "<th>Sharpe médian</th><th>Pire perte max</th><th>Cryptos : perte max plus faible qu'A-C</th>"
-        f"<th>Cryptos : meilleur Sharpe qu'A-C</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+        "<th>Sharpe médian</th><th>Pire perte max</th><th>Cas : perte max plus faible qu'A-C</th>"
+        f"<th>Cas : meilleur Sharpe qu'A-C</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
     )
 
 
@@ -162,32 +193,40 @@ def render_universe(results: list[VintageResult], cfg: UniverseConfig) -> str:
     cost = cfg.costs.fee_rate + cfg.costs.slippage
     sections = "".join(_charts(r, cfg, colors) for r in results)
     coins = "".join(_coin_table(r, cfg) for r in results)
+    stats = [basket_stats(r) for r in results]
+    behind = sum(s[main]["cagr"] < s[BUY_HOLD]["cagr"] for s in stats)
     return f"""<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Au-delà du bitcoin : test sans biais du survivant</title><style>{CSS}{EXTRA_CSS}</style></head>
 <body class="viz"><main>
-<h1>Au-delà du bitcoin : {len(results)} univers de {cfg.size} cryptos</h1>
+<h1>Au-delà du bitcoin : {len(results)} univers de {_sizes(results)} cryptos</h1>
 <p class="sub">Départs du {first:%d/%m/%Y} au {last:%d/%m/%Y}, données jusqu'au {end:%d/%m/%Y} · généré le {generated}</p>
-<p class="intro">Le labo n'avait testé le bot que sur le bitcoin et l'ether, les deux survivants les plus connus. Ici, au
-1<sup>er</sup> janvier de chaque année de départ, on prend les {cfg.size} cryptos les plus échangées le mois précédent,
+<p class="intro">Le labo n'avait testé le bot que sur le bitcoin et l'ether, les deux survivants les plus connus. Ici,
+{_start_day(results)}, on prend jusqu'à {cfg.size} cryptos, les plus échangées le mois précédent,
 telles qu'on les voyait <em>à cette date</em> : les futures perdantes en font partie (retirées de la cote, effondrées).
 Même stratégie, mêmes réglages qu'avant, aucun ajustement sur ces données ; mêmes coûts : {pct(cost, digits=2)} par ordre.</p>
 {_tiles(results, cfg)}
 <h2>Les paniers, départ par départ</h2>
-<p class="intro">Chaque panier répartit le capital à parts égales entre les cryptos encore cotées, revues chaque mois. Le
-panier « {esc(main)} » est celui du bot ; « {BUY_HOLD} » achète les mêmes cryptos et les garde.</p>
+<p class="intro">Le panier de chaque stratégie répartit le capital à parts égales entre les cryptos encore cotées, revues
+chaque mois, frais des montants déplacés compris ; « {esc(main)} » est celui du bot. Deux repères sans stratégie, sur
+les mêmes cryptos : « {BUY_HOLD} » les achète à parts égales au départ et les garde, sans jamais rééquilibrer (la part
+d'une crypto cotée depuis peu attend en liquidités ; une crypto retirée de la cote est vendue une fois, à son dernier
+cours) ; « {esc(EQUAL_WEIGHT)} » les remet à parts égales chaque mois, et revend donc chaque mois une partie des
+gagnantes.</p>
 {_basket_table(results, colors)}
 {sections}
 <h2>Toutes les stratégies, tous départs confondus</h2>
 <p class="intro">Les autres stratégies du labo, avec leurs réglages du labo, pour comparaison. Les deux dernières colonnes
-comptent les cryptos, une par une, sur la même période.</p>
+comptent les cas crypto × départ, chacun comparé à l'achat-conservation de la même crypto sur la même période (celle de
+la stratégie, après sa période de chauffe).</p>
 {_strategy_table(results, cfg, colors)}
 <h2>Crypto par crypto</h2>
 {coins}
 <h2>À savoir</h2>
 <ul class="facts">
 <li>Le bot ne cherche pas à gagner plus que l'achat-conservation dans un marché qui monte : il sort quand la tendance casse.
-Son intérêt se lit surtout dans la perte maximale, beaucoup plus faible.</li>
+Ici, son panier rapporte moins par an que l'achat-conservation pour {behind} départ{'s' if behind > 1 else ''} sur
+{len(results)}. Son intérêt se lit surtout dans la perte maximale, beaucoup plus faible.</li>
 <li>Univers choisi par une règle fixe : les paires en USDT les plus échangées sur Binance le mois précédent (volume en USDT),
 hors stablecoins, devises, jetons à effet de levier et jetons « enveloppés ».</li>
 <li>Une crypto quitte le test à sa dernière cotation avant une interruption de plus de {cfg.max_gap_days} jours : on la

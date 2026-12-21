@@ -5,12 +5,12 @@ Pourquoi : le labo n'a testé la stratégie que sur le bitcoin et l'ether, les
 deux survivants les plus connus. Juger une stratégie sur les gagnants que l'on
 connaît aujourd'hui gonfle les résultats : c'est le biais du survivant.
 
-Ici, l'univers est choisi par une règle mécanique, sans le recul : au
-1er janvier de chaque année de départ, les `size` paires en USDT les plus
-échangées sur Binance pendant le mois précédent (volume en USDT), hors
-stablecoins, devises, jetons à effet de levier et jetons « enveloppés ». Les
-perdantes restent dans le test : retirées de la cote, renommées, suspendues ou
-effondrées (Terra/LUNA, FTX/FTT...).
+Ici, l'univers est choisi par une règle mécanique, sans le recul : à chaque
+date de départ (un premier du mois ; le 1er janvier dans univers.yaml), les
+`size` paires en USDT les plus échangées sur Binance pendant le mois
+précédent (volume en USDT), hors stablecoins, devises, jetons à effet de
+levier et jetons « enveloppés ». Les perdantes restent dans le test : retirées
+de la cote, renommées, suspendues ou effondrées (Terra/LUNA, FTX/FTT...).
 
 Règles, fixées avant de regarder les résultats :
 
@@ -21,8 +21,11 @@ Règles, fixées avant de regarder les résultats :
   nom) : on la suppose vendue à ce dernier cours, hypothèse optimiste quand
   l'arrêt est brutal ;
 * panier : parts égales entre les cryptos encore cotées, revues chaque mois,
-  frais des montants déplacés inclus ; comparé au même panier en
-  achat-conservation.
+  frais des montants déplacés inclus ;
+* deux repères sans stratégie, sur les mêmes cryptos : l'achat-conservation
+  (parts égales au départ, jamais rééquilibrées ; une crypto retirée de la
+  cote est vendue une fois, à son dernier cours, puis reste en liquidités) et
+  les parts égales revues chaque mois.
 """
 
 from __future__ import annotations
@@ -45,6 +48,8 @@ import requests
 import yaml
 
 from .backtest import COST_PRESETS, BacktestResult, Costs, run_backtest
+from .config import _section as config_section
+from .config import validate_costs
 from .data import BINANCE_BASE_URLS, _parse_binance_csv, _to_frame, load_csv, save_csv
 from .lab import Candidate, Portfolio, _candidate, combine
 from .metrics import summarize
@@ -64,6 +69,8 @@ DEFAULT_EXCLUDE = [
     "RUB", "UAH", "NGN", "ZAR", "IDRT", "BIDR", "BVND", "SUSD", "WBTC", "WBETH", "BETH", "STETH",
 ]
 LEVERAGED = ("UP", "DOWN", "BULL", "BEAR")
+MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+          "novembre", "décembre")
 
 
 # --------------------------------------------------------------------------- #
@@ -108,9 +115,15 @@ def load_universe_config(path: str | Path) -> UniverseConfig:
     size = int(raw.get("size", 20))
     if size < 2:
         raise ValueError("size : au moins 2 cryptos par univers")
+    costs = COST_PRESETS["crypto"]
+    if raw.get("costs"):
+        # Vérifiés comme dans config.yaml : clés connues, nombres, et frais
+        # plausibles (« fee_rate: 0.8 » ferait 80 % par ordre).
+        costs = config_section(Costs, raw["costs"], "costs")
+        validate_costs(costs)
     return UniverseConfig(
         strategies=strategies,
-        costs=Costs(**raw["costs"]) if raw.get("costs") else COST_PRESETS["crypto"],
+        costs=costs,
         limits=limits,
         vintages=sorted(vintages),
         size=size,
@@ -201,6 +214,12 @@ def month_quote_volume(content: bytes) -> float:
     return total
 
 
+def ranking_month(date: pd.Timestamp) -> str:
+    """Mois du classement d'un départ, en toutes lettres : celui qui le précède."""
+    prev = date - pd.Timedelta(days=1)
+    return f"{MONTHS[prev.month - 1]} {prev.year}"
+
+
 def eligible(symbol: str, quote: str, bases: set[str], exclude: set[str]) -> bool:
     if not symbol.endswith(quote):
         return False
@@ -208,9 +227,10 @@ def eligible(symbol: str, quote: str, bases: set[str], exclude: set[str]) -> boo
     if not base or base in exclude:
         return False
     # Jetons à effet de levier (BTCUP, ETHDOWN...) : le suffixe accolé à une
-    # crypto existante. JUP, par exemple, reste éligible.
+    # crypto existante, ou seul (BULL et BEAR, jetons 3x sur le bitcoin). JUP,
+    # par exemple, reste éligible.
     for suffix in LEVERAGED:
-        if base.endswith(suffix) and base[: -len(suffix)] in bases:
+        if base.endswith(suffix) and (base == suffix or base[: -len(suffix)] in bases):
             return False
     return True
 
@@ -255,22 +275,41 @@ def download_history(symbol: str, cfg: UniverseConfig, session: requests.Session
     return out
 
 
-def prepare_data(cfg: UniverseConfig, refresh: bool = False, progress=print) -> dict[str, list[dict[str, Any]]]:
+def selection_rules(cfg: UniverseConfig) -> dict[str, Any]:
+    """Les réglages de univers.yaml qui décident du choix d'un univers,
+    enregistrés avec lui dans `univers.json`."""
+    return {"size": cfg.size, "quote": cfg.quote, "exclude": sorted(set(cfg.exclude))}
+
+
+# Un choix enregistré sans ses règles (univers.json d'avant leur
+# enregistrement) a été fait avec les règles par défaut : 20 paires en USDT,
+# liste d'exclusion DEFAULT_EXCLUDE (inchangée depuis la création du test).
+# Ce sont celles de univers.yaml, qui n'a pas de clé « exclude » : un tel
+# fichier reste valable sans nouveau téléchargement.
+LEGACY_RULES: dict[str, Any] = {"size": 20, "quote": "USDT", "exclude": sorted(set(DEFAULT_EXCLUDE))}
+
+
+def prepare_data(cfg: UniverseConfig, refresh: bool = False, progress=print) -> dict[str, dict[str, Any]]:
     """Choisit les univers puis télécharge l'historique de leurs cryptos.
 
-    Le choix est enregistré dans `univers.json` : relancer l'analyse ne
-    télécharge plus rien."""
+    Le choix est enregistré dans `univers.json`, avec ses règles : relancer
+    l'analyse ne télécharge plus rien. Un départ dont les règles ont changé
+    dans univers.yaml (size, quote, exclude) est choisi de nouveau, lui seul
+    (les volumes mensuels déjà lus restent en cache)."""
     selection = load_selection(cfg)
+    rules = selection_rules(cfg)
     with requests.Session() as session:
-        missing = [v for v in cfg.vintages if f"{v:%Y-%m-%d}" not in selection]
+        missing = [v for v in cfg.vintages
+                   if f"{v:%Y-%m-%d}" not in selection or selection[f"{v:%Y-%m-%d}"]["rules"] != rules]
         if missing or refresh:
             progress("Liste des paires de l'archive Binance...")
             symbols = list_symbols(session)
             for v in (cfg.vintages if refresh else missing):
-                selection[f"{v:%Y-%m-%d}"] = select_universe(v, cfg, session, symbols, progress)
+                selection[f"{v:%Y-%m-%d}"] = {"rules": rules,
+                                              "coins": select_universe(v, cfg, session, symbols, progress)}
             cfg.data_dir.mkdir(parents=True, exist_ok=True)
             cfg.selection_path.write_text(json.dumps(selection, indent=1))
-        wanted = sorted({c["symbol"] for v in cfg.vintages for c in selection[f"{v:%Y-%m-%d}"]})
+        wanted = sorted({c["symbol"] for v in cfg.vintages for c in selection[f"{v:%Y-%m-%d}"]["coins"]})
         todo = [s for s in wanted if refresh or not (cfg.data_dir / f"{s}-1d.csv").exists()]
         for k, sym in enumerate(todo, start=1):
             progress(f"  historique {k}/{len(todo)} : {sym}")
@@ -278,10 +317,13 @@ def prepare_data(cfg: UniverseConfig, refresh: bool = False, progress=print) -> 
     return selection
 
 
-def load_selection(cfg: UniverseConfig) -> dict[str, list[dict[str, Any]]]:
-    if cfg.selection_path.exists():
-        return json.loads(cfg.selection_path.read_text())
-    return {}
+def load_selection(cfg: UniverseConfig) -> dict[str, dict[str, Any]]:
+    """Départ -> {"rules": règles du choix, "coins": cryptos choisies}."""
+    if not cfg.selection_path.exists():
+        return {}
+    raw = json.loads(cfg.selection_path.read_text())
+    return {date: {"rules": LEGACY_RULES, "coins": entry} if isinstance(entry, list) else entry
+            for date, entry in raw.items()}
 
 
 def listed_segment(df: pd.DataFrame, start: pd.Timestamp, max_gap_days: int) -> pd.DataFrame:
@@ -307,6 +349,9 @@ class CoinRun:
     result: BacktestResult
     equity: pd.Series
     stats: dict[str, float]
+    # Achat-conservation de la même crypto sur la période de cette stratégie
+    # (chaque stratégie a sa propre période de chauffe).
+    bh_stats: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -337,7 +382,7 @@ class CoinResult:
 class VintageResult:
     date: pd.Timestamp
     coins: list[CoinResult]
-    baskets: dict[str, Portfolio]  # libellé -> panier (stratégies, puis achat-conservation)
+    baskets: dict[str, Portfolio]  # libellé -> panier (stratégies, puis les deux repères sans stratégie)
     end: pd.Timestamp
 
     def tested(self) -> list[CoinResult]:
@@ -345,6 +390,7 @@ class VintageResult:
 
 
 BUY_HOLD = "Achat-conservation"
+EQUAL_WEIGHT = "Parts égales sans stratégie (revues chaque mois)"
 
 
 def run_coin(symbol: str, volume: float, cfg: UniverseConfig, start: pd.Timestamp,
@@ -372,9 +418,36 @@ def run_coin(symbol: str, volume: float, cfg: UniverseConfig, start: pd.Timestam
             runs.append(None)
             continue
         eq = res.active_equity
-        runs.append(CoinRun(cand, res, eq, summarize(eq, "1d", res.trades, res.exposure)))
+        runs.append(CoinRun(cand, res, eq, summarize(eq, "1d", res.trades, res.exposure),
+                            summarize(res.active_benchmark, "1d")))
     bh = runs[0].result.active_benchmark  # même départ que la stratégie du bot
-    return CoinResult(symbol, volume, df, runs, bh, summarize(bh, "1d"), delisted)
+    return CoinResult(symbol, volume, df, runs, bh, runs[0].bh_stats, delisted)
+
+
+def hold_basket(curves: dict[str, pd.Series], start: pd.Timestamp, starting_cash: float,
+                exit_cost: dict[str, float] | None = None) -> Portfolio:
+    """Achat-conservation d'un panier : le capital est partagé à parts égales
+    au départ, puis jamais rééquilibré. La part d'une courbe qui commence plus
+    tard attend en liquidités ; après la fin d'une courbe, sa part reste à sa
+    dernière valeur, moins `exit_cost` (coût proportionnel d'une seule vente,
+    pour une crypto retirée de la cote)."""
+    exit_cost = exit_cost or {}
+    curves = {k: c[c.index >= start] for k, c in curves.items()}
+    curves = {k: c for k, c in curves.items() if len(c)}
+    calendar = pd.DatetimeIndex(sorted(set().union(*(c.index for c in curves.values()))))
+    share = starting_cash / len(curves)
+    total = pd.Series(0.0, index=calendar)
+    paid = 0.0
+    for name, c in curves.items():
+        value = (c / c.iloc[0] * share).reindex(calendar).ffill().fillna(share)
+        after = calendar > c.index[-1]
+        if after.any() and exit_cost.get(name):
+            fee = float(value[~after].iloc[-1]) * exit_cost[name]
+            value[after] -= fee
+            paid += fee
+        total += value
+    weights = pd.DataFrame([pd.Series(1 / len(curves), index=list(curves), name=calendar[0])])
+    return Portfolio(total.rename("equity"), weights, paid)
 
 
 def run_vintage(date: pd.Timestamp, chosen: list[dict[str, Any]], cfg: UniverseConfig,
@@ -385,13 +458,17 @@ def run_vintage(date: pd.Timestamp, chosen: list[dict[str, Any]], cfg: UniverseC
         raise ValueError(f"Départ {date:%Y-%m-%d} : aucune crypto testable")
     cost = cfg.costs.fee_rate + cfg.costs.slippage
     baskets: dict[str, Portfolio] = {}
+    # Chaque courbe (stratégie, ou achat-conservation frais compris) commence
+    # en liquidités et paie elle-même son entrée : la première répartition
+    # des liquidités est gratuite.
     for k, cand in enumerate(cfg.strategies):
         curves = {c.name: c.runs[k].equity for c in tested if c.runs[k] is not None}
-        baskets[cand.label] = combine(curves, date, cfg.starting_cash,
-                                      trade_cost={n: cost for n in curves}, fixed={n: 1.0 for n in curves})
+        baskets[cand.label] = combine(curves, date, cfg.starting_cash, trade_cost={n: cost for n in curves},
+                                      fixed={n: 1.0 for n in curves}, charge_initial=False)
     curves = {c.name: c.buy_hold for c in tested}
-    baskets[BUY_HOLD] = combine(curves, date, cfg.starting_cash,
-                                trade_cost={n: cost for n in curves}, fixed={n: 1.0 for n in curves})
+    baskets[BUY_HOLD] = hold_basket(curves, date, cfg.starting_cash, {c.name: cost for c in tested if c.delisted})
+    baskets[EQUAL_WEIGHT] = combine(curves, date, cfg.starting_cash, trade_cost={n: cost for n in curves},
+                                    fixed={n: 1.0 for n in curves}, charge_initial=False)
     end = max(p.equity.index[-1] for p in baskets.values())
     return VintageResult(date, coins, baskets, end)
 
@@ -401,11 +478,16 @@ def run_universes(cfg: UniverseConfig, progress=print) -> list[VintageResult]:
     missing = [f"{v:%Y-%m-%d}" for v in cfg.vintages if f"{v:%Y-%m-%d}" not in selection]
     if missing:
         raise FileNotFoundError(f"Univers non choisis pour {', '.join(missing)} : lancez la commande avec --download")
+    rules = selection_rules(cfg)
+    changed = [f"{v:%Y-%m-%d}" for v in cfg.vintages if selection[f"{v:%Y-%m-%d}"]["rules"] != rules]
+    if changed:
+        raise ValueError(f"Règles de l'univers modifiées (size, quote ou exclude) depuis le choix enregistré pour "
+                         f"{', '.join(changed)} : relancez avec --download")
     # Dernière date des données : sert à distinguer une crypto retirée de la
     # cote d'une crypto simplement à jour.
     ends = []
     for v in cfg.vintages:
-        for c in selection[f"{v:%Y-%m-%d}"]:
+        for c in selection[f"{v:%Y-%m-%d}"]["coins"]:
             path = cfg.data_dir / f"{c['symbol']}-1d.csv"
             if not path.exists():
                 raise FileNotFoundError(f"{path} introuvable : lancez la commande avec --download")
@@ -413,7 +495,7 @@ def run_universes(cfg: UniverseConfig, progress=print) -> list[VintageResult]:
     data_end = min(max(ends), cfg.end) if cfg.end is not None else max(ends)
     out = []
     for v in cfg.vintages:
-        chosen = selection[f"{v:%Y-%m-%d}"]
+        chosen = selection[f"{v:%Y-%m-%d}"]["coins"]
         progress(f"  départ {v:%Y-%m-%d} : {len(chosen)} cryptos, {len(cfg.strategies)} stratégies")
         out.append(run_vintage(v, chosen, cfg, data_end))
     return out
@@ -425,9 +507,10 @@ def run_universes(cfg: UniverseConfig, progress=print) -> list[VintageResult]:
 
 def scoreboard(res: VintageResult, k: int = 0) -> dict[str, Any]:
     """Pour combien de cryptos la stratégie n°k fait-elle mieux que
-    l'achat-conservation de la même crypto, sur la même période ?"""
-    pairs = [(c.runs[k].stats, c.buy_hold_stats) for c in res.tested()
-             if c.runs[k] is not None and c.runs[k].stats and c.buy_hold_stats]
+    l'achat-conservation de la même crypto, sur la même période (celle de la
+    stratégie n°k, après sa propre période de chauffe) ?"""
+    pairs = [(c.runs[k].stats, c.runs[k].bh_stats) for c in res.tested()
+             if c.runs[k] is not None and c.runs[k].stats and c.runs[k].bh_stats]
     n = len(pairs)
     return {
         "n": n,
@@ -438,6 +521,8 @@ def scoreboard(res: VintageResult, k: int = 0) -> dict[str, Any]:
         "median_dd_buy_hold": float(np.median([b["max_drawdown"] for _, b in pairs])) if n else math.nan,
         "lost_strategy": sum(s["total_return"] < 0 for s, _ in pairs),
         "lost_buy_hold": sum(b["total_return"] < 0 for _, b in pairs),
+        "symbols": sorted(c.symbol for c in res.tested()
+                          if c.runs[k] is not None and c.runs[k].stats and c.runs[k].bh_stats),
     }
 
 
@@ -450,7 +535,7 @@ def text_summary(results: list[VintageResult], cfg: UniverseConfig) -> str:
     lines = []
     for res in results:
         lines.append(f"\nDépart le {res.date:%Y-%m-%d} (jusqu'au {res.end:%Y-%m-%d}) : "
-                     f"les {len(res.coins)} paires les plus échangées en décembre {res.date.year - 1}")
+                     f"les {len(res.coins)} paires les plus échangées en {ranking_month(res.date)}")
         head = (f"{'Crypto':<10}{'Période':<26}{'Sharpe bot':>11}{'Sharpe A-C':>11}"
                 f"{'Perte max bot':>14}{'Perte max A-C':>14}{'Total bot':>11}{'Total A-C':>11}")
         lines.append(head)
@@ -473,8 +558,10 @@ def text_summary(results: list[VintageResult], cfg: UniverseConfig) -> str:
             f"(médiane {sb['median_dd_strategy'] * 100:.0f} % contre {sb['median_dd_buy_hold'] * 100:.0f} %) ; "
             f"capital en baisse à la fin : {sb['lost_strategy']} contre {sb['lost_buy_hold']}. † : plus cotée."
         )
-        lines.append(f"{'Panier à parts égales':<34}{'Rdt/an':>9}{'Volatilité':>12}{'Sharpe':>9}{'Perte max':>11}")
-        for name, s in basket_stats(res).items():
-            lines.append(f"{name:<34}{s['cagr'] * 100:>8.1f}%{s['volatility'] * 100:>11.1f}%"
+        stats = basket_stats(res)
+        width = max(len(name) for name in stats) + 2
+        lines.append(f"{'Panier':<{width}}{'Rdt/an':>9}{'Volatilité':>12}{'Sharpe':>9}{'Perte max':>11}")
+        for name, s in stats.items():
+            lines.append(f"{name:<{width}}{s['cagr'] * 100:>8.1f}%{s['volatility'] * 100:>11.1f}%"
                          f"{s['sharpe']:>9.2f}{s['max_drawdown'] * 100:>10.1f}%")
     return "\n".join(lines)

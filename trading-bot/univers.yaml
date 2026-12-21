@@ -1,5 +1,6 @@
 # Test de robustesse sans biais du survivant :
-#   python -m tradebot universe --download   # la première fois (archive Binance)
+#   python -m tradebot universe --download   # la première fois (archive Binance),
+#                                            # et après un changement de size, quote ou exclude
 #   python -m tradebot universe              # ensuite : calcul et tableau de bord
 #
 # Règles fixées AVANT de regarder les résultats :
@@ -13,7 +14,10 @@
 # 3. Réglages FIXES, ceux du labo (aucune optimisation). La première
 #    stratégie est celle du bot ; les autres servent de comparaison.
 # 4. Panier : parts égales entre les cryptos encore cotées, revues chaque
-#    mois, frais inclus ; comparé au même panier en achat-conservation.
+#    mois, frais inclus. Deux repères sans stratégie, sur les mêmes cryptos :
+#    l'achat-conservation (parts égales au départ, jamais rééquilibrées ; une
+#    crypto retirée de la cote est vendue une fois, à son dernier cours) et
+#    les parts égales revues chaque mois.
 #
 # Paires en USDT : c'est l'historique le plus long et le plus complet. Le test
 # juge la stratégie, pas la plateforme (l'USDT n'est pas proposé partout,
