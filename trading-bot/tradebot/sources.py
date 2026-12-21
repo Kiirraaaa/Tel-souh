@@ -288,11 +288,12 @@ def download_fx(pair: str) -> pd.DataFrame:
     return fx_from_closes(s)
 
 
-def download(source: str, symbol: str, start: str = "2000-01-01") -> pd.DataFrame:
+def download(source: str, symbol: str, start: str | None = "2000-01-01") -> pd.DataFrame:
+    """`start` ne sert qu'à Yahoo : les copies des ETF et le forex donnent tout l'historique."""
     if source == "etf":
         return download_etf_mirror(symbol)
     if source == "yahoo":
-        return download_yahoo(symbol, start)
+        return download_yahoo(symbol, start or "2000-01-01")
     if source == "fx":
         return download_fx(symbol)
     raise ValueError(f"Source inconnue : {source}")

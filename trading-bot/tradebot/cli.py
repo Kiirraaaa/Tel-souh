@@ -127,29 +127,39 @@ def cmd_download(args) -> int:
     # ETF et forex : fermés le week-end ; Yahoo : selon le symbole (déduit des données).
     weekdays = False if crypto else (None if args.source == "yahoo" else True)
     tf = args.timeframe if crypto else "1d"  # les autres sources sont journalières
+    # --start : 2005-01 par défaut pour la crypto et Yahoo ; les copies des ETF
+    # et le forex gardent alors tout leur historique (1971 pour la livre).
+    start = args.start or ("2005-01" if args.source in ("binance", "ccxt", "yahoo") else None)
+    since = pd.Timestamp(start + "-01" if len(start) == 7 else start, tz="UTC") if start else None
+    until = pd.Timestamp(args.end + "-01", tz="UTC") + pd.offsets.MonthBegin() if args.end else None
     if args.source == "binance":
-        df = download_binance(args.symbol, tf, args.start, args.end, cache_dir=args.cache,
+        df = download_binance(args.symbol, tf, start, args.end, cache_dir=args.cache,
                               all_listings=args.all_listings)
     elif args.source == "ccxt":
         from .broker import make_exchange
 
         exchange = make_exchange(args.exchange)
-        since = pd.Timestamp(args.start + "-01", tz="UTC").to_pydatetime()
         # La plateforme renvoie aussi la bougie en cours : seules les clôturées sont gardées.
-        df = drop_incomplete(fetch_ccxt(exchange, args.symbol, tf, since=since), tf)
+        df = drop_incomplete(fetch_ccxt(exchange, args.symbol, tf, since=since.to_pydatetime()), tf)
         df = keep_last_listing(df, tf, args.symbol, args.all_listings)
     else:
         from .sources import download
 
-        df = download(args.source, args.symbol, start=args.start + "-01" if len(args.start) == 7 else args.start)
+        df = download(args.source, args.symbol, start=f"{since:%Y-%m-%d}" if since is not None else None)
+    # Toutes les sources : seulement la période demandée (les copies des ETF et
+    # le forex donnent tout l'historique, Yahoo et ccxt vont jusqu'à aujourd'hui).
+    if since is not None:
+        df = df[df.index >= since]
+    if until is not None:
+        df = df[df.index < until]
     if df.empty:
-        raise RuntimeError(f"Aucune bougie clôturée pour {args.symbol}")
+        raise RuntimeError(f"Aucune bougie clôturée pour {args.symbol}"
+                           + (" dans la période demandée (--start, --end)" if args.start or args.end else ""))
     save_csv(df, args.out)
     print(f"{len(df)} bougies, du {df.index[0]:%Y-%m-%d} au {df.index[-1]:%Y-%m-%d} -> {args.out}")
     for message in gap_report(df, tf, weekdays=weekdays):
         print(f"Attention : {message}")
     if crypto:  # la série doit aller jusqu'à la dernière bougie clôturée (ou la fin de --end)
-        until = pd.Timestamp(args.end + "-01", tz="UTC") + pd.offsets.MonthBegin() if args.end else None
         # Archives Binance : fichiers quotidiens jusqu'à hier, jamais les bougies du jour.
         late = missing_at_end(df, tf, until, whole_days=args.source == "binance")
         if late:
@@ -559,8 +569,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="binance/ccxt : crypto ; etf/yahoo : actions et ETF ; fx : forex (Réserve fédérale)")
     d.add_argument("--symbol", default="BTCUSDT", help="BTCUSDT (binance), BTC/USD (ccxt), SPY (etf/yahoo), EURUSD (fx)")
     d.add_argument("--timeframe", default="1d")
-    d.add_argument("--start", default="2005-01", help="AAAA-MM")
-    d.add_argument("--end", default=None, help="AAAA-MM")
+    d.add_argument("--start", help="premier mois gardé, AAAA-MM (par défaut : 2005-01 pour binance, ccxt et yahoo ; "
+                                   "tout l'historique pour etf et fx)")
+    d.add_argument("--end", help="dernier mois gardé, AAAA-MM (par défaut : jusqu'à la dernière bougie clôturée)")
     d.add_argument("--exchange", default="kraken", help="plateforme ccxt (source ccxt)")
     d.add_argument("--cache", default="data/raw")
     d.add_argument("--all-listings", action="store_true",

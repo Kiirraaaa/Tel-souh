@@ -331,3 +331,94 @@ def test_report_shows_forex_prices_and_intraday_hours(tmp_path, restore_logging)
     rows = _order_rows(out.read_text(encoding="utf-8"))
     assert rows and all(len(when) == 16 and when[10] == " " for when, _ in rows)  # « 22/10/2026 16:00 »
     assert any(not when.endswith("00:00") for when, _ in rows)
+
+
+# --------------------------------------------------------------------------- #
+# INT-11 : download garde la période demandée, quelle que soit la source.
+# Aucun accès réseau : les sources sont remplacées par des séries factices.
+
+def _weekday_series(first: str, last: str):
+    import numpy as np
+    import pandas as pd
+
+    idx = pd.bdate_range(first, last, tz="UTC", name="time")
+    close = 100 + np.arange(len(idx)) * 0.01
+    return pd.DataFrame({"open": close, "high": close + 1, "low": close - 1, "close": close, "volume": 1.0},
+                        index=idx)
+
+
+def _download(tmp_path, *args):
+    from tradebot.data import load_csv
+
+    out = tmp_path / "out.csv"
+    argv = ["download", *args, "--out", str(out)]
+    assert cli.cmd_download(cli.build_parser().parse_args(argv)) == 0
+    df = load_csv(out)
+    return f"{df.index[0]:%Y-%m-%d}", f"{df.index[-1]:%Y-%m-%d}"
+
+
+def test_download_keeps_the_requested_period_for_fx(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from tradebot import sources
+
+    days = pd.bdate_range("2000-01-03", "2003-12-31")
+    fred = "Date,Country,Exchange rate\n" + "".join(f"{d:%Y-%m-%d},Euro,{1 / (1 + 1e-4 * i):.6f}\n"
+                                                     for i, d in enumerate(days))
+    monkeypatch.setattr(sources, "_get", lambda url, timeout=60: fred.encode())
+    # Avant : 2000-01-03 → 2003-12-31 malgré --start et --end.
+    assert _download(tmp_path, "--source", "fx", "--symbol", "EURUSD", "--start", "2002-01", "--end", "2002-06") \
+        == ("2002-01-01", "2002-06-28")
+    # Sans --start : tout l'historique (le labo s'en sert), pas seulement depuis 2005.
+    assert _download(tmp_path, "--source", "fx", "--symbol", "EURUSD") == ("2000-01-03", "2003-12-31")
+    with pytest.raises(RuntimeError, match="période demandée"):
+        _download(tmp_path, "--source", "fx", "--symbol", "EURUSD", "--start", "2010-01")
+
+
+def test_download_keeps_the_requested_period_for_etf_and_yahoo(tmp_path, monkeypatch):
+    from tradebot import sources
+
+    monkeypatch.setattr(sources, "download_etf_mirror", lambda symbol: _weekday_series("2010-01-04", "2020-12-31"))
+    assert _download(tmp_path, "--source", "etf", "--symbol", "SPY", "--start", "2015-03", "--end", "2015-06") \
+        == ("2015-03-02", "2015-06-30")
+    assert _download(tmp_path, "--source", "etf", "--symbol", "SPY") == ("2010-01-04", "2020-12-31")
+
+    starts = []
+
+    def yahoo(symbol, start="2000-01-01"):
+        starts.append(start)
+        return _weekday_series("2005-01-03", "2020-12-31")
+
+    monkeypatch.setattr(sources, "download_yahoo", yahoo)
+    # Avant : --end ignoré (jusqu'à aujourd'hui).
+    assert _download(tmp_path, "--source", "yahoo", "--symbol", "SPY", "--end", "2019-12") == ("2005-01-03", "2019-12-31")
+    assert _download(tmp_path, "--source", "yahoo", "--symbol", "SPY", "--start", "2018-02-15") \
+        == ("2018-02-15", "2020-12-31")
+    assert starts == ["2005-01-01", "2018-02-15"]  # 2005-01 par défaut, comme avant
+
+
+def test_download_keeps_the_requested_end_for_ccxt(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from tradebot import broker
+
+    asked = []
+
+    def fetch(exchange, symbol, timeframe, since=None, **_):
+        asked.append(since)
+        idx = pd.date_range("2024-01-01", "2024-12-31", tz="UTC", name="time")
+        return pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0}, index=idx)
+
+    monkeypatch.setattr(broker, "make_exchange", lambda name: object())
+    monkeypatch.setattr(cli, "fetch_ccxt", fetch)
+    # Avant : --end ignoré.
+    assert _download(tmp_path, "--source", "ccxt", "--symbol", "BTC/USD", "--start", "2024-03", "--end", "2024-06") \
+        == ("2024-03-01", "2024-06-30")
+    assert f"{asked[0]:%Y-%m-%d}" == "2024-03-01"
+
+
+def test_download_help_says_which_sources_default_to_2005(capsys):
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["download", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "2005-01 pour binance, ccxt et yahoo ; tout l'historique pour etf et fx" in text
