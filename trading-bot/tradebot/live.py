@@ -57,6 +57,10 @@ class CycleReport:
     action: str = "aucune"
     equity: float | None = None
     messages: list[str] = field(default_factory=list)
+    # Du nouveau à ce passage : bougie traitée, stop exécuté, ordre en suspens
+    # éclairci. Un passage sans nouveauté (bougie déjà traitée, bot arrêté)
+    # n'est ni journalisé ni résumé par le portefeuille.
+    news: bool = False
 
 
 def history_limit(strategy: Strategy) -> int:
@@ -225,7 +229,9 @@ class Trader:
                 return self._cycle(state, now)
             except OrderUncertain as exc:
                 if exc.halt:
-                    self._halt(state, f"ordre incertain, vérifiez le compte : {exc}")
+                    reason = f"ordre incertain, vérifiez le compte : {exc}"
+                    if not (state.halted and state.halt_reason == reason):  # sinon déjà signalé
+                        self._halt(state, reason)
                     self._protect(state, None)
                 else:
                     self.notifier.send(f"{self.tag} Ordre en suspens : {exc}", logging.WARNING)
@@ -251,9 +257,11 @@ class Trader:
 
         # 3. Données à jour, même si la bougie a déjà été traitée : un flux
         #    de bougies figé doit se voir.
-        age = pd.Timestamp(now) - (last_time + step)
-        if age > step * self.limits.stale_bars:
-            raise RuntimeError(f"Données périmées : dernière bougie clôturée il y a {age}")
+        closed = last_time + step
+        if pd.Timestamp(now) - closed > step * self.limits.stale_bars:
+            # Heure fixe plutôt que l'âge : le texte ne change pas d'un passage
+            # à l'autre, et l'erreur n'est donc signalée qu'une fois.
+            raise RuntimeError(f"Données périmées : dernière bougie clôturée le {closed:%Y-%m-%d %H:%M} UTC")
         if state.last_candle and pd.Timestamp(state.last_candle) >= last_time:
             if state.halted:
                 self._protect(state, price)
@@ -262,6 +270,7 @@ class Trader:
                 report.action = "déjà traitée"
             report.equity = state.equity(price)
             return report
+        report.news = True
         new = candles[candles.index > pd.Timestamp(state.last_candle)] if state.last_candle else candles.iloc[-1:]
         held_before = state.qty
 
@@ -412,6 +421,7 @@ class Trader:
         cid = p["client_id"]
         since = int(pd.Timestamp(p["sent_at"]).timestamp() * 1000) - 60_000
         order = self.broker.find_order(cid, p.get("order_id"), since)
+        report.news = True  # sauf erreur ci-dessous, l'ordre en suspens est éclairci
         if order is not None:
             if order.get("status") not in FINAL_STATUSES:
                 raise OrderUncertain(f"l'ordre {cid} est encore en cours sur la plateforme : nouvel essai plus tard",
@@ -471,7 +481,7 @@ class Trader:
                 state.stop_price = None
                 self.store.save(state)
             if report is not None:
-                report.action = "stop"
+                report.action, report.news = "stop", True
         elif done:
             sid = state.stop_order_id
             status = order.get("status")

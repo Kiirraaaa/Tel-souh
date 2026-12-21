@@ -14,8 +14,11 @@ Règles propres au portefeuille :
 * la panne d'un bot n'empêche pas les autres de tourner. Chaque bot garde ses
   propres sécurités (ordre en suspens, stop, coupe-circuit) et ne dépense que
   sa part : un ordre incertain chez l'un ne touche pas le solde des autres ;
-* en réel, un nouveau bot ne démarre que si le compte a assez de liquidités
-  disponibles pour sa part, en plus de celles des bots déjà lancés.
+* en réel, les bots déjà lancés passent d'abord : leurs stops exécutés et
+  leurs ordres en suspens sont enregistrés avant qu'un nouveau bot prenne sa
+  part. Chaque nouveau bot démarre ensuite, s'il trouve sa part entière parmi
+  les liquidités qui n'appartiennent à aucun autre bot ; sinon il attend
+  (« non lancé »), sans bloquer les autres.
 """
 
 from __future__ import annotations
@@ -33,12 +36,12 @@ from typing import Any, Iterator
 import yaml
 
 from .backtest import Costs
-from .broker import OrderUncertain, build_broker, connect, stop_support
+from .broker import OrderUncertain, build_broker, connect, stop_support, with_retry
 from .config import Config, ExchangeConfig, NotifyConfig, StrategyConfig, _section
 from .live import Trader, seconds_until_next_close
-from .notify import Notifier
+from .notify import Notifier, notify_once
 from .risk import RiskLimits
-from .state import StateStore, file_lock
+from .state import BotState, StateStore, file_lock
 
 log = logging.getLogger("tradebot")
 
@@ -47,6 +50,10 @@ BOT_KEYS = {"symbol", "capital", "strategy", "risk", "costs"}
 DEFAULT_KEYS = {"strategy", "risk", "costs"}
 # Après une erreur, nouvel essai au bout de 5 minutes (pas à la bougie suivante).
 RETRY_SECONDS = 300
+# Témoin d'un passage impossible déjà signalé (voir notify_once).
+PASS_MARKER = "erreur-passage.txt"
+# Nouveau bot qui attend ses liquidités (réel).
+NOT_STARTED = "non lancé"
 
 
 # --------------------------------------------------------------------------- #
@@ -173,10 +180,22 @@ class BotOutcome:
     equity: float | None = None
     error: str | None = None
     messages: list[str] = field(default_factory=list)
+    # Erreur déjà signalée par le bot lui-même (ordre incertain) : le
+    # portefeuille ne la renvoie pas.
+    notified: bool = False
+    # Du nouveau pour ce bot (voir CycleReport.news).
+    news: bool = False
+    # Raison pour laquelle un nouveau bot n'est pas lancé (même texte d'un
+    # passage à l'autre : signalée une fois).
+    note: str | None = None
 
     @property
     def new_candle(self) -> bool:
-        return self.error is None and self.action not in ("déjà traitée", "non lancé")
+        """Nouvelle bougie traitée ou événement (stop exécuté, ordre retrouvé) :
+        une ligne dans passages.csv, et un résumé s'il s'est passé quelque
+        chose (ordre, stop, arrêt). Un bot arrêté qui revoit la même bougie
+        n'a rien de nouveau."""
+        return self.news and self.error is None
 
 
 @dataclass
@@ -193,6 +212,11 @@ class PortfolioReport:
         return [o for o in self.outcomes if o.error]
 
     @property
+    def waiting(self) -> list[BotOutcome]:
+        """Nouveaux bots qui n'ont pas pu démarrer (réel)."""
+        return [o for o in self.outcomes if o.action == NOT_STARTED]
+
+    @property
     def new_candle(self) -> bool:
         return any(o.new_candle for o in self.outcomes)
 
@@ -200,14 +224,18 @@ class PortfolioReport:
 class Portfolio:
     """Fait tourner les bots d'un portefeuille l'un après l'autre."""
 
-    def __init__(self, cfg: PortfolioConfig, traders: list[Trader], notifier: Notifier | None = None) -> None:
+    def __init__(self, cfg: PortfolioConfig, traders: list[Trader], notifier: Notifier | None = None,
+                 unavailable: dict[str, str] | None = None) -> None:
         self.cfg = cfg
         self.traders = traders
+        # Bots impossibles à préparer (marché introuvable...) : symbole -> erreur.
+        self.unavailable = unavailable or {}
         self.notifier = notifier or Notifier()
         self.dir = Path(cfg.state_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.passages_path = self.dir / "passages.csv"
         self.errors_path = self.dir / "erreurs.json"
+        self.marker = self.dir / PASS_MARKER
 
     @property
     def tag(self) -> str:
@@ -218,48 +246,94 @@ class Portfolio:
         with file_lock(self.dir / "portefeuille.lock", f"le portefeuille {self.dir}"):
             yield
 
-    def check_new_capital(self) -> None:
-        """En réel : les bots qui démarrent ont-ils de quoi le faire sur le compte ?"""
-        if self.cfg.mode != "live":
-            return
-        new = [t for t in self.traders if not t.store.exists()]
-        if not new:
-            return
-        reserved = sum(t.store.load().cash for t in self.traders if t.store.exists())
-        needed = reserved + sum(t.cfg.capital for t in new)
-        free = new[0].broker.free_quote() or 0.0
-        if free + 1e-9 < needed:
-            names = ", ".join(t.cfg.exchange.symbol for t in new)
-            raise RuntimeError(
-                f"Liquidités insuffisantes pour démarrer {names} : {needed:,.2f} {self.cfg.quote} nécessaires "
-                f"(parts des nouveaux bots + liquidités des bots déjà lancés), {free:,.2f} disponibles"
-            )
+    def _start_refused(self, trader: Trader, outcomes: dict[str, BotOutcome]) -> tuple[str, str] | None:
+        """En réel, un nouveau bot démarre-t-il ? Il lui faut sa part entière
+        parmi les liquidités libres du compte qui n'appartiennent à aucun bot
+        déjà lancé, et des grands livres sûrs : aucun ordre en suspens, aucun
+        bot lancé en erreur à ce passage alors qu'il détient une position ou
+        un stop (un stop exécuté pourrait ne pas y être enregistré ; un bot
+        en erreur qui n'a que des liquidités ne bloque personne). None : il
+        démarre ; sinon (raison, détail).
+
+        Les liquidités sont vérifiées avant les doutes : un bot qui attend un
+        dépôt garde la même raison quand un autre bot a une erreur passagère
+        (sinon chaque panne de l'autre le ferait signaler à nouveau)."""
+        reserved, doubt = 0.0, None
+        for b in self.cfg.bots:
+            symbol = b.exchange.symbol
+            if symbol == trader.cfg.exchange.symbol:
+                continue
+            try:
+                state = _ledger(b)
+            except Exception:
+                return f"état de {symbol} illisible : liquidités du compte incertaines", ""
+            if state is None:
+                continue
+            if doubt is None and state.pending:
+                doubt = f"ordre en suspens chez {symbol} : liquidités du compte incertaines"
+            elif (doubt is None and outcomes[symbol].error
+                  and (state.qty > 0 or state.stop_order_id or state.stop_client_id)):
+                doubt = f"{symbol} en erreur : ses liquidités ne sont peut-être pas à jour"
+            reserved += state.cash
+        try:
+            free = trader.broker.free_quote() or 0.0
+        except Exception:
+            if doubt:  # plateforme injoignable : les bots lancés sont sans doute en erreur aussi
+                return doubt, ""
+            raise
+        capital, quote = trader.cfg.capital, self.cfg.quote
+        if free - reserved + 1e-9 < capital:
+            return (f"liquidités insuffisantes pour sa part de {capital:,.2f} {quote}",
+                    f"{max(free - reserved, 0.0):,.2f} {quote} libres sur le compte, hors des liquidités des bots lancés")
+        return (doubt, "") if doubt else None
 
     def run_once(self, now: datetime | None = None) -> PortfolioReport:
         now = now or datetime.now(timezone.utc)
-        outcomes: list[BotOutcome] = []
+        traders = {t.cfg.exchange.symbol: t for t in self.traders}
+        outcomes = {b.exchange.symbol: BotOutcome(b.exchange.symbol) for b in self.cfg.bots}
         with self.lock():
-            self.check_new_capital()
-            for trader in self.traders:
-                out = BotOutcome(trader.cfg.exchange.symbol)
-                outcomes.append(out)
-                try:
-                    rep = trader.run_cycle(now)
-                    out.action, out.candle, out.equity, out.messages = rep.action, rep.candle, rep.equity, rep.messages
-                except OrderUncertain as exc:  # déjà signalé par le bot ; ses sécurités restent actives
-                    out.action, out.error = "ordre en suspens", str(exc)
-                except Exception as exc:  # un bot en panne n'arrête pas les autres
-                    out.action, out.error = "erreur", f"{type(exc).__name__}: {exc}"
-                    log.exception("%s : erreur pendant le cycle", out.symbol)
-                if out.equity is None:
-                    try:
-                        out.equity = trader.last_equity()
-                    except Exception:  # état illisible : le résumé l'indiquera par un tiret
-                        out.equity = None
-        report = PortfolioReport(outcomes)
+            new: list[Trader] = []
+            for b in self.cfg.bots:
+                out = outcomes[b.exchange.symbol]
+                trader = traders.get(out.symbol)
+                if trader is None:
+                    # Même texte à chaque passage : l'erreur n'est signalée qu'une fois.
+                    out.action, out.error = "erreur", self.unavailable.get(out.symbol, "bot non préparé")
+                    out.equity = _equity(_saved_state(b))
+                elif self.cfg.mode == "live" and not trader.store.exists():
+                    new.append(trader)  # après les bots lancés, dont les grands livres seront à jour
+                else:
+                    self._run_bot(trader, out, now)
+            for trader in new:  # un à un : chacun réduit les liquidités libres du suivant
+                self._run_bot(trader, outcomes[trader.cfg.exchange.symbol], now, outcomes)
+        report = PortfolioReport(list(outcomes.values()))
         self._log(report, now)
         self._notify(report)
         return report
+
+    def _run_bot(self, trader: Trader, out: BotOutcome, now: datetime,
+                 outcomes: dict[str, BotOutcome] | None = None) -> None:
+        """Un bot ; `outcomes` : nouveau bot, qui ne démarre que si _start_refused le permet."""
+        try:
+            refused = self._start_refused(trader, outcomes) if outcomes is not None else None
+            if refused:
+                out.action, out.note = NOT_STARTED, refused[0]
+                out.messages = [refused[1]] if refused[1] else []
+                log.warning("%s non lancé : %s%s", out.symbol, refused[0], f" ({refused[1]})" if refused[1] else "")
+                return
+            rep = trader.run_cycle(now)
+            out.action, out.candle, out.equity, out.messages = rep.action, rep.candle, rep.equity, rep.messages
+            out.news = rep.news
+        except OrderUncertain as exc:  # déjà signalé par le bot ; ses sécurités restent actives
+            out.action, out.error, out.notified = "ordre en suspens", str(exc), True
+        except Exception as exc:  # un bot en panne n'arrête pas les autres
+            out.action, out.error = "erreur", f"{type(exc).__name__}: {exc}"
+            log.exception("%s : erreur pendant le cycle", out.symbol)
+        if out.equity is None:
+            try:
+                out.equity = trader.last_equity()
+            except Exception:  # état illisible : le résumé l'indiquera par un tiret
+                out.equity = None
 
     def _log(self, report: PortfolioReport, now: datetime) -> None:
         """Une ligne par bot à chaque nouvelle bougie ou erreur (pas à chaque passage de cron)."""
@@ -276,69 +350,62 @@ class Portfolio:
                             "" if o.equity is None else f"{o.equity:.2f}", o.error or ""])
 
     def _notify(self, report: PortfolioReport) -> None:
-        # Erreurs : signalées une fois, puis le retour à la normale (cron
-        # relance le portefeuille toutes les 15 minutes : pas de rafale).
-        try:
-            previous = json.loads(self.errors_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            previous = {}
-        current = {o.symbol: o.error for o in report.outcomes if o.error}
-        for symbol, error in current.items():
-            if previous.get(symbol) != error and not error.startswith("ordre"):
-                self.notifier.send(f"{self.tag} {symbol} : erreur pendant le cycle : {error}", logging.ERROR)
-        for symbol in previous:
-            if symbol not in current:
+        # Erreurs et bots non lancés : signalés une fois, puis le retour à la
+        # normale (cron relance le portefeuille toutes les 15 minutes : pas de rafale).
+        previous = last_problems(self.cfg)
+        current = {o.symbol: o.error if o.error else f"{NOT_STARTED} : {o.note}"
+                   for o in report.outcomes if o.error or o.action == NOT_STARTED}
+        for o in report.outcomes:
+            if o.symbol not in current or previous.get(o.symbol) == current[o.symbol] or o.notified:
+                continue
+            if o.error:
+                self.notifier.send(f"{self.tag} {o.symbol} : erreur pendant le cycle : {o.error}", logging.ERROR)
+            else:
+                detail = "".join(f" ({m})" for m in o.messages)
+                self.notifier.send(f"{self.tag} {o.symbol} {current[o.symbol]}{detail}", logging.WARNING)
+        for symbol, text in previous.items():
+            # Un bot qui finit par démarrer l'annonce lui-même (« Bot initialisé... »).
+            if symbol not in current and not text.startswith(NOT_STARTED):
                 self.notifier.send(f"{self.tag} {symbol} : cycle rétabli")
         try:
             self.errors_path.write_text(json.dumps(current, ensure_ascii=False), encoding="utf-8")
         except OSError as exc:
             log.warning("Écriture de %s impossible : %s", self.errors_path, exc)
-        trading = any(o.action not in ("aucune", "déjà traitée", "non lancé") and not o.error
-                      for o in report.outcomes)
+        trading = any(o.new_candle and o.action not in ("aucune", "déjà traitée") for o in report.outcomes)
         if report.new_candle and (self.cfg.notify.heartbeat or trading):
             self.notifier.send(summary_text(self.cfg, report))
 
     def run_scheduled(self, now: datetime | None = None) -> PortfolioReport | None:
         """Un passage lancé par le planificateur (cron, systemd, launchd...).
 
-        Une erreur qui empêche tout le passage (verrou pris, liquidités
-        insuffisantes...) n'est signalée qu'une fois, pas tous les quarts
-        d'heure, puis le retour à la normale. None : passage en échec."""
-        marker = self.dir / "erreur-passage.txt"
+        Une erreur qui empêche tout le passage (passage précédent pas encore
+        fini...) n'est signalée qu'une fois, pas tous les quarts d'heure,
+        puis le retour à la normale. None : passage en échec."""
         try:
             report = self.run_once(now)
         except Exception as exc:
             log.exception("Passage du portefeuille en échec")
-            text = f"{type(exc).__name__}: {exc}"
-            try:
-                previous = marker.read_text(encoding="utf-8")
-            except OSError:
-                previous = ""
-            if text != previous:
-                self.notifier.send(f"{self.tag} Passage en échec : {exc}", logging.ERROR)
-                try:
-                    marker.write_text(text, encoding="utf-8")
-                except OSError as err:
-                    log.warning("Écriture de %s impossible : %s", marker, err)
+            pass_failed(self.cfg, self.notifier, exc)
             return None
-        if marker.exists():
-            marker.unlink(missing_ok=True)
-            self.notifier.send(f"{self.tag} Passage rétabli")
+        notify_once(self.notifier, self.marker, None, recovered=f"{self.tag} Passage rétabli")
         return report
 
     def run_forever(self) -> None:
-        self.notifier.send(f"{self.tag} Démarrage : {len(self.traders)} bots ({self.cfg.timeframe})")
+        # Échec au démarrage déjà signalé (service relancé) : le message de
+        # démarrage tient lieu de rétablissement.
+        self.marker.unlink(missing_ok=True)
+        self.notifier.send(f"{self.tag} Démarrage : {len(self.cfg.bots)} bots ({self.cfg.timeframe})")
         failing = False
         while True:
             retry = False
             try:
                 report = self.run_once()
-                retry = bool(report.errors)
+                retry = bool(report.errors or report.waiting)  # un dépôt est vu dans les 5 minutes
                 log.info(summary_text(self.cfg, report))
                 if failing:
                     self.notifier.send(f"{self.tag} Passage rétabli")
                 failing = False
-            except Exception as exc:  # verrou pris, liquidités insuffisantes...
+            except Exception as exc:  # verrou pris...
                 retry = True
                 log.exception("Erreur pendant le passage du portefeuille")
                 if not failing:
@@ -353,13 +420,42 @@ class Portfolio:
             time.sleep(max(0.0, wait))
 
 
+def pass_failed(cfg: PortfolioConfig, notifier: Notifier, exc: BaseException) -> None:
+    """Aucun bot n'a pu tourner (démarrage impossible, verrou pris...) :
+    signalé une fois tant que l'erreur ne change pas, puis « Passage rétabli »
+    au premier passage réussi (Portfolio.run_scheduled)."""
+    notify_once(notifier, Path(cfg.state_dir) / PASS_MARKER, f"{type(exc).__name__}: {exc}",
+                f"[{cfg.mode}] Portefeuille Passage en échec : {exc}")
+
+
+def last_problems(cfg: PortfolioConfig) -> dict[str, str]:
+    """Erreurs et bots non lancés au dernier passage (erreurs.json), par bot."""
+    try:
+        data = json.loads((Path(cfg.state_dir) / "erreurs.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
 def build_portfolio(cfg: PortfolioConfig, exchange=None, notifier: Notifier | None = None) -> Portfolio:
-    """Les bots du portefeuille, sur une seule connexion à la plateforme."""
+    """Les bots du portefeuille, sur une seule connexion à la plateforme.
+
+    Clés manquantes ou plateforme injoignable : rien ne peut tourner, l'erreur
+    remonte. Un bot impossible à préparer (paire retirée ou renommée par la
+    plateforme, faute de frappe) est mis de côté : les autres tournent, et
+    son erreur figure dans chaque passage."""
     notifier = notifier or Notifier(cfg.notify.telegram)
     exchange = exchange if exchange is not None else connect(cfg.bots[0])
-    traders = [Trader(b, build_broker(b, exchange), b.build_strategy(), StateStore(b.state_dir), notifier)
-               for b in cfg.bots]
-    return Portfolio(cfg, traders, notifier)
+    if cfg.mode == "live":
+        with_retry(exchange.load_markets, "chargement des marchés")
+    traders, unavailable = [], {}
+    for b in cfg.bots:
+        try:
+            traders.append(Trader(b, build_broker(b, exchange), b.build_strategy(), StateStore(b.state_dir), notifier))
+        except Exception as exc:
+            log.exception("%s : bot impossible à préparer", b.exchange.symbol)
+            unavailable[b.exchange.symbol] = f"{type(exc).__name__}: {exc}"
+    return Portfolio(cfg, traders, notifier, unavailable)
 
 
 # --------------------------------------------------------------------------- #
@@ -370,30 +466,98 @@ def _money(v: float | None) -> str:
     return "—" if v is None else f"{v:,.2f}"
 
 
+def _ledger(b: Config) -> BotState | None:
+    """État enregistré d'un bot (None : pas encore démarré)."""
+    store = StateStore(b.state_dir)
+    return store.load() if store.exists() else None
+
+
+def _saved_state(b: Config) -> BotState | None:
+    """Comme _ledger, mais None aussi pour un état illisible."""
+    try:
+        return _ledger(b)
+    except Exception:
+        return None
+
+
+def start_capital(b: Config, state: BotState | None) -> float:
+    """Part de départ d'un bot : celle enregistrée à son démarrage (le bot ne
+    lit `capital` qu'à ce moment-là : une part modifiée ensuite dans
+    portefeuille.yaml est ignorée), sinon celle de la configuration."""
+    return state.initial_capital if state is not None and state.initial_capital > 0 else b.capital
+
+
+def start_capitals(cfg: PortfolioConfig) -> dict[str, float]:
+    """Part de départ de chaque bot (voir start_capital)."""
+    return {b.exchange.symbol: start_capital(b, _saved_state(b)) for b in cfg.bots}
+
+
+def capital_note(b: Config, state: BotState, source: str) -> str | None:
+    """Avertissement si le capital de la configuration (fichier `source`)
+    n'est plus celui du démarrage du bot (portefeuille ou bot seul)."""
+    if state.initial_capital <= 0 or abs(b.capital - state.initial_capital) < 0.005:
+        return None
+    return (f"Attention : {source} indique {b.capital:,.2f} {b.quote}, mais le bot a démarré avec "
+            f"{state.initial_capital:,.2f} : un capital modifié après le démarrage est ignoré.")
+
+
+def _total_line(cfg: PortfolioConfig, total: float, start: float) -> str:
+    return f"Total : {total:,.2f} {cfg.quote} (départ {start:,.2f}, {total / start - 1:+.2%})"
+
+
+def _equity(s: BotState | None) -> float | None:
+    """Capital à la clôture de la dernière bougie traitée (None : inconnu)."""
+    if s is None:
+        return None
+    if s.last_price is None:
+        return s.cash if s.qty == 0 else None
+    return s.equity(s.last_price)
+
+
 def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
     lines = [f"[{cfg.mode}] Portefeuille de {len(report.outcomes)} bots"]
+    bots = {b.exchange.symbol: b for b in cfg.bots}
+    # Un bot pas encore démarré compte pour sa part, au départ comme à l'arrivée.
+    total, start, complete = 0.0, 0.0, True
     for o in report.outcomes:
-        extra = f" — {o.error}" if o.error else ""
-        lines.append(f"• {o.symbol} : {o.action}, capital {_money(o.equity)} {cfg.quote}{extra}")
-    total = report.total_equity
-    if total is not None:
-        lines.append(f"Total : {total:,.2f} {cfg.quote} (départ {cfg.total_capital:,.2f}, "
-                     f"{total / cfg.total_capital - 1:+.2%})")
+        if o.action == NOT_STARTED:
+            lines.append(f"• {o.symbol} : {NOT_STARTED} — {o.note}")
+        else:
+            extra = f" — {o.error}" if o.error else ""
+            lines.append(f"• {o.symbol} : {o.action}, capital {_money(o.equity)} {cfg.quote}{extra}")
+        b = bots[o.symbol]
+        try:
+            state = _ledger(b)
+        except Exception:  # état illisible
+            complete = False
+            continue
+        if state is not None and o.equity is None:
+            complete = False
+        elif state is None:
+            total, start = total + b.capital, start + b.capital
+        else:
+            total, start = total + o.equity, start + start_capital(b, state)
+    if complete and start > 0:
+        lines.append(_total_line(cfg, total, start))
     return "\n".join(lines)
 
 
 def status_lines(cfg: PortfolioConfig) -> list[str]:
     """État de chaque bot, lu dans son dossier (aucun accès à la plateforme)."""
     lines = [f"Portefeuille [{cfg.mode}] : {len(cfg.bots)} bots, état dans {cfg.state_dir}"]
-    total, complete = 0.0, True
+    problems = last_problems(cfg)
+    total, start, complete = 0.0, 0.0, True
     for b in cfg.bots:
         store = StateStore(b.state_dir)
         if not store.exists():
-            lines.append(f"• {b.exchange.symbol} : pas encore démarré (part {b.capital:,.2f} {b.quote})")
-            total += b.capital
+            why = problems.get(b.exchange.symbol)
+            lines.append(f"• {b.exchange.symbol} : pas encore démarré (part {b.capital:,.2f} {b.quote})"
+                         + (f" — {why}" if why else ""))
+            total, start = total + b.capital, start + b.capital
             continue
         s = store.load()
-        equity = s.equity(s.last_price) if s.last_price is not None else (s.cash if s.qty == 0 else None)
+        equity = _equity(s)
+        start += start_capital(b, s)
         if equity is None:
             complete = False
         else:
@@ -408,9 +572,11 @@ def status_lines(cfg: PortfolioConfig) -> list[str]:
         if s.halted:
             line += f", ARRÊTÉ : {s.halt_reason}"
         lines.append(line)
+        note = capital_note(b, s, cfg.path.name)
+        if note:
+            lines.append(f"  {note}")
     if complete:
-        lines.append(f"Total : {total:,.2f} {cfg.quote} (départ {cfg.total_capital:,.2f}, "
-                     f"{total / cfg.total_capital - 1:+.2%})")
+        lines.append(_total_line(cfg, total, start))
     return lines
 
 
