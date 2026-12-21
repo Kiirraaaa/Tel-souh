@@ -624,6 +624,12 @@ def size_baskets(res: VintageResult, n: int, cfg: UniverseConfig) -> dict[str, P
     """Les paniers des `n` premières cryptos du départ : le bot à parts
     égales, le bot à l'inverse de la volatilité, l'achat-conservation."""
     coins = top_coins(res, n)
+    if not coins:
+        # Aucune des `n` premières n'est encore cotée au départ (pas
+        # remplacées, règle 5) : le capital reste en liquidités.
+        idx = pd.date_range(res.date, res.end, freq="D")
+        cash = Portfolio(pd.Series(float(cfg.starting_cash), index=idx, name="equity"), pd.DataFrame(), 0.0)
+        return {EQUAL_SHARES: cash, INVERSE_VOL: cash, BUY_HOLD: cash}
     cost = cfg.costs.fee_rate + cfg.costs.slippage
     curves = {c.name: c.runs[0].equity for c in coins}
     common = dict(trade_cost={k: cost for k in curves}, charge_initial=False)

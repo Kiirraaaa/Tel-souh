@@ -58,6 +58,31 @@ def test_top_n_follows_the_vintage_ranking_without_replacing_unlisted_coins(tmp_
     assert [c.name for c in U.top_coins(res, 20)] == ["AAA", "BBB", "DDD"]
 
 
+def test_study_runs_when_the_first_ranked_coin_is_already_gone(tmp_path):
+    """La 1re du classement n'est plus cotée au départ : pas remplacée, le
+    panier N = 1 reste en liquidités (et la commande ne plante pas)."""
+    data = {"CCCUSDT": coin(400, 3, "2020-01-01").loc[:"2020-10-31"], "AAAUSDT": coin(900, 1, "2020-01-01"),
+            "BBBUSDT": coin(900, 2, "2020-01-01", price=10.0)}
+    for sym, df in data.items():
+        save_csv(df, tmp_path / f"{sym}-1d.csv")
+    cfg = U.UniverseConfig(
+        strategies=[Candidate("donchian", {"entry": 20, "exit": 10})],
+        costs=Costs(fee_rate=0.008, slippage=0.0005), limits=RiskLimits(min_order_value=10.0),
+        vintages=[pd.Timestamp("2021-01-01", tz="UTC")], data_dir=tmp_path, basket_sizes=[1, 2, 3],
+    )
+    chosen = [{"symbol": s, "volume": float(100 - k)} for k, s in enumerate(data)]
+    results = [U.run_vintage(v, chosen, cfg, data["AAAUSDT"].index[-1]) for v in cfg.vintages]
+    study = U.size_study(results, cfg)
+    assert study.names[1] == [[]] and study.names[2] == [["AAA"]]
+    for name in (*U.WEIGHTINGS, U.BUY_HOLD):
+        assert study.stats[(name, 1)][0]["sharpe"] == 0.0 and study.stats[(name, 1)][0]["cagr"] == 0.0
+    assert "N = 1" in U.text_summary(results, cfg, study)
+    from tradebot.universe_report import render_universe
+
+    page = render_universe(results, cfg, study)
+    assert "<h2>Combien de cryptos ?</h2>" in page and not re.search(r"\bnan\b", page, re.IGNORECASE)
+
+
 def test_full_size_basket_is_the_existing_bot_basket(tmp_path):
     """Avec toutes les cryptos, les parts égales et l'achat-conservation de
     l'étude sont exactement les paniers déjà montrés (rien de recalculé
