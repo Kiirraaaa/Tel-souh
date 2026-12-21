@@ -1,8 +1,12 @@
 """Portefeuille et bot seul en marche : pannes au démarrage, nouveaux bots,
 notifications envoyées une seule fois, parts de départ."""
 
+import json
 import logging
+import time
+from datetime import datetime, timezone
 
+import ccxt
 import pandas as pd
 import pytest
 
@@ -225,3 +229,132 @@ def test_a_halt_for_an_uncertain_order_is_notified_once(tmp_path):
             trader.run_cycle(later)
     assert trader.store.load().halted
     assert len(trader.notifier.texts("BOT ARRÊTÉ", logging.ERROR)) == 1
+
+
+# --------------------------------------------------------------------------- #
+# Pannes au démarrage
+# --------------------------------------------------------------------------- #
+
+def without(ex, symbol):
+    """La plateforme ne propose plus `symbol` (paire retirée ou renommée)."""
+    real = ex.load_markets
+
+    def load_markets():
+        markets = real()
+        markets.pop(symbol, None)
+        return markets
+
+    ex.load_markets = load_markets
+    return real
+
+
+def test_a_bot_whose_market_is_gone_does_not_stop_the_others(tmp_path):
+    ex, btc = market()
+    path = write(tmp_path)
+    cfg, pf = portfolio(path, ex)
+    k = WARMUP + 30
+    run(pf, ex, btc, WARMUP - 1, k)
+    eth_equity = pf.traders[1].last_equity()
+    real = without(ex, "ETH/USD")
+    notifier = Recorder()
+    cfg, pf = portfolio(path, ex, notifier)  # passage suivant de cron : nouvelle connexion
+    assert [t.cfg.exchange.symbol for t in pf.traders] == ["BTC/USD"]
+    reports = run(pf, ex, btc, k, k + 3, scheduled=True)
+    for i, rep in enumerate(reports, start=k):
+        btc_out, eth_out = rep.outcomes
+        assert btc_out.error is None and btc_out.candle == btc.index[i].isoformat()
+        assert eth_out.action == "erreur" and eth_out.equity == pytest.approx(eth_equity)
+    assert {r.outcomes[1].error for r in reports} == {"ValueError: ETH/USD n'existe pas sur virtuel"}
+    assert len(notifier.texts("ETH/USD : erreur pendant le cycle", logging.ERROR)) == 1
+    assert pf.traders[0].store.load().last_candle == btc.index[k + 2].isoformat()
+    # La paire revient : le bot reprend, et son rétablissement est signalé.
+    ex.load_markets = real
+    cfg, pf = portfolio(path, ex, notifier)
+    rep = run(pf, ex, btc, k + 3, k + 4, scheduled=True)[0]
+    assert not rep.errors and notifier.texts("ETH/USD : cycle rétabli")
+    assert json.loads((pf.dir / "erreurs.json").read_text(encoding="utf-8")) == {}
+
+
+def market_until_today(n=150):
+    """Bougies jusqu'à aujourd'hui : pour la ligne de commande, qui lit l'horloge."""
+    today = pd.Timestamp.now(tz="UTC").normalize()
+    start = (today - pd.Timedelta(days=n - 1)).strftime("%Y-%m-%d")
+    candles = {"BTC/USD": make_candles(n, seed=1, start=start), "ETH/USD": make_candles(n, seed=2, price=50.0, start=start)}
+    ex = VirtualExchange(candles, "1d", cash=10_000.0, fee_rate=0.001, slippage=0.0, min_cost=5.0, min_amount=1e-6,
+                         kraken_like=True)
+    ex.set_time(datetime.now(timezone.utc))
+    return ex
+
+
+@pytest.fixture
+def cli_env(monkeypatch):
+    """Ligne de commande en réel, sans clés ni confirmation, notifications enregistrées."""
+    for name in ("TRADEBOT_CONFIRM_LIVE", "TRADEBOT_API_KEY", "TRADEBOT_API_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    notifier = Recorder()
+    monkeypatch.setattr("tradebot.notify.Notifier", lambda telegram=False: notifier)
+    return notifier
+
+
+def test_a_portfolio_that_cannot_start_is_logged_and_reported_once(tmp_path, monkeypatch, cli_env):
+    from tradebot.cli import main
+
+    notifier = cli_env
+    path = str(write(tmp_path))
+    args = ["portfolio", "run", "--config", path, "--once"]
+    state = tmp_path / "etat"
+    assert main(args) == 1 and main(args) == 1  # confirmation du mode réel absente
+    failures = notifier.texts("Passage en échec", logging.ERROR)
+    assert len(failures) == 1 and "TRADEBOT_CONFIRM_LIVE" in failures[0]
+    log = (state / "portefeuille.log").read_text(encoding="utf-8")
+    assert "Démarrage du portefeuille impossible" in log and "TRADEBOT_CONFIRM_LIVE" in log
+    assert (state / "erreur-passage.txt").exists()
+    monkeypatch.setenv("TRADEBOT_CONFIRM_LIVE", "oui")
+    assert main(args) == 1 and main(args) == 1  # clés API absentes : autre erreur, signalée une fois
+    failures = notifier.texts("Passage en échec", logging.ERROR)
+    assert len(failures) == 2 and "Clés API manquantes" in failures[1]
+    assert not notifier.texts("Passage rétabli")
+    ex = market_until_today()
+    monkeypatch.setattr("tradebot.portfolio.connect", lambda cfg: ex)
+    assert main(args) == 0
+    assert len(notifier.texts("Passage rétabli")) == 1
+    assert not (state / "erreur-passage.txt").exists()
+
+
+SINGLE = """
+mode: live
+capital: 1000
+exchange: {id: virtuel, symbol: BTC/USD, timeframe: 1d}
+strategy: {name: buy_hold}
+risk: {max_drawdown_halt: 1.0}
+state_dir: state
+"""
+
+
+def test_single_bot_errors_are_logged_and_reported_once(tmp_path, monkeypatch, cli_env):
+    from tradebot.cli import main
+
+    notifier = cli_env
+    path = tmp_path / "config.yaml"
+    path.write_text(SINGLE, encoding="utf-8")
+    args = ["run", "--config", str(path), "--once"]
+    assert main(args) == 1 and main(args) == 1  # démarrage impossible : confirmation absente
+    assert len(notifier.texts("Démarrage impossible", logging.ERROR)) == 1
+    log = (tmp_path / "state" / "bot.log").read_text(encoding="utf-8")
+    assert "Démarrage du bot impossible" in log and "TRADEBOT_CONFIRM_LIVE" in log
+    monkeypatch.setenv("TRADEBOT_CONFIRM_LIVE", "oui")
+    ex = market_until_today()
+    monkeypatch.setattr("tradebot.broker.connect", lambda cfg: ex)
+    real = ex.fetch_ohlcv
+
+    def broken(*a, **k):
+        raise ccxt.ExchangeError("bougies indisponibles")
+
+    ex.fetch_ohlcv = broken
+    assert main(args) == 2 and main(args) == 2  # erreur pendant le cycle, deux passages de cron
+    assert len(notifier.texts("Erreur pendant le cycle", logging.ERROR)) == 1
+    ex.fetch_ohlcv = real
+    assert main(args) == 0 and main(args) == 0
+    assert len(notifier.texts("Cycle rétabli")) == 1
+    assert not (tmp_path / "state" / "erreur-cycle.txt").exists()

@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from pathlib import Path
 
 import requests
 
@@ -72,6 +73,32 @@ def _refusal(resp) -> str | None:
     detail = data.get("description") if isinstance(data, dict) else None
     return (f"refusée par Telegram (HTTP {resp.status_code}, {detail or resp.reason or 'sans détail'}) ; "
             "vérifiez TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID")
+
+
+def notify_once(notifier: Notifier, marker: Path, error: str | None, message: str = "",
+                recovered: str = "") -> None:
+    """Erreur qui dure : signalée une fois, puis son rétablissement.
+
+    Cron relance le bot tous les quarts d'heure : sans cela, la même erreur
+    partirait à chaque passage. Le fichier témoin `marker` garde le texte de
+    la dernière erreur signalée. `error` : ce texte (un texte différent est
+    signalé à nouveau), ou None quand tout s'est bien passé : `recovered` est
+    alors envoyé si une erreur avait été signalée."""
+    if error is None:
+        if marker.exists():
+            marker.unlink(missing_ok=True)
+            notifier.send(recovered)
+        return
+    try:
+        previous = marker.read_text(encoding="utf-8")
+    except OSError:
+        previous = ""
+    if error != previous:
+        notifier.send(message, logging.ERROR)
+        try:
+            marker.write_text(error, encoding="utf-8")
+        except OSError as exc:
+            log.warning("Écriture de %s impossible : %s", marker, exc)
 
 
 class NullNotifier(Notifier):

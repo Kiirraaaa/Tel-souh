@@ -288,40 +288,54 @@ def cmd_simulate(args) -> int:
     return 0
 
 
-def _trader(args):
+def _trader(cfg: Config, notifier):
     from .broker import build_broker
     from .live import Trader
-    from .notify import Notifier
     from .state import StateStore
 
-    cfg = load_config(args.config)
-    setup_logging(cfg.state_path / "bot.log", args.verbose)
     if cfg.mode == "live" and not live_confirmed():
         raise RuntimeError(
             f"Mode réel demandé : définissez {LIVE_CONFIRM_ENV}=oui pour confirmer que de l'argent réel sera engagé."
         )
     broker = build_broker(cfg)
-    return Trader(cfg, broker, cfg.build_strategy(), StateStore(cfg.state_dir), Notifier(cfg.notify.telegram))
+    return Trader(cfg, broker, cfg.build_strategy(), StateStore(cfg.state_dir), notifier)
+
+
+# Témoin d'une erreur du bot déjà signalée (voir notify_once), dans son dossier d'état.
+CYCLE_MARKER = "erreur-cycle.txt"
 
 
 def cmd_run(args) -> int:
     from .broker import OrderUncertain
+    from .notify import Notifier, notify_once
 
-    trader = _trader(args)
+    cfg = load_config(args.config)
+    setup_logging(cfg.state_path / "bot.log", args.verbose)
+    notifier = Notifier(cfg.notify.telegram)
+    tag = f"[{cfg.mode}] {cfg.exchange.symbol}"
+    # Mode cron : une erreur doit laisser une trace (bot.log, Telegram) et un
+    # code de sortie non nul ; tant qu'elle dure, elle n'est signalée qu'une fois.
+    marker = cfg.state_path / CYCLE_MARKER
+    try:
+        trader = _trader(cfg, notifier)
+    except Exception as exc:  # clés manquantes, plateforme injoignable, paire inconnue...
+        log.exception("Démarrage du bot impossible")
+        notify_once(notifier, marker, f"{type(exc).__name__}: {exc}", f"{tag} Démarrage impossible : {exc}")
+        raise
     if args.once:
         try:
             report = trader.run_cycle()
         except Exception as exc:
-            # Mode cron : l'erreur doit laisser une trace (bot.log, Telegram)
-            # et un code de sortie non nul.
             log.exception("Cycle en échec")
             if not isinstance(exc, OrderUncertain):  # déjà signalé par le bot
-                trader.notifier.send(f"{trader.tag} Erreur pendant le cycle : {exc}", logging.ERROR)
+                notify_once(notifier, marker, f"{type(exc).__name__}: {exc}", f"{tag} Erreur pendant le cycle : {exc}")
             return 2
+        notify_once(notifier, marker, None, recovered=f"{tag} Cycle rétabli")
         print(f"Bougie {report.candle} — action : {report.action}")
         for m in report.messages:
             print(" ", m)
         return 0
+    marker.unlink(missing_ok=True)  # le message de démarrage tient lieu de rétablissement
     trader.run_forever()
     return 1
 
@@ -504,15 +518,22 @@ def cmd_portfolio(args) -> int:
             raise ValueError(f"--symbol : un des bots du portefeuille ({', '.join(b.exchange.symbol for b in pcfg.bots)})")
         return _reset_halt(bot, args)
 
-    from .portfolio import build_portfolio, summary_text
+    from .notify import Notifier
+    from .portfolio import build_portfolio, pass_failed, summary_text
 
     pcfg.state_dir.mkdir(parents=True, exist_ok=True)
     setup_logging(pcfg.state_dir / "portefeuille.log", args.verbose)
-    if pcfg.mode == "live" and not live_confirmed():
-        raise RuntimeError(
-            f"Mode réel demandé : définissez {LIVE_CONFIRM_ENV}=oui pour confirmer que de l'argent réel sera engagé."
-        )
-    portfolio = build_portfolio(pcfg)
+    notifier = Notifier(pcfg.notify.telegram)
+    try:
+        if pcfg.mode == "live" and not live_confirmed():
+            raise RuntimeError(
+                f"Mode réel demandé : définissez {LIVE_CONFIRM_ENV}=oui pour confirmer que de l'argent réel sera engagé."
+            )
+        portfolio = build_portfolio(pcfg, notifier=notifier)
+    except Exception as exc:  # clés manquantes, plateforme injoignable... : aucun bot ne tourne
+        log.exception("Démarrage du portefeuille impossible")
+        pass_failed(pcfg, notifier, exc)
+        raise
     if args.once:
         report = portfolio.run_scheduled()
         if report is None:

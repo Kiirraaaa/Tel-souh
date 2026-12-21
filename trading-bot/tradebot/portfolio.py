@@ -33,12 +33,12 @@ from typing import Any, Iterator
 import yaml
 
 from .backtest import Costs
-from .broker import OrderUncertain, build_broker, connect, stop_support
+from .broker import OrderUncertain, build_broker, connect, stop_support, with_retry
 from .config import Config, ExchangeConfig, NotifyConfig, StrategyConfig, _section
 from .live import Trader, seconds_until_next_close
-from .notify import Notifier
+from .notify import Notifier, notify_once
 from .risk import RiskLimits
-from .state import StateStore, file_lock
+from .state import BotState, StateStore, file_lock
 
 log = logging.getLogger("tradebot")
 
@@ -47,6 +47,8 @@ BOT_KEYS = {"symbol", "capital", "strategy", "risk", "costs"}
 DEFAULT_KEYS = {"strategy", "risk", "costs"}
 # Après une erreur, nouvel essai au bout de 5 minutes (pas à la bougie suivante).
 RETRY_SECONDS = 300
+# Témoin d'un passage impossible déjà signalé (voir notify_once).
+PASS_MARKER = "erreur-passage.txt"
 
 
 # --------------------------------------------------------------------------- #
@@ -208,14 +210,18 @@ class PortfolioReport:
 class Portfolio:
     """Fait tourner les bots d'un portefeuille l'un après l'autre."""
 
-    def __init__(self, cfg: PortfolioConfig, traders: list[Trader], notifier: Notifier | None = None) -> None:
+    def __init__(self, cfg: PortfolioConfig, traders: list[Trader], notifier: Notifier | None = None,
+                 unavailable: dict[str, str] | None = None) -> None:
         self.cfg = cfg
         self.traders = traders
+        # Bots impossibles à préparer (marché introuvable...) : symbole -> erreur.
+        self.unavailable = unavailable or {}
         self.notifier = notifier or Notifier()
         self.dir = Path(cfg.state_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.passages_path = self.dir / "passages.csv"
         self.errors_path = self.dir / "erreurs.json"
+        self.marker = self.dir / PASS_MARKER
 
     @property
     def tag(self) -> str:
@@ -246,29 +252,39 @@ class Portfolio:
     def run_once(self, now: datetime | None = None) -> PortfolioReport:
         now = now or datetime.now(timezone.utc)
         outcomes: list[BotOutcome] = []
+        traders = {t.cfg.exchange.symbol: t for t in self.traders}
         with self.lock():
             self.check_new_capital()
-            for trader in self.traders:
-                out = BotOutcome(trader.cfg.exchange.symbol)
+            for b in self.cfg.bots:
+                out = BotOutcome(b.exchange.symbol)
                 outcomes.append(out)
-                try:
-                    rep = trader.run_cycle(now)
-                    out.action, out.candle, out.equity, out.messages = rep.action, rep.candle, rep.equity, rep.messages
-                    out.news = rep.news
-                except OrderUncertain as exc:  # déjà signalé par le bot ; ses sécurités restent actives
-                    out.action, out.error, out.notified = "ordre en suspens", str(exc), True
-                except Exception as exc:  # un bot en panne n'arrête pas les autres
-                    out.action, out.error = "erreur", f"{type(exc).__name__}: {exc}"
-                    log.exception("%s : erreur pendant le cycle", out.symbol)
-                if out.equity is None:
-                    try:
-                        out.equity = trader.last_equity()
-                    except Exception:  # état illisible : le résumé l'indiquera par un tiret
-                        out.equity = None
+                trader = traders.get(out.symbol)
+                if trader is None:
+                    # Même texte à chaque passage : l'erreur n'est signalée qu'une fois.
+                    out.action, out.error = "erreur", self.unavailable.get(out.symbol, "bot non préparé")
+                    out.equity = _equity(_saved_state(b))
+                    continue
+                self._run_bot(trader, out, now)
         report = PortfolioReport(outcomes)
         self._log(report, now)
         self._notify(report)
         return report
+
+    def _run_bot(self, trader: Trader, out: BotOutcome, now: datetime) -> None:
+        try:
+            rep = trader.run_cycle(now)
+            out.action, out.candle, out.equity, out.messages = rep.action, rep.candle, rep.equity, rep.messages
+            out.news = rep.news
+        except OrderUncertain as exc:  # déjà signalé par le bot ; ses sécurités restent actives
+            out.action, out.error, out.notified = "ordre en suspens", str(exc), True
+        except Exception as exc:  # un bot en panne n'arrête pas les autres
+            out.action, out.error = "erreur", f"{type(exc).__name__}: {exc}"
+            log.exception("%s : erreur pendant le cycle", out.symbol)
+        if out.equity is None:
+            try:
+                out.equity = trader.last_equity()
+            except Exception:  # état illisible : le résumé l'indiquera par un tiret
+                out.equity = None
 
     def _log(self, report: PortfolioReport, now: datetime) -> None:
         """Une ligne par bot à chaque nouvelle bougie ou erreur (pas à chaque passage de cron)."""
@@ -312,30 +328,20 @@ class Portfolio:
         Une erreur qui empêche tout le passage (verrou pris, liquidités
         insuffisantes...) n'est signalée qu'une fois, pas tous les quarts
         d'heure, puis le retour à la normale. None : passage en échec."""
-        marker = self.dir / "erreur-passage.txt"
         try:
             report = self.run_once(now)
         except Exception as exc:
             log.exception("Passage du portefeuille en échec")
-            text = f"{type(exc).__name__}: {exc}"
-            try:
-                previous = marker.read_text(encoding="utf-8")
-            except OSError:
-                previous = ""
-            if text != previous:
-                self.notifier.send(f"{self.tag} Passage en échec : {exc}", logging.ERROR)
-                try:
-                    marker.write_text(text, encoding="utf-8")
-                except OSError as err:
-                    log.warning("Écriture de %s impossible : %s", marker, err)
+            pass_failed(self.cfg, self.notifier, exc)
             return None
-        if marker.exists():
-            marker.unlink(missing_ok=True)
-            self.notifier.send(f"{self.tag} Passage rétabli")
+        notify_once(self.notifier, self.marker, None, recovered=f"{self.tag} Passage rétabli")
         return report
 
     def run_forever(self) -> None:
-        self.notifier.send(f"{self.tag} Démarrage : {len(self.traders)} bots ({self.cfg.timeframe})")
+        # Échec au démarrage déjà signalé (service relancé) : le message de
+        # démarrage tient lieu de rétablissement.
+        self.marker.unlink(missing_ok=True)
+        self.notifier.send(f"{self.tag} Démarrage : {len(self.cfg.bots)} bots ({self.cfg.timeframe})")
         failing = False
         while True:
             retry = False
@@ -361,13 +367,33 @@ class Portfolio:
             time.sleep(max(0.0, wait))
 
 
+def pass_failed(cfg: PortfolioConfig, notifier: Notifier, exc: BaseException) -> None:
+    """Aucun bot n'a pu tourner (démarrage impossible, verrou pris...) :
+    signalé une fois tant que l'erreur ne change pas, puis « Passage rétabli »
+    au premier passage réussi (Portfolio.run_scheduled)."""
+    notify_once(notifier, Path(cfg.state_dir) / PASS_MARKER, f"{type(exc).__name__}: {exc}",
+                f"[{cfg.mode}] Portefeuille Passage en échec : {exc}")
+
+
 def build_portfolio(cfg: PortfolioConfig, exchange=None, notifier: Notifier | None = None) -> Portfolio:
-    """Les bots du portefeuille, sur une seule connexion à la plateforme."""
+    """Les bots du portefeuille, sur une seule connexion à la plateforme.
+
+    Clés manquantes ou plateforme injoignable : rien ne peut tourner, l'erreur
+    remonte. Un bot impossible à préparer (paire retirée ou renommée par la
+    plateforme, faute de frappe) est mis de côté : les autres tournent, et
+    son erreur figure dans chaque passage."""
     notifier = notifier or Notifier(cfg.notify.telegram)
     exchange = exchange if exchange is not None else connect(cfg.bots[0])
-    traders = [Trader(b, build_broker(b, exchange), b.build_strategy(), StateStore(b.state_dir), notifier)
-               for b in cfg.bots]
-    return Portfolio(cfg, traders, notifier)
+    if cfg.mode == "live":
+        with_retry(exchange.load_markets, "chargement des marchés")
+    traders, unavailable = [], {}
+    for b in cfg.bots:
+        try:
+            traders.append(Trader(b, build_broker(b, exchange), b.build_strategy(), StateStore(b.state_dir), notifier))
+        except Exception as exc:
+            log.exception("%s : bot impossible à préparer", b.exchange.symbol)
+            unavailable[b.exchange.symbol] = f"{type(exc).__name__}: {exc}"
+    return Portfolio(cfg, traders, notifier, unavailable)
 
 
 # --------------------------------------------------------------------------- #
@@ -376,6 +402,24 @@ def build_portfolio(cfg: PortfolioConfig, exchange=None, notifier: Notifier | No
 
 def _money(v: float | None) -> str:
     return "—" if v is None else f"{v:,.2f}"
+
+
+def _saved_state(b: Config) -> BotState | None:
+    """État enregistré d'un bot (None : pas encore démarré, ou illisible)."""
+    try:
+        store = StateStore(b.state_dir)
+        return store.load() if store.exists() else None
+    except Exception:
+        return None
+
+
+def _equity(s: BotState | None) -> float | None:
+    """Capital à la clôture de la dernière bougie traitée (None : inconnu)."""
+    if s is None:
+        return None
+    if s.last_price is None:
+        return s.cash if s.qty == 0 else None
+    return s.equity(s.last_price)
 
 
 def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
