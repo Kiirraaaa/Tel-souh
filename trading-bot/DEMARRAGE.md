@@ -19,7 +19,9 @@ un à deux mois, puis juger sur pièces.
 
 ## Installer
 
-`ADRESSE-DU-DEPOT` : l'adresse donnée par le bouton vert « Code ».
+`ADRESSE-DU-DEPOT` : l'adresse donnée par le bouton vert « Code ». Avec
+le ZIP, décompressez-le dans votre dossier personnel et remplacez les
+lignes `git clone` et `cd bot…` par un `cd` vers son dossier `trading-bot`.
 
 **macOS, Linux, Raspberry Pi**, dans le Terminal :
 
@@ -103,8 +105,9 @@ envoyés. Un message qui échoue est signalé dans `state/bot.log`.
   « Dernière bougie traitée ».
 * **Un stop après chaque achat** : `status` affiche la ligne « Stop ».
 * **Les ordres sont ceux du backtest** : rejouez le vrai bot sur la même
-  période (date de votre premier passage après `--from`) et comparez son
-  `trades.csv` au vôtre (même jour, même sens) :
+  période et comparez `state-verif/trades.csv` à `state/trades.csv`,
+  colonnes `candle` (même bougie) et `side` (même sens). Pour `--from`, la
+  date de la 1ʳᵉ bougie de votre bot (2ᵉ ligne de `state/equity.csv`) :
   ```bash
   .venv/bin/python -m tradebot download --source ccxt \
       --symbol BTC/USD --out data/kraken-BTCUSD-1d.csv
@@ -119,4 +122,6 @@ Seulement si tout cela est propre. Suivez pas à pas la section
 [« 6. Passage en réel »](README.md#6-passage-en-réel) du README : une **petite somme** que vous pouvez
 perdre, une clé API **sans droit de retrait**, `state_dir: state-live`, et
 un premier jour à vérifier sur le site de Kraken que l'ordre et le stop
-apparaissent. L'installateur ne touche jamais au mode réel.
+apparaissent. L'installateur ne touche jamais au mode réel : avant de
+programmer la ligne réelle de `deploy/cron.txt`, retirez son passage
+papier (`--desinstaller`), qui relancerait `config.yaml` sans confirmation.

@@ -446,6 +446,31 @@ def test_guide_demarrage_a_jour():
     assert liens and all(lien in ancres for lien in liens), liens
 
 
+def test_guide_rejeu_aligne_sur_la_premiere_bougie(tmp_path):
+    """DEMARRAGE.md : simulate --from X décide d'abord sur la bougie X. Le bot
+    papier, lui, traite d'abord la dernière bougie close à son premier
+    passage (la veille) : --from doit être cette bougie (2e ligne de
+    equity.csv), pas la date du premier passage ; on compare candle et side
+    (la colonne time du rejeu est l'heure du rejeu)."""
+    import pandas as pd
+    from conftest import make_candles
+    from tradebot.backtest import Costs
+    from tradebot.risk import RiskLimits
+    from tradebot.state import EQUITY_FIELDS, JOURNAL_FIELDS
+    from tradebot.virtual import simulate
+
+    guide = (ROOT / "DEMARRAGE.md").read_text()
+    assert "2ᵉ ligne de `state/equity.csv`" in guide and "`candle`" in guide and "`side`" in guide
+    assert "candle" in EQUITY_FIELDS and {"candle", "side"} <= set(JOURNAL_FIELDS)
+    candles = make_candles(300, seed=5)
+    debut = candles.index[200]
+    sim = simulate(candles, "buy_hold", {}, Costs(fee_rate=0.001, slippage=0.0), RiskLimits(max_drawdown_halt=1.0),
+                   tmp_path / "state-verif", capital=1000.0, start=debut)
+    lignes = (tmp_path / "state-verif" / "equity.csv").read_text().splitlines()
+    assert lignes[1].split(",")[EQUITY_FIELDS.index("candle")] == debut.isoformat()
+    assert pd.Timestamp(sim.journal["candle"].iloc[0]) == debut  # achat dès la première bougie
+
+
 # --------------------------------------------------------------------------- #
 # Qualité des scripts
 
