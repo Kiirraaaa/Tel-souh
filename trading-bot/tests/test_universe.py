@@ -128,6 +128,19 @@ def test_universe_config_rules(tmp_path):
     assert cfg.data_dir == tmp_path / "d"  # relatif au fichier de configuration
 
 
+def test_universe_config_checks_costs_like_config_yaml(tmp_path):
+    path = tmp_path / "u.yaml"
+    head = "vintages: ['2021-01-01']\nstrategies: [{name: donchian}]\n"
+    path.write_text(head + "costs: {fee_rate: 0.8, slippage: 0.0005}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="costs.fee_rate"):  # 80 % par ordre : une faute de frappe
+        U.load_universe_config(path)
+    path.write_text(head + "costs: {fee: 0.008}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="inconnue"):
+        U.load_universe_config(path)
+    path.write_text(head + "costs: {fee_rate: '0.004', slippage: 0.0005}\n", encoding="utf-8")
+    assert U.load_universe_config(path).costs == Costs(fee_rate=0.004, slippage=0.0005)
+
+
 def test_report_page(tmp_path):
     from tradebot.universe_report import render_universe
 

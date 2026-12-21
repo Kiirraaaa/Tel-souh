@@ -45,6 +45,8 @@ import requests
 import yaml
 
 from .backtest import COST_PRESETS, BacktestResult, Costs, run_backtest
+from .config import _section as config_section
+from .config import validate_costs
 from .data import BINANCE_BASE_URLS, _parse_binance_csv, _to_frame, load_csv, save_csv
 from .lab import Candidate, Portfolio, _candidate, combine
 from .metrics import summarize
@@ -108,9 +110,15 @@ def load_universe_config(path: str | Path) -> UniverseConfig:
     size = int(raw.get("size", 20))
     if size < 2:
         raise ValueError("size : au moins 2 cryptos par univers")
+    costs = COST_PRESETS["crypto"]
+    if raw.get("costs"):
+        # Vérifiés comme dans config.yaml : clés connues, nombres, et frais
+        # plausibles (« fee_rate: 0.8 » ferait 80 % par ordre).
+        costs = config_section(Costs, raw["costs"], "costs")
+        validate_costs(costs)
     return UniverseConfig(
         strategies=strategies,
-        costs=Costs(**raw["costs"]) if raw.get("costs") else COST_PRESETS["crypto"],
+        costs=costs,
         limits=limits,
         vintages=sorted(vintages),
         size=size,
