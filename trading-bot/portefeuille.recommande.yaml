@@ -12,9 +12,12 @@
 # * Combien : 3 cryptos. C'est le plus petit nombre dont le ratio de Sharpe
 #   médian est à 0,05 près du meilleur : 0,78 avec 3 cryptos, contre 0,70
 #   avec le bitcoin et l'ether, 0,55 avec le bitcoin seul ; 5, 10 ou 20
-#   cryptos n'ont pas fait mieux (0,64 à 0,72). Gain fragile : au plus
-#   mauvais départ, Sharpe 0,31 avec 3 cryptos contre 0,44 avec le bitcoin
-#   et l'ether.
+#   cryptos n'ont pas fait mieux (0,64 à 0,72).
+# * Ajouter l'ether au bitcoin a amélioré le Sharpe aux 6 départs. Au-delà,
+#   pas nettement : 3 cryptos ne battent le bitcoin et l'ether qu'à 3 départs
+#   sur 6 (Sharpe moyen 0,74 contre 0,76), et font moins bien au plus mauvais
+#   départ (Sharpe 0,31 contre 0,44 ; +4,4 % par an contre +7,7 %). La règle
+#   retient 3 ; garder seulement BTC/USD et ETH/USD serait aussi défendable.
 # * Lesquelles : les 3 plus échangées le mois précédent, comme dans l'étude
 #   (bitcoin et ether à chaque départ ; la 3e varie : XRP, MATIC, XRP, BNB,
 #   DOGE, SOL de 2019 à 2024). En novembre 2026 sur Binance (paires en
@@ -31,12 +34,20 @@
 # Revoir la liste chaque 1er janvier (en pratique dans les premiers jours
 # de janvier, une fois l'archive de décembre publiée par Binance) :
 #   python -m tradebot universe --rank 2027-01-01   # classement de décembre
-# Garder les 3 premières (en écartant ce qui n'est pas une crypto : actions
-# ou or « tokenisés »). Une crypto qui sort des 3 premières : attendre que
-# son bot soit sorti du marché (« portfolio status » : quantité nulle, aucun
-# stop), puis remplacer sa ligne par la nouvelle crypto. Jamais de bot retiré
-# pendant qu'il détient une position : en réel, sa position et son stop
-# resteraient chez Kraken sans personne pour les suivre.
+# Garder les 3 premières (en écartant ce qui n'est pas une crypto à suivre :
+# actions ou or « tokenisés », stablecoins récents). Une crypto qui sort des
+# 3 premières : attendre que son bot soit sorti du marché (« portfolio
+# status » : quantité nulle, aucun stop), puis remplacer sa ligne par la
+# nouvelle crypto. Jamais de bot retiré pendant qu'il détient une
+# position : en réel, sa position et son stop resteraient chez Kraken sans
+# personne pour les suivre.
+#
+# Coupe-circuit (max_drawdown_halt : 0.45, ci-dessous) : le test ne le
+# simule pas. Le bot de la 3e crypto a perdu plus de 45 % depuis son sommet à
+# 3 départs sur 6 (BNB, départ 2022 : 50 % ; DOGE, 2023 : 46 % ; SOL, 2024 :
+# 53 %). Le vrai bot vend alors tout et s'arrête jusqu'à une intervention
+# (« portfolio status » le signale ; « portfolio reset-halt --symbol
+# SOL/USD » le relance) : attendez-vous à devoir le faire.
 #
 # Kraken n'a pas pu être consulté pendant l'étude : « portfolio check »
 # confirme que chaque paire existe. Certaines paires ne sont pas offertes

@@ -319,8 +319,8 @@ def rank_text(date: pd.Timestamp, coins: list[dict[str, Any]], cfg: UniverseConf
         lines.append(f"{k:>3}. {name:<10}{vol:>12} M {cfg.quote}")
     lines.append("Les N premières forment le portefeuille (N : voir « Combien de cryptos ? »). Avant de changer de "
                  "bots, « portfolio check » confirme que chaque paire existe sur la plateforme : certaines ne sont "
-                 "pas offertes partout, et ce classement peut contenir des jetons qui ne sont pas des cryptos "
-                 "(actions ou or « tokenisés ») à écarter.")
+                 "pas offertes partout. Ce classement peut aussi contenir des jetons absents de la liste "
+                 "d'exclusion, à écarter : actions ou or « tokenisés », stablecoins récents.")
     return "\n".join(lines)
 
 
@@ -727,9 +727,19 @@ class SizeStudy:
     names: dict[int, list[list[str]]]  # N -> cryptos testées, départ par départ
     choice: SizeChoice
     sizing: OrderSizing
+    # Bots du panier retenu dont la perte maximale atteint le coupe-circuit
+    # du vrai bot (max_drawdown_halt), que le test ne simule pas :
+    # (année du départ, crypto, perte maximale).
+    halts: list[tuple[str, str, float]] = field(default_factory=list)
+    halt_limit: float = math.nan
 
     def summary(self, name: str, n: int) -> dict[str, float]:
         return spread(self.stats[(name, n)])
+
+    def wins(self, name: str, n: int, ref: int) -> int:
+        """Nombre de départs où le panier de `n` cryptos a un meilleur Sharpe
+        que celui de `ref` cryptos (même pondération)."""
+        return sum(a["sharpe"] > b["sharpe"] for a, b in zip(self.stats[(name, n)], self.stats[(name, ref)]))
 
     def leaders(self, n: int) -> list[str] | None:
         """Les `n` premières cryptos si elles sont les mêmes à chaque départ
@@ -755,14 +765,34 @@ def size_study(results: list[VintageResult], cfg: UniverseConfig) -> SizeStudy:
     choice = choose_size(summaries, sizes)
     w = last[(choice.weighting, choice.size)].weights
     weights = w.iloc[-1] if len(w) else pd.Series(dtype=float)
+    limit = cfg.limits.max_drawdown_halt
+    halts = [(f"{r.date:%Y}", c.name, c.runs[0].stats["max_drawdown"]) for r in results
+             for c in top_coins(r, choice.size) if c.runs[0].stats.get("max_drawdown", 0.0) >= limit]
     return SizeStudy(sizes, [r.date for r in results], stats, names, choice,
-                     order_sizing(results, choice, weights, cfg))
+                     order_sizing(results, choice, weights, cfg), halts, limit)
+
+
+def halt_text(study: SizeStudy) -> str:
+    """Le coupe-circuit du vrai bot, absent du test : quels bots du panier
+    retenu l'auraient déclenché ("" : aucun)."""
+    if not study.halts:
+        return ""
+    cases = ", ".join(f"{coin} (départ {year}, {_fr(dd * 100, 0)} %)" for year, coin, dd in study.halts)
+    limit = _fr(study.halt_limit * 100, 0)
+    k = len(study.halts)
+    bots = f"{k} bots ont perdu" if k > 1 else "1 bot a perdu"
+    return (f"Coupe-circuit non simulé : dans le panier retenu, {bots} au moins {limit} % depuis "
+            f"{'leur' if k > 1 else 'son'} sommet : {cases}. Le vrai bot (max_drawdown_halt) aurait alors tout "
+            "vendu et se serait arrêté jusqu'à une intervention ; le test le laisse continuer.")
 
 
 def diversification(study: SizeStudy) -> tuple[str, str]:
     """A-t-il servi de diversifier au-delà du bitcoin et de l'ether ? Réponse
-    courte (« Oui », « Oui, de peu », « Non »), puis explication chiffrée,
-    selon la règle."""
+    courte (« Oui », « Oui, de peu », « Pas nettement », « Non »), puis
+    explication chiffrée. Le nombre retenu vient de la règle (Sharpe médian) ;
+    la réponse dit aussi, départ par départ, combien de fois ce panier a fait
+    mieux que BTC et ETH : « Pas nettement » s'il n'a pas fait mieux à plus
+    de la moitié des départs."""
     n, w = study.choice.size, study.choice.weighting
     agg = {k: study.summary(w, k) for k in study.sizes}
     sharpe = {k: a["median_sharpe"] for k, a in agg.items()}
@@ -783,7 +813,7 @@ def diversification(study: SizeStudy) -> tuple[str, str]:
         return "Non", (f"pas au-delà de {' et '.join(two)} : selon la règle, ces deux-là suffisent ; en ajouter "
                        f"d'autres n'a pas aidé. {figures}.")
     ref, ref_names = (2, " et ".join(two)) if two is not None else (1, first)
-    text = f"selon la règle, {n} cryptos font mieux que {first} seul" + (
+    text = f"selon la règle (Sharpe médian), {n} cryptos font mieux que {first} seul" + (
         f" ou {ref_names}" if two is not None else "") + f". {figures}."
     bigger = [k for k in study.sizes if k > n]
     if bigger and all(sharpe[k] < sharpe[n] for k in bigger):
@@ -791,11 +821,17 @@ def diversification(study: SizeStudy) -> tuple[str, str]:
         span = _fr(lo, 2) if abs(hi - lo) < 5e-3 else f"{_fr(lo, 2)} à {_fr(hi, 2)}"
         text += (f" Au-delà de {n}, plus de cryptos n'ajoute rien (Sharpe médian de {span} avec "
                  f"{bigger[0] if len(bigger) == 1 else f'{bigger[0]} à {bigger[-1]}'} cryptos).")
-    if agg[n]["worst_sharpe"] < agg[ref]["worst_sharpe"]:
+    wins, total = study.wins(w, n, ref), len(study.dates)
+    split = 2 * wins <= total
+    text += (f" Départ par départ, le Sharpe de {n} cryptos dépasse celui de {ref_names} à {wins} départ"
+             f"{'s' if wins > 1 else ''} sur {total}{' seulement' if split else ''}.")
+    fragile = agg[n]["worst_sharpe"] < agg[ref]["worst_sharpe"]
+    if fragile:
         text += (f" Gain fragile : au plus mauvais départ, Sharpe {_fr(agg[n]['worst_sharpe'], 2)} contre "
                  f"{_fr(agg[ref]['worst_sharpe'], 2)} avec {ref_names}.")
-        return "Oui, de peu", text
-    return "Oui", text
+    if split:
+        return "Pas nettement", text
+    return ("Oui, de peu" if fragile else "Oui"), text
 
 
 def size_text(study: SizeStudy, cfg: UniverseConfig) -> str:
@@ -838,6 +874,8 @@ def size_text(study: SizeStudy, cfg: UniverseConfig) -> str:
             f"moins {ORDER_MARGIN} × {z.min_order_value:.0f} USD (min_order_value) : au moins "
             f"{z.capital_per_bot:.0f} USD par bot, soit {z.total:.0f} USD au total pour {c.size} "
             f"bot{'s' if c.size > 1 else ''}.")
+    if halts := halt_text(study):
+        lines.append(halts)
     return "\n".join(lines)
 
 

@@ -72,6 +72,24 @@ def test_full_size_basket_is_the_existing_bot_basket(tmp_path):
         assert np.isfinite(baskets[U.INVERSE_VOL].equity).all()
 
 
+def test_study_inverse_volatility_basket_is_weighted_by_the_coin_price(tmp_path):
+    """Dans l'étude, la pondération inverse suit la volatilité du cours de
+    chaque crypto sur inverse_vol_days jours, pas celle de la courbe du bot."""
+    results, cfg, _ = vintages(tmp_path)
+    res = results[0]
+    coins = U.top_coins(res, 3)
+    curves = {c.name: c.runs[0].equity for c in coins}
+    cost = cfg.costs.fee_rate + cfg.costs.slippage
+    common = dict(trade_cost={k: cost for k in curves}, charge_initial=False, vol_window=cfg.inverse_vol_days)
+    by_price = combine(curves, res.date, cfg.starting_cash, vol_source={c.name: c.data["close"] for c in coins},
+                       **common)
+    by_bot = combine(curves, res.date, cfg.starting_cash, **common)
+    got = U.size_baskets(res, 3, cfg)[U.INVERSE_VOL]
+    pd.testing.assert_frame_equal(got.weights, by_price.weights)
+    pd.testing.assert_series_equal(got.equity, by_price.equity)
+    assert not np.allclose(by_bot.equity.to_numpy(), by_price.equity.to_numpy())  # la source compte
+
+
 def test_inverse_volatility_uses_the_coin_price_known_at_each_review():
     """Parts inversement proportionnelles à la volatilité du cours (pas à
     celle de la courbe du bot, nulle quand il est en liquidités), sur la
@@ -182,17 +200,55 @@ def test_diversification_verdict_says_when_the_gain_is_fragile():
     """Plus de cryptos au Sharpe médian, mais un plus mauvais départ pire
     qu'avec BTC et ETH : « Oui, de peu ». Et plus de cryptos encore n'ajoute rien."""
     eq = U.EQUAL_SHARES
-    sharpes = {1: [0.5, 0.6], 2: [0.6, 0.7], 3: [0.3, 1.1], 5: [0.55, 0.55]}
-    stats = {(w, n): [{"cagr": 0.1, "sharpe": v, "max_drawdown": 0.3} for v in sharpes[n]]
-             for w in (*U.WEIGHTINGS, U.BUY_HOLD) for n in sharpes}
-    names = {1: [["BTC"]] * 2, 2: [["BTC", "ETH"]] * 2, 3: [["BTC", "ETH", "XRP"], ["BTC", "ETH", "SOL"]],
-             5: [["BTC", "ETH", "XRP", "BNB", "ADA"]] * 2}
-    dates = [pd.Timestamp("2021-01-01", tz="UTC"), pd.Timestamp("2022-01-01", tz="UTC")]
-    s = U.SizeStudy([1, 2, 3, 5], dates, stats, names, U.SizeChoice(eq, 3, {w: 3 for w in U.WEIGHTINGS}, {}), None)
-    answer, why = U.diversification(s)
+
+    def study(sharpes):
+        k = len(sharpes[1])
+        stats = {(w, n): [{"cagr": 0.1, "sharpe": v, "max_drawdown": 0.3} for v in sharpes[n]]
+                 for w in (*U.WEIGHTINGS, U.BUY_HOLD) for n in sharpes}
+        names = {1: [["BTC"]] * k, 2: [["BTC", "ETH"]] * k, 3: [["BTC", "ETH", "XRP"]] * k,
+                 5: [["BTC", "ETH", "XRP", "BNB", "ADA"]] * k}
+        dates = [pd.Timestamp(f"{2021 + i}-01-01", tz="UTC") for i in range(k)]
+        return U.SizeStudy([1, 2, 3, 5], dates, stats, names,
+                           U.SizeChoice(eq, 3, {w: 3 for w in U.WEIGHTINGS}, {}), None)
+
+    # Mieux à 2 départs sur 3, mais le plus mauvais départ est pire.
+    answer, why = U.diversification(study({1: [0.5, 0.6, 0.6], 2: [0.6, 0.7, 0.8], 3: [0.3, 1.1, 0.9],
+                                           5: [0.55, 0.55, 0.55]}))
     assert answer == "Oui, de peu"
+    assert "le Sharpe de 3 cryptos dépasse celui de BTC et ETH à 2 départs sur 3." in why
     assert "Gain fragile : au plus mauvais départ, Sharpe 0,30 contre 0,60 avec BTC et ETH" in why
     assert "Au-delà de 3, plus de cryptos n'ajoute rien (Sharpe médian de 0,55 avec 5 cryptos)" in why
+    # Meilleur Sharpe médian, mais pas mieux que BTC et ETH à plus de la
+    # moitié des départs (3 sur 6) : la règle garde 3, la réponse est nuancée.
+    answer, why = U.diversification(study({1: [0.4] * 6, 2: [1.05, 0.99, 0.71, 0.44, 0.69, 0.66],
+                                           3: [1.10, 0.95, 0.81, 0.31, 0.76, 0.50], 5: [0.6] * 6}))
+    assert answer == "Pas nettement"
+    assert "à 3 départs sur 6 seulement." in why and "Gain fragile" in why
+    assert "selon la règle (Sharpe médian), 3 cryptos font mieux" in why
+
+
+def test_study_lists_the_bots_that_would_have_hit_the_drawdown_halt(tmp_path):
+    """Le coupe-circuit du vrai bot (max_drawdown_halt) n'est pas simulé :
+    l'étude nomme les bots du panier retenu qui l'auraient déclenché."""
+    from tradebot.universe_report import render_universe
+
+    results, cfg, _ = vintages(tmp_path)
+    cfg.limits = RiskLimits(min_order_value=10.0, max_drawdown_halt=1.0)
+    study = U.size_study(results, cfg)
+    assert study.halts == [] and U.halt_text(study) == ""
+    assert "Coupe-circuit non simulé" not in U.text_summary(results, cfg, study)
+    worst = [(f"{r.date:%Y}", c.name, c.runs[0].stats["max_drawdown"])
+             for r in results for c in U.top_coins(r, study.choice.size)]
+    limit = sorted(dd for *_, dd in worst)[len(worst) // 2]  # la moitié des bots au moins l'atteint
+    cfg.limits = RiskLimits(min_order_value=10.0, max_drawdown_halt=limit)
+    study = U.size_study(results, cfg)
+    expected = [w for w in worst if w[2] >= limit]
+    assert expected and study.halts == expected
+    text = U.halt_text(study)
+    assert text.startswith("Coupe-circuit non simulé : dans le panier retenu,")
+    assert f"{expected[0][1]} (départ {expected[0][0]}, " in text and "max_drawdown_halt" in text
+    assert text in U.text_summary(results, cfg, study)
+    assert "Coupe-circuit non simulé" in render_universe(results, cfg, study)
 
 
 def test_basket_sizes_config(tmp_path):
@@ -275,3 +331,4 @@ def test_recommended_portfolio_file_is_a_valid_paper_portfolio():
     text = path.read_text(encoding="utf-8")
     assert "Revoir la liste chaque 1er janvier" in text and "universe --rank" in text
     assert "portfolio check" in text and "mode: paper" in text
+    assert "Coupe-circuit" in text and "reset-halt" in text  # arrêt du vrai bot, absent du test

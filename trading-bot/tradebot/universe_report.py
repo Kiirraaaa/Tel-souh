@@ -10,7 +10,7 @@ import numpy as np
 from .lab_report import CSS, JS, SERIES, esc, line_chart, money, num, pct
 from .universe import (BUY_HOLD, DRAWDOWN_TOLERANCE, EQUAL_SHARES, EQUAL_WEIGHT, MONTHS, ORDER_MARGIN,
                        SHARPE_TOLERANCE, WEIGHTINGS, SizeStudy, UniverseConfig, VintageResult, basket_stats,
-                       diversification, scoreboard, weighting_label)
+                       diversification, halt_text, scoreboard, weighting_label)
 
 # Paniers sans stratégie, montrés comme repères après ceux des stratégies.
 REFERENCES = (BUY_HOLD, EQUAL_WEIGHT)
@@ -248,6 +248,7 @@ def _size_section(study: SizeStudy, cfg: UniverseConfig) -> str:
     c, z = study.choice, study.sizing
     chosen = study.summary(c.weighting, c.size)
     answer, why = diversification(study)
+    halts = halt_text(study)
     one, two = (study.leaders(k) if k in study.sizes else None for k in (1, 2))
     leaders = ""
     if one and two:
@@ -291,8 +292,9 @@ entre les deux façons de partager, parts égales préférées. ✓ : retenu ; �
 à son lancement : sans révision, les parts dérivent avec les gains et les pertes de chaque bot.</li>
 <li>À l'inverse de la volatilité, les parts suivent l'agitation du cours de chaque crypto, pas celle du bot : un bot
 souvent en liquidités paraît peu risqué, et recevrait trop de capital (constat du labo).</li>
-<li>Médianes et pires cas sur {len(study.dates)} départs seulement, qui se chevauchent (le départ 2019 contient les
-années 2020 à 2026) : des écarts de quelques centièmes de Sharpe ne prouvent rien.</li>
+<li>Médianes et pires cas sur {len(study.dates)} départs seulement, qui se chevauchent (le premier départ contient
+les périodes de tous les suivants) : des écarts de quelques centièmes de Sharpe ne prouvent rien.</li>
+{f"<li>{esc(halts)}</li>" if halts else ""}
 </ul>"""
 
 
