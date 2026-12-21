@@ -237,3 +237,43 @@ def test_dates_outside_the_data_are_refused_clearly(tmp_path, candles_csv, resto
     err = capsys.readouterr().err
     assert "Pas assez de bougies entre --start et --end (données du 2020-01-01 au 2021-11-30)" in err
     assert "NaN" not in err
+
+
+# --------------------------------------------------------------------------- #
+# INT-6 : tournoi détaillé d'un bot au choix a priori : « — » en sélection.
+
+def test_tournament_table_shows_no_selection_sharpe_for_an_a_priori_choice(tmp_path):
+    import re
+
+    from tradebot.lab import load_lab, run_lab
+    from tradebot.lab_report import _tournament
+
+    data = tmp_path / "data"
+    data.mkdir()
+    save_csv(make_candles(1500, seed=4, start="2017-01-01"), data / "AAA.csv")
+    save_csv(make_candles(500, seed=2, start="2019-10-01"), data / "NEW.csv")
+    (tmp_path / "lab.yaml").write_text("""
+starting_cash: 1000
+holdout_start: "2020-06-01"
+min_selection_years: 3
+min_sharpe: -99
+candidates:
+  crypto:
+    - {name: buy_hold}
+    - {name: donchian, params: {entry: 20, exit: 10}}
+bots:
+  - {name: A, symbol: A/USD, class: crypto, file: data/AAA.csv}
+  - {name: Neuf, symbol: N/USD, class: crypto, file: data/NEW.csv, default: {name: donchian, params: {entry: 20, exit: 10}}}
+simulate: {enabled: false}
+""", encoding="utf-8")
+    res = run_lab(load_lab(tmp_path / "lab.yaml"), simulate=False, progress=lambda *_: None)
+    a, new = res.bots
+    assert new.a_priori and not a.a_priori
+    rows = {re.match(r"<th scope='row'>([^<]+)", r).group(1): r for r in _tournament(res).split("<tr>")[2:]}
+    # Avant : « 0,00 → 1,02 retenue » et « sélection dès le … », comme si la candidate avait gagné.
+    assert "choix a priori" in rows["Neuf"] and "sélection dès le" not in rows["Neuf"]
+    assert re.findall(r"<span class='a'>([^<]+)</span>", rows["Neuf"]) == ["—", "—"]
+    assert "retenue" in rows["Neuf"]
+    # Un bot départagé par la sélection garde ses chiffres.
+    assert "sélection dès le" in rows["A"] and "choix a priori" not in rows["A"]
+    assert "—" not in "".join(re.findall(r"<span class='a'>([^<]+)</span>", rows["A"]))

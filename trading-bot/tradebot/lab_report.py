@@ -336,12 +336,19 @@ def _tournament(res: LabResult) -> str:
                     marks.append("<span class='tag chosen'>retenue</span>")
                 if best is e:
                     marks.append("<span class='tag best'>meilleure en test</span>")
+                # Choix a priori : la sélection n'a rien décidé (Sharpe sur
+                # quelques mois, souvent encore en chauffe) : « — », comme
+                # dans le tableau des bots.
+                sel = "—" if b.a_priori else num(e.selection.get("sharpe"))
                 cells.append(
-                    f"<td class='{'sel' if b.chosen is e else ''}'><span class='pair'><span class='a'>{num(e.selection.get('sharpe'))}</span>"
+                    f"<td class='{'sel' if b.chosen is e else ''}'><span class='pair'><span class='a'>{sel}</span>"
                     f"<span class='arrow'>→</span><strong>{num(e.test.get('sharpe'))}</strong></span>{''.join(marks)}</td>"
                 )
-            since = (f"<span class='until'>sélection dès le {b.selection_start:%d/%m/%Y}</span>"
-                     if b.selection_start is not None and b.selection_start < res.config.holdout_start else "")
+            if b.a_priori:
+                since = "<span class='until'>choix a priori</span>"
+            else:
+                since = (f"<span class='until'>sélection dès le {b.selection_start:%d/%m/%Y}</span>"
+                         if b.selection_start is not None and b.selection_start < res.config.holdout_start else "")
             end = res.early_end(b.data["close"])  # test plus court que les autres : le dire ici aussi
             if end is not None:
                 since += f"<span class='until'>test jusqu'au {end:%d/%m/%Y}</span>"
