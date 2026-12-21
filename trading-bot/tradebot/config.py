@@ -132,7 +132,8 @@ def validate_costs(costs: Costs, labels: dict[str, str] | None = None) -> None:
     for name in ("short_rate", "long_rate"):
         value = getattr(costs, name)
         if not -1 < value < 1:
-            raise ValueError(f"costs.{name} doit être compris entre -1 et 1 (ex. 0.01 pour 1 % par an ; "
+            label = (labels or {}).get(name, f"costs.{name}")
+            raise ValueError(f"{label} doit être compris entre -1 et 1 (ex. 0.01 pour 1 % par an ; "
                              f"négatif si le portage rapporte), pas {value!r}")
 
 

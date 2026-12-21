@@ -146,6 +146,8 @@ def _items(data: Any, where: str) -> list[tuple[str, Any]]:
 
 def _candidate(d: Any, where: str = "stratégie") -> Candidate:
     d = _section(d, where, CANDIDATE_KEYS, required=("name",))
+    if not isinstance(d["name"], str):  # sinon, pour une liste : « unhashable type: 'list' »
+        raise ValueError(f"« {where} » › name : un nom de stratégie est attendu, pas {d['name']!r}")
     # Comme dans config.yaml : « allow_short: "false" » ou « non » serait vrai,
     # « sma: "200" » un message obscur.
     params = typed_params(d["name"], dict(_mapping(d.get("params"), f"{where} › params")), f"« {where} » › params › ")
@@ -157,12 +159,19 @@ def _candidate(d: Any, where: str = "stratégie") -> Candidate:
     return c
 
 
+def _typed_section(cls, data: Any, where: str):
+    """Section de coûts ou de limites, chaque valeur vérifiée d'après le type
+    de sa valeur par défaut, comme dans config.yaml (« "0.2" » ou « 0,004 » :
+    message clair, pas une erreur de comparaison)."""
+    data = _section(data, where, tuple(cls.__dataclass_fields__))
+    return cls(**{k: _typed(f"« {where} » › {k}", v, getattr(cls, k)) for k, v in data.items()})
+
+
 def _costs(data: Any, where: str) -> Costs:
     """Coûts d'une classe d'actifs, vérifiés comme ceux de config.yaml (une
     faute de frappe comme « fee_rate: 0.8 », 80 % par ordre, serait acceptée)."""
-    data = _section(data, where, tuple(Costs.__dataclass_fields__))
-    costs = Costs(**{k: _typed(f"« {where} » › {k}", v, getattr(Costs, k)) for k, v in data.items()})
-    validate_costs(costs, {k: f"« {where} » › {k}" for k in ("fee_rate", "slippage")})
+    costs = _typed_section(Costs, data, where)
+    validate_costs(costs, {k: f"« {where} » › {k}" for k in Costs.__dataclass_fields__})
     return costs
 
 
@@ -206,8 +215,11 @@ def load_lab(path: str | Path) -> LabConfig:
         bots.append(spec)
     if not bots:
         raise ValueError("Aucun bot dans le labo")
-    limits = RiskLimits(**_section(raw.get("risk"), f"{top} › risk", tuple(RiskLimits.__dataclass_fields__)))
+    limits = _typed_section(RiskLimits, raw.get("risk"), f"{top} › risk")
     limits.validate()
+    starting_cash = _typed(f"« {top} » › starting_cash", raw.get("starting_cash", 10_000), 10_000.0)
+    if not 0 < starting_cash < math.inf:
+        raise ValueError(f"« {top} » › starting_cash doit être un montant positif, pas {starting_cash:g}")
     benchmarks = []
     symbols = [b.symbol for b in bots]
     for where, bench in _items(raw.get("benchmarks"), f"{top} › benchmarks"):
@@ -221,9 +233,9 @@ def load_lab(path: str | Path) -> LabConfig:
         costs=costs,
         limits=limits,
         holdout_start=pd.Timestamp(str(raw.get("holdout_start", "2019-01-01")), tz="UTC"),
-        starting_cash=float(raw.get("starting_cash", 10_000)),
-        min_selection_years=float(raw.get("min_selection_years", 3)),
-        min_sharpe=float(raw.get("min_sharpe", 0.3)),
+        starting_cash=starting_cash,
+        min_selection_years=_typed(f"« {top} » › min_selection_years", raw.get("min_selection_years", 3), 3.0),
+        min_sharpe=_typed(f"« {top} » › min_sharpe", raw.get("min_sharpe", 0.3), 0.3),
         report=raw.get("report", "reports/labo.html"),
         portfolio=_section(raw.get("portfolio"), f"{top} › portfolio", PORTFOLIO_KEYS),
         benchmarks=benchmarks,

@@ -140,6 +140,8 @@ bots:
     # Avant : « '<' not supported between instances of 'str' and 'int' ».
     ("{name: sma_filter, params: {sma: abc}}",
      "« lab.yaml › candidates › crypto › sma_filter » › params › sma doit être un nombre, pas 'abc'"),
+    # Avant : « unhashable type: 'list' ».
+    ("{name: [tsmom, donchian]}", "› name : un nom de stratégie est attendu, pas ['tsmom', 'donchian']"),
 ])
 def test_lab_refuses_strategy_settings_that_config_yaml_refuses(tmp_path, candidate, expected):
     from tradebot.lab import load_lab
@@ -164,7 +166,7 @@ def test_lab_reads_quoted_numbers_like_config_yaml(tmp_path):
     ("{fee_rate: 0.8, slippage: 0.0005}", "« lab.yaml › costs › crypto » › fee_rate doit être positif ou nul"),
     ("{fee_rate: 0.001, slippage: -0.1}", "« lab.yaml › costs › crypto » › slippage doit être positif ou nul"),
     ('{fee_rate: "0,004"}', "« lab.yaml › costs › crypto » › fee_rate doit être un nombre (point décimal"),
-    ("{fee_rate: 0.001, short_rate: 2}", "short_rate doit être compris entre -1 et 1"),
+    ("{fee_rate: 0.001, short_rate: 2}", "« lab.yaml › costs › crypto » › short_rate doit être compris entre -1 et 1"),
 ])
 def test_lab_checks_costs_like_config_yaml(tmp_path, costs, expected):
     from tradebot.lab import load_lab
@@ -174,6 +176,36 @@ def test_lab_checks_costs_like_config_yaml(tmp_path, costs, expected):
     with pytest.raises(ValueError) as err:
         load_lab(tmp_path / "lab.yaml")
     assert expected in str(err.value)
+
+
+@pytest.mark.parametrize("line, expected", [
+    # Avant : « '<' not supported between instances of 'str' and 'int' ».
+    ('risk: {rebalance_threshold: "0.2", max_order_value: "1,5"}',
+     "« lab.yaml › risk » › max_order_value doit être un nombre (point décimal : 0.004, pas 0,004), pas '1,5'"),
+    ("risk: {min_order_value: null}", "« lab.yaml › risk » › min_order_value doit être un nombre, pas une valeur vide"),
+    ("risk: {stale_bars: 1.5}", "« lab.yaml › risk » › stale_bars doit être un nombre entier"),
+    # Avant : « true » lu comme un capital de 1.
+    ("starting_cash: true", "« lab.yaml » › starting_cash doit être un nombre, pas True"),
+    ("starting_cash: -5", "« lab.yaml » › starting_cash doit être un montant positif, pas -5"),
+    ("min_sharpe: abc", "« lab.yaml » › min_sharpe doit être un nombre, pas 'abc'"),
+])
+def test_lab_checks_risk_and_amounts_like_config_yaml(tmp_path, line, expected):
+    from tradebot.lab import load_lab
+
+    text = LAB_YAML.replace("CANDIDATE", "{name: buy_hold}").replace("starting_cash: 1000\n", "") + line + "\n"
+    (tmp_path / "lab.yaml").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError) as err:
+        load_lab(tmp_path / "lab.yaml")
+    assert expected in str(err.value)
+
+
+def test_lab_reads_quoted_risk_numbers_like_config_yaml(tmp_path):
+    from tradebot.lab import load_lab
+
+    text = LAB_YAML.replace("CANDIDATE", "{name: buy_hold}") + 'risk: {rebalance_threshold: "0.1", stale_bars: 3}\n'
+    (tmp_path / "lab.yaml").write_text(text, encoding="utf-8")
+    lab = load_lab(tmp_path / "lab.yaml")
+    assert (lab.limits.rebalance_threshold, lab.limits.stale_bars, lab.starting_cash) == (0.1, 3, 1000.0)
 
 
 def test_universe_strategies_are_checked_like_config_yaml(tmp_path):
