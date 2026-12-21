@@ -73,6 +73,12 @@ if [ ! -f "$PROJET/requirements.txt" ] || [ ! -d "$PROJET/tradebot" ]; then
 fi
 cd "$PROJET"
 
+# Avec sudo, .venv, config.yaml et la crontab seraient ceux de root.
+if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" = 0 ]; then
+  erreur "ne lancez pas ce script avec sudo : il s'installe pour votre compte. Relancez : bash deploy/installer.sh"
+  exit 1
+fi
+
 CRONTAB=${TRADEBOT_CRONTAB:-crontab}
 SYSTEME=${TRADEBOT_SYSTEME:-$(uname -s)}
 VENV_PY=.venv/bin/python

@@ -285,6 +285,15 @@ def test_option_inconnue(projet):
     assert projet.appels() == []
 
 
+def test_refus_avec_sudo(projet):
+    if os.geteuid() != 0:
+        pytest.skip("il faut être root pour imiter sudo")
+    res = projet.run("--oui", SUDO_USER="testeur")
+    assert res.returncode == 1
+    assert "sans sudo" not in res.stderr and "avec sudo" in res.stderr
+    assert projet.appels() == []
+
+
 def test_portefeuille(projet):
     res = projet.run("--portefeuille", "--oui")
     assert res.returncode == 0, _sortie(res)
