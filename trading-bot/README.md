@@ -256,41 +256,54 @@ Le bot n'avait été jugé que sur le bitcoin et l'ether, les deux plus grands
 survivants. Juger une stratégie sur les gagnants que l'on connaît aujourd'hui
 gonfle les résultats : c'est le **biais du survivant**. `python -m tradebot
 universe` refait donc le test comme on aurait pu le faire à l'époque. Au
-1er janvier de chaque année de 2019 à 2024, il prend les 20 cryptos les plus
-échangées sur Binance le mois précédent (hors stablecoins), **perdantes
-comprises** : Terra (LUNA) effondrée, Bitcoin SV retirée de la cote, d'autres
-renommées ou abandonnées. Les réglages restent ceux du bot (55/20), sans aucun
-ajustement. Les coûts sont ceux de Kraken (0,85 % par ordre). Le capital est
-réparti à parts égales entre les cryptos encore cotées, revues chaque mois.
+1er janvier de chaque année de 2019 à 2024, il prend jusqu'à 20 cryptos, les
+plus échangées sur Binance le mois précédent (hors stablecoins et jetons à
+effet de levier ; 19 seulement fin 2018), **perdantes comprises** : Terra
+(LUNA) effondrée, Bitcoin SV retirée de la cote, d'autres renommées ou
+abandonnées. Les réglages restent ceux du bot (55/20), sans aucun ajustement.
+Les coûts sont ceux de Kraken (0,85 % par ordre).
 
-| Départ le 1er janvier | Bot : rdt/an | Bot : perte max | Achat-conservation : rdt/an | Achat-conservation : perte max |
-|---|---:|---:|---:|---:|
-| 2019 (19 cryptos) | **+17,2 %** | **30,5 %** | +14,5 % | 87,0 % |
-| 2020 | +18,7 % | **32,8 %** | **+33,4 %** | 79,4 % |
-| 2021 | **+11,3 %** | **33,2 %** | +1,9 % | 85,4 % |
-| 2022 | **+12,1 %** | **22,3 %** | −27,5 % | 81,6 % |
-| 2023 | **+10,4 %** | **21,6 %** | −7,4 % | 82,1 % |
-| 2024 | **+4,4 %** | **19,7 %** | −34,0 % | 82,9 % |
+Deux paniers sont comparés. Celui du bot répartit le capital à parts égales
+entre les cryptos encore cotées, revues chaque mois. L'**achat-conservation**
+achète les mêmes cryptos à parts égales au départ, puis n'y touche plus ; une
+crypto retirée de la cote est vendue une fois, à son dernier cours.
+
+| Départ le 1er janvier | Bot : rdt/an | Bot : perte max | Bot : Sharpe | Achat-conservation : rdt/an | Perte max | Sharpe |
+|---|---:|---:|---:|---:|---:|---:|
+| 2019 (19 cryptos) | +17,2 % | **30,5 %** | **0,87** | **+29,7 %** | 78,7 % | 0,73 |
+| 2020 | +18,7 % | **32,8 %** | **0,98** | **+32,9 %** | 78,8 % | 0,76 |
+| 2021 | +11,3 % | **33,2 %** | **0,67** | **+12,4 %** | 83,0 % | 0,52 |
+| 2022 | **+12,1 %** | **22,3 %** | **0,77** | −12,8 % | 75,3 % | 0,01 |
+| 2023 | +10,4 % | **21,6 %** | **0,66** | **+12,0 %** | 65,9 % | 0,49 |
+| 2024 | **+4,4 %** | **19,7 %** | **0,37** | −22,5 % | 72,2 % | −0,07 |
 
 Données jusqu'au 30 novembre 2026. Détail crypto par crypto, courbes et
 autres stratégies : `reports/univers.html`.
 
-* **La perte maximale est le point fort du bot.** Sur les 119 cryptos
-  testées (6 départs), elle est plus faible qu'en achat-conservation **dans
-  tous les cas**. La médiane est de 32 à 47 % selon le départ, contre 80 à
-  95 %.
-* **Le bot ne bat pas un marché qui monte fort** (départ 2020). Il évite
-  surtout les effondrements : en partant de 2022 à 2024, l'achat-conservation
-  perd de 7 à 34 % par an, alors que le bot reste positif.
-* Son ratio de Sharpe est meilleur qu'en achat-conservation pour 72 cryptos
-  sur 119 seulement. Sur une crypto isolée, il se trompe souvent : c'est le
-  panier qui lisse.
-* Les autres stratégies du labo font moins bien sur ce test : momentum 12 mois
-  de −0,7 à +17,6 % par an, moyenne 200 jours avec des pertes maximales de 62
-  à 81 %, RSI(2) en perte à chaque départ.
-* Les rendements baissent avec les départs récents (+4,4 % par an depuis
-  2024). Le bot gagne peu quand aucune tendance ne dure, et ses frais restent
-  dus.
+* **L'achat-conservation rapporte plus dans 4 départs sur 6** (2019, 2020,
+  2021, 2023). Le bot ne fait mieux que si le départ est suivi d'un
+  effondrement : 2022 (+12,1 % par an contre −12,8 %) et 2024 (+4,4 % contre
+  −22,5 %).
+* **Son avantage, c'est le risque.** Perte maximale du panier de 20 à 33 %,
+  contre 66 à 83 % ; ratio de Sharpe meilleur à chaque départ. Crypto par
+  crypto, sur 119 cas (64 cryptos différentes, 6 départs), sa perte maximale
+  est plus faible **dans tous les cas** : médiane de 32 à 47 % selon le
+  départ, contre 80 à 95 %.
+* Son ratio de Sharpe n'est meilleur que pour 72 cas sur 119. Sur une crypto
+  isolée, il se trompe souvent : c'est le panier qui lisse.
+* Un panier à parts égales **revues chaque mois, sans stratégie**, fait moins
+  bien que l'achat-conservation dans 5 départs sur 6 (de −34,0 à +33,4 % par
+  an, perte maximale de 79 à 87 %) : chaque mois, il vend une part des
+  gagnantes pour racheter les perdantes. Une version antérieure de ce guide le présentait,
+  à tort, comme l'achat-conservation.
+* Les autres stratégies du labo ont un ratio de Sharpe plus faible que le bot
+  à chaque départ : momentum 12 mois de −0,7 à +17,6 % par an (il rapporte
+  plus que le bot en 2021 seulement), moyenne 200 jours avec des pertes
+  maximales de 62 à 81 % (elle rapporte plus que le bot en 2020 seulement),
+  RSI(2) en perte à chaque départ.
+* Les rendements du bot sont plus faibles pour les départs récents (+4,4 %
+  par an depuis 2024). Il gagne peu quand aucune tendance ne dure, et ses
+  frais restent dus.
 * Limites : prix des paires en USDT de Binance, proches de ceux de Kraken en
   dollars mais pas identiques. Une crypto qui disparaît est supposée vendue à
   son dernier cours, ce qui est optimiste en cas d'arrêt brutal. Les réglages
@@ -308,7 +321,7 @@ cd trading-bot
 python -m venv .venv
 source .venv/bin/activate          # Windows : .venv\Scripts\activate
 pip install -r requirements-dev.txt
-python -m pytest                   # 279 tests, sans accès réseau
+python -m pytest                   # 371 tests, sans accès réseau
 ```
 
 ## Utilisation
@@ -328,8 +341,15 @@ Kraken n'en renvoie que les 720 dernières.
 Seules les bougies clôturées sont enregistrées. Les premiers jours du mois,
 le mois précédent est repris des fichiers quotidiens de Binance (l'archive
 mensuelle n'est publiée qu'au bout de quelques jours). `download` signale
-les bougies manquantes, au milieu comme à la fin de la série (pour les ETF et
-le forex : plus de deux jours ouvrés d'affilée sans séance). Quand une crypto
+les bougies manquantes. Au milieu de la série : pour la crypto, toute bougie
+manquante ; pour les ETF et le forex, plus de deux jours ouvrés d'affilée sans
+séance. À la fin : pour la crypto, toute bougie clôturée manquante ; pour les
+ETF et le forex, plus de 5 jours ouvrés sans données après la dernière séance
+(la série forex de la Réserve fédérale ne paraît qu'une fois par semaine).
+`--start` et `--end` (mois AAAA-MM) valent pour toutes les sources ; sans
+`--start`, binance, ccxt et yahoo partent de janvier 2005, alors que
+`--source etf` et `--source fx` gardent tout l'historique (le labo s'en sert
+pour le forex). Quand une crypto
 n'a aucune bougie pendant au moins 7 jours (retrait de la cote, ou symbole
 repris par un autre actif, comme LUNAUSDT en mai 2022), seule la dernière
 période de cotation est gardée ; `--all-listings` garde tout l'historique.
@@ -379,7 +399,9 @@ TLT et GLD s'y arrêtent fin 2025 (le téléchargement le signale) :
 rafraîchissez-les avec `--source yahoo` avant de vous fier aux résultats.
 `--costs crypto|etf|forex` choisit le
 modèle de coûts d'une classe d'actifs pour `backtest`, `sweep`,
-`walkforward` et `simulate`. Les stratégies vendeuses (`allow_short: true`)
+`walkforward` et `simulate`. `--capital` (sinon le capital de `--config`,
+sinon 10 000) vaut pour les mêmes commandes : avec un plafond d'ordre
+(`max_order_value`), le résultat dépend de la taille du compte. Les stratégies vendeuses (`allow_short: true`)
 ne servent qu'au labo : le bot papier ou réel les refuse.
 
 ### 5. Trading papier (à faire pendant au moins un à deux mois)
@@ -399,7 +421,11 @@ Plutôt qu'une boucle permanente, le plus robuste est de lancer un passage
 toutes les 15 minutes (`run --once`) avec le planificateur de la machine :
 voir « Faire tourner le bot tout seul ». Un passage sur une bougie déjà
 traitée ne fait rien : un double lancement est sans danger. Deux instances ne
-peuvent pas tourner en même temps (verrou).
+peuvent pas tourner en même temps (verrou). Une erreur qui dure, y compris au
+démarrage (clés, confirmation du mode réel, plateforme, paire), est écrite
+dans `bot.log` et signalée une seule fois, puis « Cycle rétabli » ; elle
+n'est signalée à nouveau que si son texte change. `run --once` renvoie 0, 2
+en cas d'erreur pendant le cycle, 1 si le bot ne peut pas démarrer.
 
 ### 6. Passage en réel
 
@@ -411,7 +437,8 @@ peuvent pas tourner en même temps (verrou).
    *Query Funds*, *Query Open Orders & Trades*, *Query Closed Orders & Trades*,
    *Create & Modify Orders* et *Cancel/Close Orders* ; **jamais** *Withdraw
    Funds*. Le bot a besoin de lire ses ordres ouverts et passés pour retrouver
-   un ordre dont la réponse s'est perdue : `check` vérifie ces droits. Si
+   un ordre dont la réponse s'est perdue : `check` (et `portfolio check`)
+   vérifie ces droits. Si
    possible, limitez la clé à l'adresse IP de la machine et donnez-lui une
    date d'expiration. Une clé par bot ou par portefeuille, jamais partagée
    avec un autre logiciel.
@@ -451,12 +478,31 @@ Chaque bot du portefeuille est le bot habituel : sa crypto, sa part du
 capital, son stop, son journal, dans son propre sous-dossier. Les bots
 passent l'un après l'autre sur **une seule connexion** (Kraken refuse les
 requêtes simultanées d'une même clé). La panne d'un bot n'arrête pas les
-autres ; elle est signalée une fois, puis son rétablissement. Règles : une
-crypto = un bot, même devise de cotation pour tous, et en réel un nouveau bot
-ne démarre que si le compte a ses liquidités. Le ménage des ordres oubliés
-d'un bot ne touche jamais au stop d'un autre. Une erreur qui bloque tout un
-passage (liquidités manquantes, passage précédent pas encore fini) est elle
-aussi signalée une seule fois, pas tous les quarts d'heure.
+autres, même celle d'une paire retirée ou renommée par la plateforme ; elle
+est signalée une fois, puis son rétablissement. Règles : une crypto = un bot,
+même devise de cotation pour tous. Le ménage des ordres oubliés d'un bot ne
+touche jamais au stop d'un autre.
+
+En réel, les bots déjà lancés passent d'abord : leurs stops exécutés et leurs
+ordres retrouvés sont enregistrés. Puis chaque nouveau bot, dans l'ordre du
+fichier, ne démarre que si sa part entière est libre sur le compte, en plus
+des liquidités des bots lancés, et si aucun bot lancé n'a d'ordre en suspens
+(ni d'erreur alors qu'il détient une position ou un stop). Sinon il reste
+« non lancé » : la raison est signalée une fois et affichée par `portfolio
+status`, et les autres bots continuent. Il démarre au premier passage où sa
+part est là. La part d'un bot est lue à son premier lancement : la modifier
+ensuite n'a aucun effet (`status` et `check` le signalent).
+
+Une erreur qui empêche tout le passage (passage précédent pas encore fini,
+clés manquantes, plateforme injoignable, `TRADEBOT_CONFIRM_LIVE` absent) est
+écrite dans `portefeuille.log` et signalée une seule fois, pas tous les
+quarts d'heure, puis « Passage rétabli ». `portfolio run --once` renvoie 0
+si tout a tourné, 2 si un bot est en erreur ou « non lancé » (ou si le
+passage a échoué), 1 s'il ne peut pas démarrer. `portfolio check` fait les
+mêmes vérifications que `check` (paires, historique, droits de la clé, état
+déjà enregistré) ; en réel, il demande d'abord un passage si un stop s'est
+exécuté ou si un ordre est en suspens depuis le dernier, car ces liquidités
+ne sont pas encore dans le grand livre du bot.
 
 ### 8. Le test sans biais du survivant
 
@@ -465,12 +511,15 @@ python -m tradebot universe --download    # la première fois : archive publique
 python -m tradebot universe               # calcul et tableau de bord -> reports/univers.html
 ```
 
-Règles dans `univers.yaml` ; résultats dans « Au-delà du bitcoin ».
+Règles dans `univers.yaml` ; résultats dans « Au-delà du bitcoin ». Après
+un changement de règles (`size`, `quote`, `exclude`), relancez avec
+`--download` : `univers.json` garde les règles de chaque départ, et le calcul
+refuse une sélection faite avec d'autres règles.
 
 ## Sécurité en mode réel
 
-* **Grand livre propre au bot** : il ne gère que `capital` et ce qu'il a
-  lui-même acheté. Le reste du compte n'est jamais touché, et il ne vend
+* **Grand livre propre au bot** : il ne gère que `capital` (lu à son premier
+  lancement) et ce qu'il a lui-même acheté. Le reste du compte n'est jamais touché, et il ne vend
   jamais plus que ce qu'il possède.
 * **Stop permanent chez la plateforme** (Kraken) : posé dès l'achat, remonté
   chaque jour en modifiant l'ordre existant (si la plateforme refuse la
@@ -495,13 +544,16 @@ Règles dans `univers.yaml` ; résultats dans « Au-delà du bitcoin ».
 * **Coupe-circuit** : à −45 % depuis le sommet (pire perte historique du
   backtest : 39 %), il vend tout et s'arrête.
 * **Bot arrêté** : il ne passe plus d'ordre au marché, garde son stop et
-  continue d'alerter. Pour reprendre, après vérification :
-  `python -m tradebot reset-halt --config config.yaml`. Options :
+  continue d'alerter : l'arrêt est signalé une fois, puis un résumé à chaque
+  nouvelle bougie, et rien entre deux bougies. Pour reprendre, après
+  vérification : `python -m tradebot reset-halt --config config.yaml` (refusé
+  pendant un passage : réessayez juste après). Options :
   `--clear-pending` (ordre en suspens vérifié à la main sur la plateforme),
   `--rebase` (vous avez vous-même ajouté de la crypto au compte ; après un
   retrait ou une vente de la crypto du bot, corrigez plutôt `qty` dans
   `state.json`, comme l'indique le message d'arrêt : `--rebase` refuse alors
-  de lever l'arrêt),
+  de lever l'arrêt ; si le stop du bot s'est exécuté depuis le dernier
+  passage, il demande d'abord un passage, qui l'enregistre),
   `--reset-peak` (repartir du capital actuel pour le coupe-circuit, automatique
   si le coupe-circuit a tout vendu).
 * **Données périmées** : pas d'ordre si la dernière bougie a plus de deux
@@ -532,6 +584,11 @@ Modèles prêts à l'emploi dans `deploy/` (remplacez `/chemin/vers/trading-bot`
 | Linux, macOS | `cron.txt` | le plus simple |
 | macOS | `com.tradebot.plist` (launchd) | passage au réveil si la machine dormait |
 | Windows | `windows-tache.ps1` (Planificateur de tâches) | rattrapage après la veille, aussi sur batterie |
+
+Les lignes de `cron.txt` créent le dossier de leur journal (`mkdir -p`) :
+sans lui, le shell refuserait la redirection `>>` et le bot ne tournerait
+jamais, sans la moindre alerte. Pour launchd, créez ce dossier avant de
+charger le fichier (voir son en-tête).
 
 Conseils :
 
@@ -631,7 +688,7 @@ lab.yaml           définition du labo (bots, candidates, coûts, règles)
 univers.yaml       définition du test sans biais du survivant
 config.example.yaml, portefeuille.example.yaml   modèles de configuration
 deploy/            lancement automatique : cron, systemd, launchd, Windows
-tests/             279 tests (pytest), dont la plateforme virtuelle
+tests/             371 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir
