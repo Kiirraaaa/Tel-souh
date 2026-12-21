@@ -251,3 +251,27 @@ def test_rank_command_lists_the_coming_universe(monkeypatch, tmp_path, capsys):
     assert "premier du mois" in capsys.readouterr().err
     assert cli.main(["universe", "--config", str(path), "--rank", "bientôt"]) == 1
     assert "date illisible" in capsys.readouterr().err
+
+
+def test_recommended_portfolio_file_is_a_valid_paper_portfolio():
+    """portefeuille.recommande.yaml : le portefeuille de l'étude, en papier,
+    lisible par « portfolio » ; le bot de l'étude (réglages, coûts) ; parts
+    égales, chacune au-dessus du minimum calculé."""
+    from tradebot.portfolio import load_portfolio
+
+    path = ROOT / "portefeuille.recommande.yaml"
+    cfg = load_portfolio(path)
+    assert cfg.mode == "paper" and cfg.exchange.id == "kraken" and cfg.quote == "USD"
+    assert [b.exchange.symbol for b in cfg.bots] == ["BTC/USD", "ETH/USD", "SOL/USD"]
+    assert len({b.capital for b in cfg.bots}) == 1  # parts égales
+    study = U.load_universe_config(ROOT / "univers.yaml")
+    bot = study.strategies[0]
+    for b in cfg.bots:
+        assert (b.strategy.name, b.strategy.params) == (bot.name, bot.params)
+        assert b.costs == study.costs and b.risk.min_order_value == study.limits.min_order_value
+        # Ordre médian de l'étude : 76 % de la part, au moins 3 fois l'ordre minimal.
+        assert b.capital * 0.76 >= U.ORDER_MARGIN * b.risk.min_order_value
+        assert b.capital >= 40
+    text = path.read_text(encoding="utf-8")
+    assert "Revoir la liste chaque 1er janvier" in text and "universe --rank" in text
+    assert "portfolio check" in text and "mode: paper" in text
