@@ -39,7 +39,7 @@ from .notify import Notifier
 from .risk import cap_order, drawdown, plan_rebalance
 from .state import BotState, StateStore
 from .strategies.base import Context, Strategy
-from .summary import bot_text, event_line, worst_drawdown
+from .summary import bot_text, event_line, stop_level, worst_drawdown
 from .timeframes import timeframe_ms
 
 log = logging.getLogger("tradebot")
@@ -283,6 +283,12 @@ class Trader:
             elif report.action == "aucune":
                 report.action = "déjà traitée"
             report.equity = state.equity(price)
+            if self._events:
+                # Stop exécuté chez la plateforme pendant la bougie, ou ordre
+                # retrouvé : résumé tout de suite, sans prochain signal (la
+                # stratégie ne verra le stop qu'à la prochaine clôture).
+                report.events = list(self._events)
+                self._summarize(state, candle, price, report, send=True)
             return report
         report.news = True
         new = candles[candles.index > pd.Timestamp(state.last_candle)] if state.last_candle else candles.iloc[-1:]
@@ -386,7 +392,14 @@ class Trader:
         """Prochaine condition de la stratégie, avec la position réellement
         détenue après l'ordre (copie de la mémoire : rien n'est modifié)."""
         held = 1 if state.qty > 0 else 0
-        ctx = Context(held > 0, False, copy.deepcopy(memory), position=held)
+        memory = copy.deepcopy(memory)
+        level = stop_level(state)
+        if held and level is not None and "stop" in memory:
+            # Le stop annoncé est celui qui part vraiment : chez la plateforme,
+            # arrondi à son pas de prix (ou pas encore déplacé), le même que la
+            # ligne « Stop » du résumé.
+            memory["stop"] = level
+        ctx = Context(held > 0, False, memory, position=held)
         try:
             outlook = self.strategy.outlook(row.to_dict(), ctx, self.cfg.quote)
         except Exception:  # un confort : jamais une raison d'échouer

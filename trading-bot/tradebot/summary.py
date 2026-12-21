@@ -65,7 +65,9 @@ def stop_place(state: BotState, compact: bool = False) -> str:
     return "vérifié par le bot" if compact else "vérifié par le bot à chaque bougie"
 
 
-def _stop_level(state: BotState) -> float | None:
+def stop_level(state: BotState) -> float | None:
+    """Niveau du stop qui protège vraiment la position : celui posé chez la
+    plateforme (arrondi à son pas de prix), sinon celui vérifié par le bot."""
     if state.stop_order_id not in (None, "papier") and state.stop_order_price:
         return state.stop_order_price
     return state.stop_price
@@ -108,7 +110,7 @@ class BotView:
         s = self.state
         if s.qty <= 0:
             return None
-        level = _stop_level(s)
+        level = stop_level(s)
         if level is None:
             return None if compact else "Stop : aucun (la stratégie décide de la sortie à la clôture)"
         gap = fmt.pct(level / self.price - 1) if self.price else fmt.DASH

@@ -501,6 +501,56 @@ def test_announced_level_matches_what_the_paper_bot_does_next(tmp_path):
     assert checked["achat"] > 50 and checked["stop"] > 20
 
 
+def test_a_stop_executed_between_two_closes_is_summarized_at_once(tmp_path):
+    """Stop posé chez la plateforme, exécuté pendant la bougie (le cas normal
+    en réel) : le passage de cron qui le découvre, sur une bougie déjà
+    traitée, envoie le résumé, stop en tête, même sans heartbeat. Pas de
+    « Prochain signal » : la stratégie ne verra le stop qu'à la clôture."""
+    candles = make_candles(400, seed=5)
+    trader, ex, strat = make_trader(tmp_path, candles, mode="live")
+    trader.notifier = Recorder()
+    i = strat.warmup - 1
+    while not (trader.store.exists() and trader.store.load().stop_order_id):
+        run_bot(trader, ex, candles, i, i + 1)
+        i += 1
+    now = close_time(candles, i - 1) + pd.Timedelta(minutes=15)
+    ex.set_time(now)
+    stop = next(o for o in ex.orders.values() if o["type"] == "stop" and o["status"] == "open")
+    ex._fill(stop, stop["stopPrice"])  # la plateforme exécute le stop entre deux clôtures
+    before = len(trader.notifier.texts("— clôture du "))
+    rep = trader.run_cycle(now)
+    assert rep.action == "stop" and trader.store.load().qty == 0
+    summaries = trader.notifier.texts("— clôture du ")
+    assert len(summaries) == before + 1
+    lines = summaries[-1].splitlines()
+    assert lines[1].startswith("STOP DÉCLENCHÉ : vente de ") and "Position : hors marché" in lines[2]
+    assert "Prochain signal" not in summaries[-1]
+    # Passage suivant, même bougie : rien de plus.
+    trader.run_cycle(now + pd.Timedelta(minutes=15))
+    assert len(trader.notifier.texts("— clôture du ")) == before + 1
+
+
+def test_the_announced_stop_is_the_one_placed_at_the_exchange(tmp_path):
+    """En réel, le stop posé chez la plateforme est arrondi à son pas de prix :
+    c'est lui qui part, et le prochain signal cite le même niveau que la ligne
+    « Stop » (pas celui, non arrondi, de la stratégie)."""
+    candles = make_candles(400, seed=5, price=60_000.0)
+    trader, ex, strat = make_trader(tmp_path, candles, mode="live")
+    trader.notifier, trader.cfg.notify = Recorder(), NotifyConfig(heartbeat=True)
+    pairs = rounded = 0
+    for i in range(strat.warmup - 1, 300):
+        run_bot(trader, ex, candles, i, i + 1)
+        state, text = trader.store.load(), trader.notifier.texts("— clôture du ")[-1]
+        placed = re.search(rf"^Stop : {NUMBER}\xa0USD", text, re.M)
+        announced = re.search(rf"^Prochain signal : sortie si le prix passe sous le stop {NUMBER}\xa0USD", text, re.M)
+        if placed and announced and "posé chez la plateforme" in text:
+            assert placed.group(1) == announced.group(1), text
+            assert french(placed.group(1)) == pytest.approx(state.stop_order_price, abs=0.005)
+            pairs += 1
+            rounded += abs(state.memory["stop"] - state.stop_order_price) >= 0.005
+    assert pairs > 20 and rounded > 10
+
+
 def test_a_halted_bot_reports_once_per_candle_even_without_heartbeat(tmp_path):
     candles = make_candles(300, seed=5)
     trader, ex, _ = make_trader(tmp_path, candles, mode="live", strategy="buy_hold")
