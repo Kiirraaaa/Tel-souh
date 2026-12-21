@@ -11,7 +11,7 @@ import pandas as pd
 
 from .lab_report import CSS, JS, SERIES, esc, line_chart, money, num, pct
 from .metrics import summarize
-from .portfolio import PortfolioConfig, last_problems
+from .portfolio import PortfolioConfig, last_problems, start_capitals
 from .state import StateStore
 
 TOTAL = "Total"
@@ -36,18 +36,21 @@ def equity_curves(cfg: PortfolioConfig) -> dict[str, pd.Series]:
     return out
 
 
-def total_curve(cfg: PortfolioConfig, curves: dict[str, pd.Series]) -> pd.Series:
-    """Somme des bots : un bot pas encore démarré compte pour sa part, un bot
-    sans nouvelle bougie garde sa dernière valeur."""
+def total_curve(cfg: PortfolioConfig, curves: dict[str, pd.Series],
+                starts: dict[str, float] | None = None) -> pd.Series:
+    """Somme des bots : un bot pas encore démarré compte pour sa part de
+    départ (`starts`, voir start_capitals), un bot sans nouvelle bougie garde
+    sa dernière valeur."""
     if not curves:
         return pd.Series(dtype=float)
+    starts = starts if starts is not None else start_capitals(cfg)
     frame = pd.DataFrame(curves).sort_index().ffill()
     for b in cfg.bots:
         name = b.exchange.symbol
         if name not in frame:
-            frame[name] = b.capital
+            frame[name] = starts[name]
         else:
-            frame[name] = frame[name].fillna(b.capital)
+            frame[name] = frame[name].fillna(starts[name])
     return frame.sum(axis=1)
 
 
@@ -79,7 +82,11 @@ def _recent_passages(cfg: PortfolioConfig, limit: int = 30) -> list[dict[str, st
 
 def render_portfolio(cfg: PortfolioConfig) -> str:
     curves = equity_curves(cfg)
-    total = total_curve(cfg, curves)
+    # Parts de départ : celles enregistrées au démarrage de chaque bot (une
+    # part modifiée ensuite dans portefeuille.yaml est ignorée par le bot).
+    starts = start_capitals(cfg)
+    start = sum(starts.values())
+    total = total_curve(cfg, curves, starts)
     generated = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
     q = esc(cfg.quote)
 
@@ -92,9 +99,9 @@ def render_portfolio(cfg: PortfolioConfig) -> str:
         tiles = (
             "<div class='tiles'>"
             f"<div class='tile'><div class='k'>Capital total</div><div class='v'>{money(now_value)} {q}</div>"
-            f"<div class='d'>départ {money(cfg.total_capital)} {q}</div></div>"
-            f"<div class='tile'><div class='k'>Depuis le départ</div><div class='v'>{pct(now_value / cfg.total_capital - 1, signed=True)}</div>"
-            f"<div class='d'>{_signed_money(now_value - cfg.total_capital)} {q}</div></div>"
+            f"<div class='d'>départ {money(start)} {q}</div></div>"
+            f"<div class='tile'><div class='k'>Depuis le départ</div><div class='v'>{pct(now_value / start - 1, signed=True)}</div>"
+            f"<div class='d'>{_signed_money(now_value - start)} {q}</div></div>"
             f"<div class='tile'><div class='k'>Recul depuis le sommet</div><div class='v'>{pct(dd_now)}</div>"
             f"<div class='d'>le pire : {pct(-dd_max)}</div></div>"
             "</div>"
@@ -125,9 +132,9 @@ def render_portfolio(cfg: PortfolioConfig) -> str:
             state += ", ordre en suspens"
         stop = s.stop_order_price or s.stop_price
         rows.append(
-            f"<tr><th scope='row'>{esc(name)}</th><td>{money(b.capital)}</td>"
+            f"<tr><th scope='row'>{esc(name)}</th><td>{money(starts[name])}</td>"
             f"<td>{'—' if equity is None else money(equity)}</td>"
-            f"<td>{'—' if equity is None else pct(equity / b.capital - 1, signed=True)}</td>"
+            f"<td>{'—' if equity is None else pct(equity / starts[name] - 1, signed=True)}</td>"
             f"<td>{pct(stats.get('max_drawdown'))}</td><td>{'—' if not stop else num(stop, 2)}</td>"
             f"<td class='l'>{esc(state)} · {esc(b.strategy.name)} · dernière bougie "
             f"{esc(_when(s.last_candle, with_time=cfg.timeframe not in ('1d', '1w')))}</td></tr>"

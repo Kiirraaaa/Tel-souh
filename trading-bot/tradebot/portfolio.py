@@ -467,6 +467,31 @@ def _saved_state(b: Config) -> BotState | None:
         return None
 
 
+def start_capital(b: Config, state: BotState | None) -> float:
+    """Part de départ d'un bot : celle enregistrée à son démarrage (le bot ne
+    lit `capital` qu'à ce moment-là : une part modifiée ensuite dans
+    portefeuille.yaml est ignorée), sinon celle de la configuration."""
+    return state.initial_capital if state is not None and state.initial_capital > 0 else b.capital
+
+
+def start_capitals(cfg: PortfolioConfig) -> dict[str, float]:
+    """Part de départ de chaque bot (voir start_capital)."""
+    return {b.exchange.symbol: start_capital(b, _saved_state(b)) for b in cfg.bots}
+
+
+def capital_note(b: Config, state: BotState, source: str) -> str | None:
+    """Avertissement si le capital de la configuration (fichier `source`)
+    n'est plus celui du démarrage du bot (portefeuille ou bot seul)."""
+    if state.initial_capital <= 0 or abs(b.capital - state.initial_capital) < 0.005:
+        return None
+    return (f"Attention : {source} indique {b.capital:,.2f} {b.quote}, mais le bot a démarré avec "
+            f"{state.initial_capital:,.2f} : un capital modifié après le démarrage est ignoré.")
+
+
+def _total_line(cfg: PortfolioConfig, total: float, start: float) -> str:
+    return f"Total : {total:,.2f} {cfg.quote} (départ {start:,.2f}, {total / start - 1:+.2%})"
+
+
 def _equity(s: BotState | None) -> float | None:
     """Capital à la clôture de la dernière bougie traitée (None : inconnu)."""
     if s is None:
@@ -478,16 +503,29 @@ def _equity(s: BotState | None) -> float | None:
 
 def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
     lines = [f"[{cfg.mode}] Portefeuille de {len(report.outcomes)} bots"]
+    bots = {b.exchange.symbol: b for b in cfg.bots}
+    # Un bot pas encore démarré compte pour sa part, au départ comme à l'arrivée.
+    total, start, complete = 0.0, 0.0, True
     for o in report.outcomes:
         if o.action == NOT_STARTED:
             lines.append(f"• {o.symbol} : {NOT_STARTED} — {o.note}")
+        else:
+            extra = f" — {o.error}" if o.error else ""
+            lines.append(f"• {o.symbol} : {o.action}, capital {_money(o.equity)} {cfg.quote}{extra}")
+        b = bots[o.symbol]
+        try:
+            state = _ledger(b)
+        except Exception:  # état illisible
+            complete = False
             continue
-        extra = f" — {o.error}" if o.error else ""
-        lines.append(f"• {o.symbol} : {o.action}, capital {_money(o.equity)} {cfg.quote}{extra}")
-    total = report.total_equity
-    if total is not None:
-        lines.append(f"Total : {total:,.2f} {cfg.quote} (départ {cfg.total_capital:,.2f}, "
-                     f"{total / cfg.total_capital - 1:+.2%})")
+        if state is not None and o.equity is None:
+            complete = False
+        elif state is None:
+            total, start = total + b.capital, start + b.capital
+        else:
+            total, start = total + o.equity, start + start_capital(b, state)
+    if complete and start > 0:
+        lines.append(_total_line(cfg, total, start))
     return "\n".join(lines)
 
 
@@ -495,17 +533,18 @@ def status_lines(cfg: PortfolioConfig) -> list[str]:
     """État de chaque bot, lu dans son dossier (aucun accès à la plateforme)."""
     lines = [f"Portefeuille [{cfg.mode}] : {len(cfg.bots)} bots, état dans {cfg.state_dir}"]
     problems = last_problems(cfg)
-    total, complete = 0.0, True
+    total, start, complete = 0.0, 0.0, True
     for b in cfg.bots:
         store = StateStore(b.state_dir)
         if not store.exists():
             why = problems.get(b.exchange.symbol)
             lines.append(f"• {b.exchange.symbol} : pas encore démarré (part {b.capital:,.2f} {b.quote})"
                          + (f" — {why}" if why else ""))
-            total += b.capital
+            total, start = total + b.capital, start + b.capital
             continue
         s = store.load()
-        equity = s.equity(s.last_price) if s.last_price is not None else (s.cash if s.qty == 0 else None)
+        equity = _equity(s)
+        start += start_capital(b, s)
         if equity is None:
             complete = False
         else:
@@ -520,9 +559,11 @@ def status_lines(cfg: PortfolioConfig) -> list[str]:
         if s.halted:
             line += f", ARRÊTÉ : {s.halt_reason}"
         lines.append(line)
+        note = capital_note(b, s, cfg.path.name)
+        if note:
+            lines.append(f"  {note}")
     if complete:
-        lines.append(f"Total : {total:,.2f} {cfg.quote} (départ {cfg.total_capital:,.2f}, "
-                     f"{total / cfg.total_capital - 1:+.2%})")
+        lines.append(_total_line(cfg, total, start))
     return lines
 
 

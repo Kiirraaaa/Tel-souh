@@ -341,6 +341,7 @@ def cmd_run(args) -> int:
 
 
 def cmd_status(args) -> int:
+    from .portfolio import capital_note
     from .state import StateStore
 
     cfg = load_config(args.config)
@@ -350,6 +351,9 @@ def cmd_status(args) -> int:
         return 0
     s = store.load()
     print(f"Mode {s.mode}, {s.symbol}, créé le {s.created[:10]}")
+    note = capital_note(cfg, s, Path(args.config).name)
+    if note:
+        print(note)
     print(f"Liquidités : {s.cash:,.2f} {cfg.quote}   Position : {s.qty:.8f} {cfg.base}")
     if s.stop_price:
         if s.stop_order_id and s.stop_order_id != "papier":

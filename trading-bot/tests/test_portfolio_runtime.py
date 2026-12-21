@@ -3,6 +3,7 @@ notifications envoyées une seule fois, parts de départ."""
 
 import json
 import logging
+import re
 import time
 from datetime import datetime, timezone
 
@@ -477,3 +478,54 @@ def test_no_new_bot_starts_while_another_bot_is_in_doubt(tmp_path):
     del pf.traders[0].broker.fetch_candles  # retour à la normale
     rep = run(pf, ex, btc, k + 2, k + 3)[0]
     assert not rep.errors and not rep.waiting and pf.traders[2].store.exists()
+
+
+# --------------------------------------------------------------------------- #
+# Part de départ : celle du démarrage, pas celle du fichier modifié ensuite
+# --------------------------------------------------------------------------- #
+
+def tiles(page: str) -> list[tuple[str, str]]:
+    """Tuiles du tableau de bord : (valeur, détail)."""
+    return re.findall(r"<div class='v'>([^<]*)</div><div class='d'>([^<]*)</div>", page)
+
+
+def test_a_capital_edited_after_start_does_not_fake_a_gain_or_loss(tmp_path):
+    ex, btc = market()
+    path = write(tmp_path, mode="paper")
+    cfg, pf = portfolio(path, ex)
+    rep = run(pf, ex, btc, WARMUP - 1, WARMUP + 30)[-1]
+    before = status_lines(cfg)[-1]
+    assert before.startswith("Total :") and "(départ 10,000.00," in before
+    summary = summary_text(cfg, rep).splitlines()[-1]
+    page = render_portfolio(cfg)
+    # Seule modification : la part de BTC passe de 6 000 à 9 000 dans le fichier.
+    path.write_text(path.read_text(encoding="utf-8").replace("capital: 6000", "capital: 9000"), encoding="utf-8")
+    edited = load_portfolio(path)
+    lines = status_lines(edited)
+    assert lines[-1] == before  # même total, même départ, même performance
+    assert ("  Attention : portefeuille.yaml indique 9,000.00 USD, mais le bot a démarré avec 6,000.00 : "
+            "un capital modifié après le démarrage est ignoré.") in lines
+    assert summary_text(edited, rep).splitlines()[-1] == summary
+    assert tiles(render_portfolio(edited)) == tiles(page)
+    assert tiles(page)[0][1] == "départ 10\u202f000 USD"
+    btc_state = pf.traders[0].store.load()
+    row = render_portfolio(edited).split("<th scope='row'>BTC/USD</th>")[1].split("</tr>")[0]
+    equity = btc_state.equity(btc_state.last_price)
+    assert row.startswith("<td>6\u202f000</td>")
+    assert f"{(equity / 6000 - 1) * 100:+.1f}".replace(".", ",").replace("-", "−") + " %" in row
+
+
+def test_single_bot_status_warns_about_an_ignored_capital(tmp_path, capsys):
+    from tradebot.cli import main
+    from tradebot.state import StateStore
+
+    path = tmp_path / "config.yaml"
+    path.write_text(SINGLE.replace("mode: live", "mode: paper"), encoding="utf-8")
+    StateStore(tmp_path / "state").init("paper", "BTC/USD", 600.0)
+    assert main(["status", "--config", str(path), "--offline"]) == 0
+    out = capsys.readouterr().out
+    assert ("Attention : config.yaml indique 1,000.00 USD, mais le bot a démarré avec 600.00 : "
+            "un capital modifié après le démarrage est ignoré.") in out
+    StateStore(tmp_path / "state").init("paper", "BTC/USD", 1000.0)
+    assert main(["status", "--config", str(path), "--offline"]) == 0
+    assert "Attention" not in capsys.readouterr().out
