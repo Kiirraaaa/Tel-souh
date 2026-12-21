@@ -12,7 +12,8 @@ import pytest
 
 from tradebot.broker import OrderUncertain
 from tradebot.notify import NullNotifier
-from tradebot.portfolio import build_portfolio, load_portfolio
+from tradebot.portfolio import build_portfolio, load_portfolio, status_lines, summary_text
+from tradebot.portfolio_report import render_portfolio
 from tradebot.strategies import build_strategy
 from tradebot.virtual import VirtualExchange
 
@@ -30,6 +31,7 @@ defaults:
 bots:
 """
 BOTS = "  - {symbol: BTC/USD, capital: 6000}\n  - {symbol: ETH/USD, capital: 4000, risk: {rebalance_threshold: 0.3}}\n"
+SOL = "  - {symbol: SOL/USD, capital: 300}\n"
 WARMUP = build_strategy("donchian", "1d", {"entry": 20, "exit": 10}).warmup
 
 
@@ -358,3 +360,120 @@ def test_single_bot_errors_are_logged_and_reported_once(tmp_path, monkeypatch, c
     assert main(args) == 0 and main(args) == 0
     assert len(notifier.texts("Cycle rétabli")) == 1
     assert not (tmp_path / "state" / "erreur-cycle.txt").exists()
+
+
+# --------------------------------------------------------------------------- #
+# Nouveaux bots en réel : après les bots lancés, avec leur part entière
+# --------------------------------------------------------------------------- #
+
+def ledgers_and_account(pf, ex) -> tuple[float, float]:
+    cash = sum(t.store.load().cash for t in pf.traders if t.store.exists())
+    return cash, ex.free["USD"] + ex.used["USD"]
+
+
+def invested(pf, ex, candles):
+    """Passages jusqu'à ce que BTC soit investi avec un stop chez la plateforme."""
+    for i in range(WARMUP - 1, len(candles) - 2):
+        run(pf, ex, candles, i, i + 1)
+        state = pf.traders[0].store.load()
+        if state.qty > 0 and state.stop_order_id:
+            return i, state
+    raise AssertionError("scénario : BTC doit être investi")
+
+
+def test_a_new_bot_is_never_funded_with_another_bots_stop_proceeds(tmp_path):
+    """Le stop de BTC a été exécuté chez la plateforme depuis le dernier
+    passage : son produit est sur le compte mais pas encore dans le grand
+    livre de BTC. Un nouveau bot ajouté sans dépôt ne doit pas le prendre."""
+    ex, btc = market()
+    cfg, pf = portfolio(write(tmp_path), ex)
+    i, state = invested(pf, ex, btc)
+    order = ex.orders[state.stop_order_id]
+    ex._fill(order, order["stopPrice"])
+    cfg, pf = portfolio(write(tmp_path, bots=BOTS + SOL), ex)
+    now = close_time(btc, i) + pd.Timedelta(minutes=15)
+    ex.set_time(now)
+    btc_out, eth_out, sol_out = pf.run_once(now).outcomes
+    assert btc_out.action == "stop" and eth_out.error is None
+    assert sol_out.action == "non lancé" and sol_out.note.startswith("liquidités insuffisantes")
+    assert not pf.traders[2].store.exists()
+    cash, account = ledgers_and_account(pf, ex)
+    assert cash == pytest.approx(account, rel=1e-9)  # aucune liquidité comptée deux fois
+
+
+def test_an_unfunded_new_bot_waits_without_freezing_the_others(tmp_path):
+    """Compte entièrement réparti entre BTC et ETH, SOL ajouté sans dépôt :
+    BTC et ETH continuent de tourner, SOL attend (signalé une fois), puis
+    démarre quand l'argent arrive."""
+    ex, btc = market()
+    cfg, pf = portfolio(write(tmp_path), ex)
+    k = WARMUP + 10
+    run(pf, ex, btc, WARMUP - 1, k)
+    notifier = Recorder()
+    cfg, pf = portfolio(write(tmp_path, bots=BOTS + SOL), ex, notifier)
+    reports = run(pf, ex, btc, k, k + 4, scheduled=True)
+    for i, rep in enumerate(reports, start=k):
+        btc_out, eth_out, sol_out = rep.outcomes
+        assert btc_out.error is None and btc_out.candle == btc.index[i].isoformat()
+        assert eth_out.error is None and eth_out.candle == btc.index[i].isoformat()
+        assert sol_out.action == "non lancé" and not sol_out.new_candle
+        assert sol_out.note == "liquidités insuffisantes pour sa part de 300.00 USD"
+        assert rep.waiting == [sol_out] and not rep.errors
+    assert len(notifier.texts("SOL/USD non lancé", logging.WARNING)) == 1
+    assert not notifier.texts("Passage en échec") and not pf.traders[2].store.exists()
+    # Résumé, état et tableau de bord disent pourquoi.
+    why = "non lancé : liquidités insuffisantes pour sa part de 300.00 USD"
+    assert f"• SOL/USD : {why.replace(' :', ' —', 1)}" in summary_text(cfg, reports[-1]).splitlines()
+    assert status_lines(cfg)[3] == f"• SOL/USD : pas encore démarré (part 300.00 USD) — {why}"
+    assert f"pas encore démarré — {why}" in render_portfolio(cfg)
+    ex.free["USD"] += 300.0  # dépôt
+    rep = run(pf, ex, btc, k + 4, k + 5, scheduled=True)[0]
+    assert not rep.waiting and not rep.errors and pf.traders[2].store.load().initial_capital == 300.0
+    assert notifier.texts("Bot initialisé en mode live sur SOL/USD")
+    assert not notifier.texts("SOL/USD : cycle rétabli")
+    assert json.loads((pf.dir / "erreurs.json").read_text(encoding="utf-8")) == {}
+    cash, account = ledgers_and_account(pf, ex)
+    assert cash == pytest.approx(account, rel=1e-9)
+
+
+def test_new_bots_start_one_at_a_time_in_config_order(tmp_path):
+    """Premier lancement avec 9 000 USD pour 6 000 + 4 000 : BTC démarre, ETH
+    attend sa part entière."""
+    ex, btc = market(cash=9_000.0)
+    cfg, pf = portfolio(write(tmp_path), ex)
+    btc_out, eth_out = run(pf, ex, btc, WARMUP - 1, WARMUP)[0].outcomes
+    assert btc_out.error is None and pf.traders[0].store.load().initial_capital == 6_000.0
+    assert eth_out.action == "non lancé" and not pf.traders[1].store.exists()
+
+
+def test_no_new_bot_starts_while_another_bot_is_in_doubt(tmp_path):
+    """Ordre en suspens ou bot lancé en erreur : son grand livre n'est peut-être
+    pas à jour, le nouveau bot attend même si l'argent semble là."""
+    ex, btc = market(cash=10_300.0)  # la part de SOL est sur le compte
+    cfg, pf = portfolio(write(tmp_path), ex)
+    k = WARMUP + 5
+    run(pf, ex, btc, WARMUP - 1, k)
+    btc_bot = pf.traders[0]
+    state = btc_bot.store.load()
+    now = close_time(btc, k)
+    state.pending = {"client_id": "tb0123", "side": "buy", "amount": 1.0, "value": 100.0, "reason": "test",
+                     "candle": state.last_candle, "sent_at": pd.Timestamp(now).isoformat(), "base_before": 0.0}
+    btc_bot.store.save(state)
+    cfg, pf = portfolio(write(tmp_path, bots=BOTS + SOL), ex)
+    ex.set_time(now)
+    btc_out, eth_out, sol_out = pf.run_once(now).outcomes
+    assert btc_out.action == "ordre en suspens" and eth_out.error is None
+    assert sol_out.action == "non lancé" and sol_out.note.startswith("ordre en suspens chez BTC/USD")
+    state.pending = None
+    btc_bot.store.save(state)
+
+    def broken(limit):
+        raise RuntimeError("panne de la plateforme")
+
+    pf.traders[0].broker.fetch_candles = broken
+    sol_out = run(pf, ex, btc, k + 1, k + 2)[0].outcomes[2]
+    assert sol_out.action == "non lancé" and sol_out.note.startswith("BTC/USD en erreur")
+    assert not pf.traders[2].store.exists()
+    del pf.traders[0].broker.fetch_candles  # retour à la normale
+    rep = run(pf, ex, btc, k + 2, k + 3)[0]
+    assert not rep.errors and not rep.waiting and pf.traders[2].store.exists()

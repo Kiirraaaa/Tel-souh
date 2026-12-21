@@ -156,14 +156,20 @@ def test_a_failing_bot_does_not_stop_the_others_and_is_reported_once(tmp_path):
 
 
 def test_live_bots_start_only_if_the_account_has_their_cash(tmp_path):
+    """En réel, un nouveau bot ne démarre qu'avec sa part entière : le premier
+    trouve la sienne, le second attend (« non lancé ») sans bloquer l'autre,
+    puis démarre quand l'argent arrive."""
     cfg, pf, ex, candles, notifier, warmup = setup(tmp_path, cash=9_000.0)
-    now = close_time(candles, warmup - 1)
-    ex.set_time(now)
-    with pytest.raises(RuntimeError, match="Liquidités insuffisantes"):
-        pf.run_once(now)
-    assert not any(t.store.exists() for t in pf.traders)  # aucun bot démarré à moitié
+    btc, eth = pf.traders
+    out = run(pf, ex, candles, warmup - 1, warmup)[0].outcomes
+    assert btc.store.exists() and out[0].error is None
+    assert not eth.store.exists()  # aucun bot démarré avec une part incomplète
+    assert out[1].action == "non lancé" and "liquidités insuffisantes" in out[1].note
     ok, lines = check_lines(cfg, ex)
     assert not ok and any("Liquidités" in line for line in lines)
+    ex.free["USD"] += 1_000.0  # l'argent manquant arrive sur le compte
+    run(pf, ex, candles, warmup, warmup + 1)
+    assert eth.store.exists() and eth.store.load().initial_capital == 4_000.0
 
 
 def test_two_passes_cannot_run_at_the_same_time(tmp_path):
@@ -207,14 +213,15 @@ def test_status_and_paper_mode(tmp_path):
 
 def test_a_blocking_error_in_a_scheduled_pass_is_reported_once(tmp_path):
     """Cron relance le portefeuille tous les quarts d'heure : une erreur qui
-    bloque tout le passage n'est signalée qu'une fois, puis son rétablissement."""
-    cfg, pf, ex, candles, notifier, warmup = setup(tmp_path, cash=9_000.0)
-    for i in (warmup - 1, warmup):
-        now = close_time(candles, i)
-        ex.set_time(now)
-        assert pf.run_scheduled(now) is None
+    bloque tout le passage (ici, le passage précédent pas encore fini) n'est
+    signalée qu'une fois, puis son rétablissement."""
+    cfg, pf, ex, candles, notifier, warmup = setup(tmp_path)
+    with file_lock(pf.dir / "portefeuille.lock", "test"):
+        for i in (warmup - 1, warmup):
+            now = close_time(candles, i)
+            ex.set_time(now)
+            assert pf.run_scheduled(now) is None
     assert sum("Passage en échec" in m for m in notifier.sent) == 1
-    ex.free["USD"] += 1_000.0  # l'argent manquant arrive sur le compte
     now = close_time(candles, warmup + 1)
     ex.set_time(now)
     report = pf.run_scheduled(now)

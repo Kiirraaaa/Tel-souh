@@ -539,7 +539,7 @@ def cmd_portfolio(args) -> int:
         if report is None:
             return 2
         print(summary_text(pcfg, report))
-        return 2 if report.errors else 0
+        return 2 if report.errors or report.waiting else 0
     portfolio.run_forever()
     return 1
 

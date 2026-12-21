@@ -11,7 +11,7 @@ import pandas as pd
 
 from .lab_report import CSS, JS, SERIES, esc, line_chart, money, num, pct
 from .metrics import summarize
-from .portfolio import PortfolioConfig
+from .portfolio import PortfolioConfig, last_problems
 from .state import StateStore
 
 TOTAL = "Total"
@@ -107,12 +107,14 @@ def render_portfolio(cfg: PortfolioConfig) -> str:
                              kind="pct", height=180, desc="Perte en cours par rapport au plus haut précédent.")
 
     rows = []
+    problems = last_problems(cfg)
     for b in cfg.bots:
         name = b.exchange.symbol
         store = StateStore(b.state_dir)
         if not store.exists():
+            why = f" — {problems[name]}" if name in problems else ""  # non lancé, paire introuvable...
             rows.append(f"<tr class='off'><th scope='row'>{esc(name)}</th><td>{money(b.capital)}</td>"
-                        "<td class='l' colspan='5'>pas encore démarré</td></tr>")
+                        f"<td class='l' colspan='5'>pas encore démarré{esc(why)}</td></tr>")
             continue
         s = store.load()
         curve = curves.get(name)
