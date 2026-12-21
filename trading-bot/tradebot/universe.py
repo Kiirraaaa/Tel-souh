@@ -316,6 +316,9 @@ class CoinRun:
     result: BacktestResult
     equity: pd.Series
     stats: dict[str, float]
+    # Achat-conservation de la même crypto sur la période de cette stratégie
+    # (chaque stratégie a sa propre période de chauffe).
+    bh_stats: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -381,9 +384,10 @@ def run_coin(symbol: str, volume: float, cfg: UniverseConfig, start: pd.Timestam
             runs.append(None)
             continue
         eq = res.active_equity
-        runs.append(CoinRun(cand, res, eq, summarize(eq, "1d", res.trades, res.exposure)))
+        runs.append(CoinRun(cand, res, eq, summarize(eq, "1d", res.trades, res.exposure),
+                            summarize(res.active_benchmark, "1d")))
     bh = runs[0].result.active_benchmark  # même départ que la stratégie du bot
-    return CoinResult(symbol, volume, df, runs, bh, summarize(bh, "1d"), delisted)
+    return CoinResult(symbol, volume, df, runs, bh, runs[0].bh_stats, delisted)
 
 
 def run_vintage(date: pd.Timestamp, chosen: list[dict[str, Any]], cfg: UniverseConfig,
@@ -436,9 +440,10 @@ def run_universes(cfg: UniverseConfig, progress=print) -> list[VintageResult]:
 
 def scoreboard(res: VintageResult, k: int = 0) -> dict[str, Any]:
     """Pour combien de cryptos la stratégie n°k fait-elle mieux que
-    l'achat-conservation de la même crypto, sur la même période ?"""
-    pairs = [(c.runs[k].stats, c.buy_hold_stats) for c in res.tested()
-             if c.runs[k] is not None and c.runs[k].stats and c.buy_hold_stats]
+    l'achat-conservation de la même crypto, sur la même période (celle de la
+    stratégie n°k, après sa propre période de chauffe) ?"""
+    pairs = [(c.runs[k].stats, c.runs[k].bh_stats) for c in res.tested()
+             if c.runs[k] is not None and c.runs[k].stats and c.runs[k].bh_stats]
     n = len(pairs)
     return {
         "n": n,

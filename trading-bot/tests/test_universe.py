@@ -133,6 +133,32 @@ def test_baskets_do_not_pay_the_entry_fees_twice(tmp_path):
     assert new.costs_paid == pytest.approx((old.costs_paid - 1000.0 * 0.0085) / (1 - 0.0085))
 
 
+def test_each_strategy_is_compared_with_buy_and_hold_over_its_own_period(tmp_path):
+    """Une stratégie à longue chauffe commence plus tard que celle du bot :
+    elle est jugée face à l'achat-conservation de la même crypto à partir de
+    son propre départ, pas de celui du bot."""
+    start = pd.Timestamp("2021-01-01", tz="UTC")
+    df = coin(700, 5, "2020-11-01")  # cotée deux mois avant le départ
+    save_csv(df, tmp_path / "AAAUSDT-1d.csv")
+    cfg = U.UniverseConfig(
+        strategies=[Candidate("donchian", {"entry": 20, "exit": 10}), Candidate("sma_filter", {"sma": 200})],
+        costs=Costs(fee_rate=0.008, slippage=0.0005), limits=RiskLimits(min_order_value=0.0),
+        vintages=[start], data_dir=tmp_path,
+    )
+    res = U.run_vintage(start, [{"symbol": "AAAUSDT", "volume": 1.0}], cfg, df.index[-1])
+    c = res.tested()[0]
+    bot, sma = c.runs
+    assert bot.equity.index[0] == c.buy_hold.index[0] and sma.equity.index[0] > c.buy_hold.index[0]
+    own = U.summarize(sma.result.active_benchmark, "1d")
+    assert sma.bh_stats == own and bot.bh_stats == c.buy_hold_stats
+    assert own["total_return"] != pytest.approx(c.buy_hold_stats["total_return"])  # périodes différentes
+    # Le tableau de la stratégie n°1 ne lit jamais l'achat-conservation de la période du bot.
+    c.buy_hold_stats = {**c.buy_hold_stats, "max_drawdown": 0.99, "total_return": -0.5}
+    sb = U.scoreboard(res, 1)
+    assert sb["median_dd_buy_hold"] == pytest.approx(own["max_drawdown"])
+    assert sb["lost_buy_hold"] == int(own["total_return"] < 0)
+
+
 def test_universe_config_rules(tmp_path):
     path = tmp_path / "u.yaml"
     path.write_text("vintages: ['2021-01-15']\nstrategies: [{name: donchian}]\n", encoding="utf-8")
