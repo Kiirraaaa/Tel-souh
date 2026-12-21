@@ -233,6 +233,8 @@ def test_order_still_waiting_at_the_end_is_not_counted_as_wanted():
     assert list(res.limit_orders["outcome"]) == ["open"] and res.limit_orders["candles"].iloc[0] == 2
     s = limit_order_summary(res.limit_orders)
     assert (s["wanted"], s["open"]) == (0, 1) and math.isnan(s["maker_share"])
+    assert cli.limit_order_lines(s) == ["Ordres limites : 0 ordres voulus (entrées, ajustements, sorties hors stop)",
+                                        "  encore en attente à la fin des données : 1"]
 
 
 # --------------------------------------------------------------------------- #

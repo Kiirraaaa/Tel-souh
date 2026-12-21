@@ -198,8 +198,9 @@ def limit_order_lines(summary: dict[str, float], unfilled: str = "wait") -> list
     """Bilan des ordres limites d'un backtest (voir `limit_order_summary`)."""
     s = summary
     lines = [f"Ordres limites : {s['wanted']} ordres voulus (entrées, ajustements, sorties hors stop)"]
+    waiting = [f"  encore en attente à la fin des données : {s['open']}"] if s["open"] else []
     if not s["wanted"]:
-        return lines
+        return lines + waiting
     lines.append(f"  exécutés en ordre limite : {s['maker']} ({s['maker_share']:.0%}), dont {s['first_candle_share']:.0%} "
                  f"des ordres voulus dès la première bougie ; attente moyenne {s['avg_candles']:.2f} bougie "
                  "(1 = la bougie qui suit la décision)")
@@ -210,9 +211,7 @@ def limit_order_lines(summary: dict[str, float], unfilled: str = "wait") -> list
     lines.append(f"  devenus inutiles, le stop s'étant déclenché avant : {s['stopped']}")
     lines.append(f"  prix obtenu, comparé à un ordre au marché à la première bougie : {s['price_gap']:+.2%} (hors frais ; "
                  "positif = moins bon)")
-    if s["open"]:
-        lines.append(f"  encore en attente à la fin des données : {s['open']}")
-    return lines
+    return lines + waiting
 
 
 def cmd_backtest(args) -> int:
