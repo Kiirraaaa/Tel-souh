@@ -426,14 +426,21 @@ def cmd_reset_halt(args) -> int:
 
 
 def _reset_halt(cfg: Config, args) -> int:
-    import os
-
     from .state import StateStore
 
     store = StateStore(cfg.state_dir)
     if not store.exists():
         print(f"Aucun état dans {cfg.state_dir} : le bot n'a pas encore tourné.")
         return 1
+    # Verrou du bot, comme pendant un passage : sinon l'un des deux écrase ce
+    # que l'autre vient d'enregistrer (stop exécuté, ordre retrouvé...).
+    with store.lock():
+        return _reset_halt_locked(cfg, args, store)
+
+
+def _reset_halt_locked(cfg: Config, args, store) -> int:
+    import os
+
     s = store.load()
     if s.pending and not args.clear_pending:
         p = s.pending
@@ -443,9 +450,11 @@ def _reset_halt(cfg: Config, args) -> int:
         print("Si vous avez vérifié vous-même l'historique des ordres : reset-halt --clear-pending, après avoir "
               "corrigé cash et qty dans state.json si l'ordre a été exécuté.")
         return 1
+    changed = False
     if args.clear_pending and s.pending:
         print(f"Ordre en suspens oublié : {s.pending.get('client_id')}")
         s.pending = None
+        changed = True
     if args.rebase:
         if cfg.mode != "live":
             print("--rebase ne sert qu'en mode réel.")
@@ -456,10 +465,21 @@ def _reset_halt(cfg: Config, args) -> int:
         exchange = make_exchange(ex.id, os.environ.get(ex.api_key_env), os.environ.get(ex.api_secret_env),
                                  ex.sandbox, ex.options)
         total = float((exchange.fetch_balance().get("total") or {}).get(cfg.base) or 0.0)
+        if total < s.qty - max(s.qty * 0.005, 1e-12):  # même tolérance que le contrôle du compte
+            # --rebase ne compte que l'actif ajouté à la main : il ne peut pas
+            # retirer au bot une crypto qui a quitté le compte.
+            print(f"Le compte détient {total:.8f} {cfg.base}, moins que les {s.qty:.8f} du bot : --rebase ne sert "
+                  "qu'après un ajout de crypto à la main. Après un retrait ou une vente de la crypto du bot, "
+                  "corrigez qty dans state.json (et cash si elle a été vendue), comme l'indique le message "
+                  "d'arrêt, puis relancez reset-halt.")
+            print("Rien n'a été modifié" + (" : le bot reste arrêté." if s.halted else "."))
+            return 1
         s.outside_base = max(0.0, total - s.qty)
+        changed = True
         print(f"{cfg.base} détenus hors du bot : {s.outside_base:.8f} (solde {total:.8f}, bot {s.qty:.8f})")
     if not s.halted:
-        store.save(s)
+        if changed:
+            store.save(s)
         print("Le bot n'est pas arrêté.")
         return 0
     print(f"Arrêt levé (motif : {s.halt_reason}).")
@@ -502,7 +522,11 @@ def cmd_portfolio(args) -> int:
         bot = next((b for b in pcfg.bots if b.exchange.symbol.upper() == wanted), None)
         if bot is None:
             raise ValueError(f"--symbol : un des bots du portefeuille ({', '.join(b.exchange.symbol for b in pcfg.bots)})")
-        return _reset_halt(bot, args)
+        from .state import file_lock
+
+        # Verrou du portefeuille (le même que Portfolio.lock), puis celui du bot.
+        with file_lock(pcfg.state_dir / "portefeuille.lock", f"le portefeuille {pcfg.state_dir}"):
+            return _reset_halt(bot, args)
 
     from .portfolio import build_portfolio, summary_text
 
