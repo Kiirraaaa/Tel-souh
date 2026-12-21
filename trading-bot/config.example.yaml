@@ -7,17 +7,21 @@ mode: paper
 
 # Capital confié au bot, en devise de cotation (USD pour BTC/USD, CAD pour
 # BTC/CAD). Le bot ne gère que cette somme et ce qu'il achète lui-même.
+# Lu au premier lancement seulement : le changer ensuite n'a aucun effet
+# (check et status le signalent).
 capital: 1000
 
 exchange:
-  id: kraken          # identifiant ccxt. Seul kraken a été testé avec le bot, stops
-                      # compris ; ailleurs (bitstamp, coinbase...), voir exchange_stops
+  id: kraken          # identifiant ccxt. Seul le parcours kraken a été testé, stops
+                      # compris, sur une plateforme simulée (pas encore contre
+                      # l'API réelle) ; ailleurs (bitstamp, coinbase...), voir
+                      # exchange_stops
   symbol: BTC/USD     # ou BTC/CAD, ETH/USD...
   timeframe: 1d       # bougies journalières : peu d'ordres, donc peu de frais
   api_key_env: TRADEBOT_API_KEY       # nom des variables d'environnement
   api_secret_env: TRADEBOT_API_SECRET #   contenant les clés (jamais les clés ici)
   sandbox: false      # environnement de test de la plateforme, si elle en a un
-  # Stop de protection. auto : posé chez la plateforme sur Kraken (testé), qui
+  # Stop de protection. auto : posé chez la plateforme sur Kraken, qui
   # l'exécute même si le bot est arrêté ; sur les autres plateformes, le bot le
   # vérifie lui-même à chaque clôture de bougie et vend alors au marché (rien
   # ne protège entre deux clôtures, ni si la machine est éteinte).

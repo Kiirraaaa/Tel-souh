@@ -19,8 +19,9 @@ exchange:
   api_key_env: TRADEBOT_API_KEY        # noms des variables d'environnement
   api_secret_env: TRADEBOT_API_SECRET  #   (jamais les clés ici)
   # Stops posés chez la plateforme : auto (oui sur Kraken, la seule
-  # plateforme testée ; ailleurs le bot vérifie le stop à chaque bougie),
-  # on (forcer), off (toujours vérifié par le bot).
+  # plateforme dont le parcours a été testé, sur une plateforme simulée ;
+  # ailleurs le bot vérifie le stop à chaque bougie), on (forcer), off
+  # (toujours vérifié par le bot).
   exchange_stops: auto
 
 state_dir: state-portefeuille   # sous-dossiers btc-usd, eth-usd...
@@ -47,6 +48,8 @@ defaults:
 
 # Une crypto = un bot, même devise de cotation pour tous (USD, CAD, EUR...).
 # En réel, le compte doit avoir au moins la somme des parts en liquidités.
+# La part d'un bot est lue à son premier lancement : la changer ensuite n'a
+# aucun effet (check et status le signalent).
 bots:
   - {symbol: BTC/USD, capital: 600}
   - {symbol: ETH/USD, capital: 400}

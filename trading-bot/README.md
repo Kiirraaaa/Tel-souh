@@ -18,9 +18,11 @@ une **plateforme virtuelle**, jour après jour, comme sur un compte réel.
   permanence ; un coupe-circuit coupe tout en cas de perte anormale, et un
   ordre dont la réponse s'est perdue est retrouvé par son identifiant, jamais
   renvoyé.
-* **Kraken testé de bout en bout**, stops compris. Les autres plateformes de
-  ccxt (Coinbase, NDAX, Bitstamp…) fonctionnent avec un stop vérifié par le
-  bot à chaque bougie (voir « Choisir une plateforme »).
+* **Parcours Kraken testé de bout en bout, stops compris, sur une
+  plateforme simulée** qui imite ccxt ; jamais encore contre l'API réelle
+  (voir « Limites connues »). Les autres plateformes de ccxt (Coinbase, NDAX,
+  Bitstamp…) fonctionnent avec un stop vérifié par le bot à chaque bougie
+  (voir « Choisir une plateforme »).
 * **Une ou plusieurs cryptos** : un bot seul, ou un portefeuille de bots sur
   un même compte, lancé toutes les 15 minutes par le planificateur de la
   machine (modèles fournis pour Linux, macOS et Windows).
@@ -52,7 +54,7 @@ une **plateforme virtuelle**, jour après jour, comme sur un compte réel.
 Pourquoi ne pas utiliser Freqtrade, Hummingbot ou Jesse ? Ce sont de bons
 outils, mais lourds : Freqtrade pour la stratégie générale, Hummingbot pour la
 tenue de marché, Jesse pour la recherche (son trading réel est payant sur la
-plupart des plateformes). Ici, tout le code tient dans une quinzaine de
+plupart des plateformes). Ici, tout le code tient dans une trentaine de
 fichiers lisibles. Une stratégie validée ici pourra être portée vers
 Freqtrade plus tard si besoin.
 
@@ -117,8 +119,8 @@ leurs propres entrées et forment chacune un seul compte sur les cinq ans) :
 * Les paramètres voisins (entrée 20 à 150, sortie 20 à 60) donnent tous des
   Sharpe entre 0,71 et 0,94 sur BTC, mesurés sur la même période (depuis le
   14 janvier 2018). C'est un plateau, pas un pic isolé, ce qui est bon signe.
-  Une sortie plus rapide (10 jours) fait nettement moins bien : Sharpe de 0,5
-  à 0,6.
+  Une sortie plus rapide (10 jours) fait nettement moins bien : Sharpe de
+  0,38 à 0,68.
 * Les frais comptent, mais modérément à ce rythme : le Sharpe BTC passe de
   1,17 avec 0,10 % de frais à 1,12 avec 0,40 % et 1,05 avec 0,80 %.
 * Mi-décembre 2026, la stratégie BTC est en recul d'environ 33 % depuis son
@@ -199,9 +201,9 @@ la part des obligations et de l'or va aux autres bots à la révision suivante.
   l'historique ; ce n'est pas un test parfaitement aveugle.
 * **Actions : dans le marché haussier de 2019-2026, rien n'a battu
   l'achat-conservation en rendement.** Les filtres de tendance réduisent les
-  pertes (Nasdaq : 19 % au lieu de 35 %) mais coûtent la moitié du gain. Le
-  filtre mensuel n'a pas évité le krach éclair de mars 2020 sur le S&P 500 :
-  trop rapide pour une revue mensuelle.
+  pertes (Nasdaq : 19 % au lieu de 35 %) mais coûtent de 45 à 83 % du gain
+  annuel. Le filtre mensuel n'a pas évité le krach éclair de mars 2020 sur le
+  S&P 500 : trop rapide pour une revue mensuelle.
 * **Choisir sur le passé, c'est fragile.** Sur les cinq ETF, la stratégie
   retenue n'a jamais été la meilleure en test (pour l'or, le momentum
   12 mois retenu fait 1,09 de Sharpe en test, l'achat-conservation 1,16).
@@ -344,7 +346,8 @@ python -m tradebot backtest --data data/BTCUSDT-1d.csv --param entry=40 --param 
 
 ```bash
 # Sensibilité : un plateau de bons résultats est rassurant, un pic isolé ne l'est pas.
-python -m tradebot sweep --data data/BTCUSDT-1d.csv --strategy donchian --grid entry=20,40,55,80,100 --grid exit=10,20,30,40
+python -m tradebot sweep --data data/BTCUSDT-1d.csv --strategy donchian \
+    --grid entry=20,40,55,80,100,150 --grid exit=10,20,30,40,60
 
 # Walk-forward : apprentissage sur 3 ans, test sur l'année suivante, puis décalage.
 python -m tradebot walkforward --data data/BTCUSDT-1d.csv --strategy donchian \
@@ -470,9 +473,10 @@ Règles dans `univers.yaml` ; résultats dans « Au-delà du bitcoin ».
   lui-même acheté. Le reste du compte n'est jamais touché, et il ne vend
   jamais plus que ce qu'il possède.
 * **Stop permanent chez la plateforme** (Kraken) : posé dès l'achat, remonté
-  chaque jour en modifiant l'ordre existant (jamais annulé puis recréé), et
-  laissé en place entre deux passages. La position reste protégée si la
-  machine s'éteint, plante ou perd le réseau. Le stop n'est retiré qu'au
+  chaque jour en modifiant l'ordre existant (si la plateforme refuse la
+  modification, le stop est annulé puis reposé aussitôt), et laissé en place
+  entre deux passages. La position reste protégée si la machine s'éteint,
+  plante ou perd le réseau. Le stop n'est retiré qu'au
   moment d'une vente voulue, et reposé si cette vente échoue. Sur les
   plateformes non testées (réglage `exchange_stops: auto | on | off`), le
   stop est vérifié par le bot à chaque clôture de bougie, avec une vente au
@@ -486,14 +490,18 @@ Règles dans `univers.yaml` ; résultats dans « Au-delà du bitcoin ».
   n'existe pas, il n'est pas compté.
 * **Rapprochement avec le compte** : moins d'actif que prévu (vente manuelle,
   retrait) ou plus que prévu (ordre exécuté sans être enregistré) : le bot
-  s'arrête, en gardant son stop.
+  s'arrête ; son stop chez la plateforme reste posé tant que vous ne
+  l'annulez pas.
 * **Coupe-circuit** : à −45 % depuis le sommet (pire perte historique du
-  backtest : 38 %), il vend tout et s'arrête.
+  backtest : 39 %), il vend tout et s'arrête.
 * **Bot arrêté** : il ne passe plus d'ordre au marché, garde son stop et
   continue d'alerter. Pour reprendre, après vérification :
   `python -m tradebot reset-halt --config config.yaml`. Options :
   `--clear-pending` (ordre en suspens vérifié à la main sur la plateforme),
-  `--rebase` (vous avez vous-même ajouté ou retiré la crypto du compte),
+  `--rebase` (vous avez vous-même ajouté de la crypto au compte ; après un
+  retrait ou une vente de la crypto du bot, corrigez plutôt `qty` dans
+  `state.json`, comme l'indique le message d'arrêt : `--rebase` refuse alors
+  de lever l'arrêt),
   `--reset-peak` (repartir du capital actuel pour le coupe-circuit, automatique
   si le coupe-circuit a tout vendu).
 * **Données périmées** : pas d'ordre si la dernière bougie a plus de deux
@@ -547,7 +555,7 @@ Le bot passe par ccxt, mais une plateforme ne convient vraiment que si son
 
 | Plateforme | Stop posé chez la plateforme | Remarques |
 |---|---|---|
-| **Kraken** | **oui** : ordre « stop-loss » natif, déplacé sans être recréé | la seule plateforme testée de bout en bout. Au Canada, Payward Canada (Kraken) est inscrite comme courtier restreint auprès des ACVM, Québec compris : vérifiez sur leur registre |
+| **Kraken** | **oui** : ordre « stop-loss » natif, déplacé sur place (remplacé si la modification est refusée) | parcours complet testé sur une plateforme simulée, pas encore contre l'API réelle. Au Canada, Payward Canada (Kraken) est inscrite comme courtier restreint auprès des ACVM, Québec compris : vérifiez sur leur registre |
 | NDAX (Canada) | non avec le bot actuel (ccxt attend un autre paramètre) : stop vérifié à chaque bougie | frais fixes de 0,20 % |
 | Coinbase Advanced | non : seulement des stops à cours limité, qui peuvent ne pas s'exécuter si le cours saute ; stop vérifié à chaque bougie | ordres au marché pris en charge |
 | Autres plateformes ccxt | non testé : stop vérifié à chaque bougie | `exchange_stops: on` force le stop chez la plateforme, à vos risques |
@@ -603,12 +611,15 @@ tradebot/
                    ventes à découvert et portage (labo)
   metrics.py       Sharpe, perte maximale, allers-retours…
   walkforward.py   sensibilité et validation walk-forward
+  config.py        lecture et validation de config.yaml
   risk.py          taille des ordres, seuils, coupe-circuit
   broker.py        exécution papier ou réelle (ccxt), stops, ordres retrouvés
   live.py          cycle de trading
   portfolio.py     portefeuille de bots sur un même compte
   portfolio_report.py   tableau de bord HTML du portefeuille
   state.py         état persistant, journal, courbe de capital, verrou
+  notify.py        notifications : journal local et Telegram
+  timeframes.py    durées des unités de bougies
   report.py        rapport HTML d'un backtest
   virtual.py       plateforme virtuelle et simulation du vrai bot
   lab.py           labo : tournoi, portefeuille de bots, références
@@ -624,13 +635,14 @@ tests/             279 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir
-`strategies/donchian.py`), avec `prepare()` pour les indicateurs et
-`decide()` pour la décision à chaque clôture, puis l'enregistrer dans
-`strategies/__init__.py`. Les tests de non-anticipation
-(`tests/test_lookahead.py`) s'appliquent d'office, avec ses réglages par
-défaut, à toute stratégie qu'on y enregistre : modifier les prix à partir
-d'une bougie ne doit changer ni le capital, ni les ordres, ni les décisions
-des bougies précédentes.
+`strategies/donchian.py`), avec un `name`, ses réglages dans `defaults`, la
+propriété `warmup` (bougies nécessaires avant la première décision),
+`prepare()` pour les indicateurs et `decide()` pour la décision à chaque
+clôture, puis l'enregistrer dans `strategies/__init__.py`. Les tests de
+non-anticipation (`tests/test_lookahead.py`) s'appliquent d'office, avec ses
+réglages par défaut, à toute stratégie qu'on y enregistre : modifier les prix
+à partir d'une bougie ne doit changer ni le capital, ni les ordres, ni les
+décisions des bougies précédentes.
 
 ## Limites connues et pistes
 
