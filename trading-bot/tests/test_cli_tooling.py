@@ -422,3 +422,43 @@ def test_download_help_says_which_sources_default_to_2005(capsys):
         cli.build_parser().parse_args(["download", "--help"])
     text = " ".join(capsys.readouterr().out.split())
     assert "2005-01 pour binance, ccxt et yahoo ; tout l'historique pour etf et fx" in text
+
+
+# --------------------------------------------------------------------------- #
+# R5 : fin de série en retard signalée aussi pour Yahoo et le forex (même seuil
+# que les copies GitHub des ETF : plus d'une semaine de bourse).
+
+@pytest.mark.parametrize("source, symbol", [("fx", "EURUSD"), ("yahoo", "SPY")])
+def test_download_warns_when_a_weekday_series_stops_early(tmp_path, monkeypatch, capsys, source, symbol):
+    from datetime import datetime, timezone
+
+    from tradebot import data, sources
+
+    series = {"last": "2026-11-06"}
+    monkeypatch.setattr(sources, "download", lambda source, symbol, start=None: _weekday_series("2026-01-01",
+                                                                                                 series["last"]))
+
+    def frozen(day):
+        class Frozen(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                when = datetime(*day, 12, tzinfo=timezone.utc)
+                return when if tz is None else when.astimezone(tz)
+
+        monkeypatch.setattr(data, "datetime", Frozen)
+
+    # Avant : rien, alors qu'il manquait six semaines de séances.
+    frozen((2026, 12, 21))
+    _download(tmp_path, "--source", source, "--symbol", symbol)
+    assert ("Attention : 30 jours ouvrés sans données après la dernière séance (2026-11-06) : source pas encore "
+            "à jour, ou cotation arrêtée ?") in capsys.readouterr().out
+    # Une semaine de bourse de retard (série H.10 du forex, hebdomadaire) : rien à signaler.
+    series["last"] = "2026-12-11"
+    _download(tmp_path, "--source", source, "--symbol", symbol)
+    assert "Attention" not in capsys.readouterr().out
+    # Avec --end : jusqu'à la fin de la période demandée seulement.
+    series["last"] = "2026-11-27"
+    _download(tmp_path, "--source", source, "--symbol", symbol, "--end", "2026-11")
+    assert "Attention" not in capsys.readouterr().out
+    _download(tmp_path, "--source", source, "--symbol", symbol, "--end", "2026-12")
+    assert "Attention : 15 jours ouvrés sans données après la dernière séance (2026-11-27)" in capsys.readouterr().out

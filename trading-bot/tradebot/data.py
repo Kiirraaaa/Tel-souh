@@ -225,6 +225,19 @@ def missing_at_end(df: pd.DataFrame, timeframe: str, until: datetime | None = No
     return max(0, int((limit - (df.index[-1] + step)) / step))
 
 
+def business_days_missing(df: pd.DataFrame, until: datetime | None = None, now: datetime | None = None) -> int:
+    """Marché fermé le week-end (ETF, forex) : jours ouvrés sans séance après la
+    dernière bougie, jusqu'à `until` (exclu : la fin de la période demandée) ou
+    jusqu'à aujourd'hui (exclu : sa séance n'est peut-être pas finie)."""
+    if df.empty:
+        return 0
+    limit = pd.Timestamp(now or datetime.now(timezone.utc))
+    if until is not None:
+        limit = min(limit, pd.Timestamp(until))
+    last = df.index[-1].date()
+    return max(0, int(np.busday_count(last + timedelta(days=1), limit.date())))
+
+
 # --------------------------------------------------------------------------- #
 # Archives publiques Binance
 # --------------------------------------------------------------------------- #

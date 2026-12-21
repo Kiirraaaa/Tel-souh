@@ -19,13 +19,13 @@ from __future__ import annotations
 
 import io
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
 import requests
 
-from .data import COLUMNS, clean
+from .data import COLUMNS, business_days_missing, clean
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +53,8 @@ FX_PAIRS = {
     "USDNOK": ("Norway", False),
 }
 
-# Une copie qui a plus d'une semaine de bourse de retard n'est plus à jour.
+# Une série qui a plus d'une semaine de bourse de retard n'est plus à jour
+# (ETF et forex, toutes sources ; la série H.10 du forex paraît chaque semaine).
 STALE_BUSINESS_DAYS = 5
 
 
@@ -142,7 +143,7 @@ def _warn_if_stale(df: pd.DataFrame, symbol: str, copy: str) -> None:
     if df.empty:
         return
     last = df.index[-1].date()
-    late = int(np.busday_count(last + timedelta(days=1), datetime.now(timezone.utc).date()))
+    late = business_days_missing(df, now=datetime.now(timezone.utc))
     if late > STALE_BUSINESS_DAYS:
         log.warning("%s : la série s'arrête le %s, %d jours ouvrés avant aujourd'hui (%s) ; "
                     "pour des données à jour : --source yahoo", symbol, last, late, copy)

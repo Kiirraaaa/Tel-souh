@@ -121,7 +121,8 @@ def _settings(args) -> tuple[str, dict[str, Any], Costs, RiskLimits, float]:
 # --------------------------------------------------------------------------- #
 
 def cmd_download(args) -> int:
-    from .data import drop_incomplete, gap_report, keep_last_listing, missing_at_end
+    from .data import business_days_missing, drop_incomplete, gap_report, keep_last_listing, missing_at_end
+    from .sources import STALE_BUSINESS_DAYS
 
     crypto = args.source in ("binance", "ccxt")  # marchés ouverts 7 j/7
     # ETF et forex : fermés le week-end ; Yahoo : selon le symbole (déduit des données).
@@ -165,6 +166,11 @@ def cmd_download(args) -> int:
         if late:
             print(f"Attention : il manque {late} bougie(s) clôturée(s) après la dernière (archive pas encore "
                   "publiée, ou marché retiré de la cote ?)")
+    elif args.source != "etf":  # copies GitHub des ETF : déjà signalé par sources.py, avec la copie en cause
+        late = business_days_missing(df, until)
+        if late > STALE_BUSINESS_DAYS:
+            print(f"Attention : {late} jours ouvrés sans données après la dernière séance "
+                  f"({df.index[-1]:%Y-%m-%d}) : source pas encore à jour, ou cotation arrêtée ?")
     return 0
 
 
