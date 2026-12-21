@@ -393,6 +393,7 @@ def combine(
     max_weight: float = 0.0,
     vol_floor: float = 0.02,
     charge_initial: bool = True,
+    vol_source: dict[str, pd.Series] | None = None,
 ) -> Portfolio:
     """Combine des courbes de capital, revues le premier jour de chaque mois.
 
@@ -410,7 +411,10 @@ def combine(
       la première répartition des liquidités est alors gratuite pour les
       courbes qui commencent ce jour-là, encore en liquidités (sinon ces
       frais seraient comptés deux fois). Une courbe déjà en route a payé son
-      entrée avant la répartition : sa part paie le coût.
+      entrée avant la répartition : sa part paie le coût ;
+    * `vol_source` : séries dont la volatilité fixe les poids de la parité
+      de risque (le cours de chaque crypto, par exemple), à la place des
+      courbes elles-mêmes.
     """
     trade_cost = trade_cost or {}
     calendar = pd.DatetimeIndex(sorted(set().union(*(c.index for c in curves.values()))))
@@ -421,8 +425,9 @@ def combine(
     last = {k: c.index[-1] for k, c in curves.items()}
     vols = {}
     for k, c in curves.items():
-        own = c.pct_change().dropna()
-        ppy = infer_periods_per_year(c.index, "1d")
+        src = vol_source[k] if vol_source is not None else c
+        own = src.pct_change().dropna()
+        ppy = infer_periods_per_year(src.index, "1d")
         vols[k] = (own.rolling(vol_window, min_periods=vol_window // 2).std() * math.sqrt(ppy)).reindex(
             calendar, method="ffill"
         )

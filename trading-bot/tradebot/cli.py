@@ -614,18 +614,29 @@ def cmd_portfolio(args) -> int:
 
 def cmd_universe(args) -> int:
     from .report import write_report
-    from .universe import load_universe_config, prepare_data, run_universes, text_summary
+    from .universe import load_universe_config, prepare_data, run_universes, size_study, text_summary
     from .universe_report import render_universe
 
     cfg = load_universe_config(args.config)
+    if args.rank:
+        from .universe import rank_text, rank_universe
+
+        try:
+            date = pd.Timestamp(args.rank, tz="UTC")
+        except ValueError:
+            raise ValueError(f"--rank : date illisible « {args.rank} » (format AAAA-MM-JJ, un premier du mois)") from None
+        print(rank_text(date, rank_universe(date, cfg), cfg))
+        return 0
     if args.download or args.refresh:
         prepare_data(cfg, refresh=args.refresh)
     print(f"Test multi-cryptos : {len(cfg.vintages)} départ{'s' if len(cfg.vintages) > 1 else ''}, "
           f"jusqu'à {cfg.size} cryptos chacun, "
           f"{len(cfg.strategies)} stratégies, coûts {cfg.costs.fee_rate + cfg.costs.slippage:.2%} par ordre")
     results = run_universes(cfg)
-    print(text_summary(results, cfg))
-    path = write_report(args.report or cfg.base_dir / cfg.report, render_universe(results, cfg))
+    # « Combien de cryptos ? » : seulement si univers.yaml donne basket_sizes.
+    study = size_study(results, cfg) if cfg.basket_sizes else None
+    print(text_summary(results, cfg, study))
+    path = write_report(args.report or cfg.base_dir / cfg.report, render_universe(results, cfg, study))
     print(f"\nTableau de bord -> {path}")
     return 0
 
@@ -747,6 +758,9 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--download", action="store_true", help="choisir les univers et télécharger ce qui manque")
     u.add_argument("--refresh", action="store_true", help="tout rechoisir et tout retélécharger")
     u.add_argument("--report", help="fichier HTML du tableau de bord")
+    u.add_argument("--rank", metavar="DATE",
+                   help="seulement le classement d'un départ (un premier du mois, 2027-01-01 par exemple) : "
+                        "pour revoir la liste du portefeuille chaque 1er janvier")
     u.set_defaults(func=cmd_universe)
     return p
 
