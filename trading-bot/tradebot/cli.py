@@ -345,6 +345,7 @@ def cmd_run(args) -> int:
         log.exception("Démarrage du bot impossible")
         notify_once(notifier, marker, f"{type(exc).__name__}: {exc}", f"{tag} Démarrage impossible : {exc}")
         raise
+    trader.reset_command = f"python -m tradebot reset-halt --config {args.config}"
     if args.once:
         try:
             report = trader.run_cycle()

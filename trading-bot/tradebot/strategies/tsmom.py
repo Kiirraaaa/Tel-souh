@@ -20,10 +20,13 @@ from __future__ import annotations
 import math
 from typing import Mapping
 
+import numpy as np
 import pandas as pd
 
+from .. import formats as fmt
 from .. import indicators as ind
-from .base import Context, Signal, Strategy
+from ..timeframes import timeframe_ms, weekdays_only
+from .base import Context, Outlook, Signal, Strategy
 from .trend import vol_target_exposure
 
 
@@ -32,6 +35,40 @@ def new_month_flags(index: pd.DatetimeIndex) -> pd.Series:
     précédente : causal)."""
     months = pd.Series(index.year * 12 + index.month, index=index)
     return months != months.shift(1)
+
+
+def review_schedule(index: pd.DatetimeIndex, timeframe: str, monthly: bool) -> tuple[np.ndarray, np.ndarray]:
+    """Pour `outlook` : à chaque bougie, nombre de bougies jusqu'à la
+    prochaine revue (1 = la suivante) et heure d'ouverture de celle-ci (ms).
+    Revue mensuelle : première bougie qui ouvre le mois suivant. Ne dépend que
+    de la date de la bougie (causal). Bougies régulières supposées (crypto,
+    ouverte en continu) ; marché fermé le week-end : inconnu (NaN)."""
+    tf = timeframe_ms(timeframe)
+    stamps = (index.tz_convert(None) if index.tz is not None else index).to_numpy()  # UTC
+    opens = stamps.astype("datetime64[ms]").astype(np.int64).astype(float)
+    if not monthly:
+        bars = np.ones(len(index))
+    else:
+        next_month = (stamps.astype("datetime64[M]") + np.timedelta64(1, "M")).astype("datetime64[ms]")
+        bars = np.ceil((next_month.astype(np.int64) - opens) / tf)
+    review = opens + bars * tf
+    if tf < fmt.WEEK_MS and weekdays_only(index):
+        # Marché fermé le week-end (détecté sur tout l'historique, comme le
+        # nombre de bougies par an) : date de la prochaine bougie inconnue.
+        review[:] = np.nan
+        if monthly:
+            bars[:] = np.nan
+    return bars, review
+
+
+def lookback_close(close: pd.Series, bars: np.ndarray, lookback: int) -> np.ndarray:
+    """Clôture `lookback` bougies avant la bougie située `bars` plus loin :
+    la référence du rendement à cette bougie, connue dès maintenant tant que
+    bars <= lookback (sinon NaN : elle est encore à venir)."""
+    values = close.to_numpy(float)
+    pos = np.arange(len(values)) + np.nan_to_num(bars, nan=lookback + 1.0) - lookback
+    known = (bars <= lookback) & (pos >= 0)
+    return np.where(known, values[np.clip(pos, 0, len(values) - 1).astype(int)], np.nan)
 
 
 class TsmomStrategy(Strategy):
@@ -63,6 +100,9 @@ class TsmomStrategy(Strategy):
         out["momentum"] = df["close"] / df["close"].shift(p["lookback"]) - 1
         out["vol"] = ind.realized_vol(df["close"], p["vol_lookback"], self.ppy(df))
         out["new_month"] = new_month_flags(df.index)
+        # Prochaine revue et cours de référence de son rendement (`outlook`).
+        out["review_in"], out["review_ms"] = review_schedule(df.index, self.timeframe, p["monthly"])
+        out["review_ref"] = lookback_close(df["close"], out["review_in"].to_numpy(), p["lookback"])
         return out
 
     def decide(self, row: Mapping[str, float], ctx: Context) -> Signal:
@@ -81,3 +121,28 @@ class TsmomStrategy(Strategy):
         size = vol_target_exposure(row["vol"], p["target_vol"], p["max_exposure"])
         reason = "tendance annuelle haussière" if direction > 0 else "tendance annuelle baissière : vendeur"
         return Signal(direction * size, None, reason)
+
+    def outlook(self, row: Mapping[str, float], ctx: Context, unit: str = "") -> Outlook | None:
+        p = self.params
+        direction = ctx.memory.get("direction")
+        if direction is None or math.isnan(row["vol"]):
+            return None
+        close, ref = row["close"], row["review_ref"]
+        if direction > 0:
+            what = "passage à la vente" if self.allows_short else "sortie"
+            cond = ("si le prix est alors sous", "si une clôture passe sous")
+        else:
+            what = "passage à l'achat" if direction < 0 else "achat"
+            cond = ("si le prix dépasse alors", "si une clôture dépasse")
+        if p["monthly"]:
+            when = ("au début du mois prochain" if math.isnan(row["review_ms"])
+                    else f"à la clôture {fmt.candle(row['review_ms'], self.timeframe)}")
+            text = f"Revue mensuelle {when} : {what} {cond[0]}"
+        else:
+            text = f"{what[0].upper()}{what[1:]} {cond[1]}"
+        if math.isnan(ref):
+            return Outlook(f"{text} son cours de {p['lookback']} bougies plus tôt")
+        text += f" {fmt.level(ref, close, unit)}"
+        if not math.isnan(row["review_ms"]):
+            text += f", son cours du {fmt.date(row['review_ms'] - p['lookback'] * timeframe_ms(self.timeframe))}"
+        return Outlook(text, {"review": ref})

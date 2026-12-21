@@ -11,6 +11,13 @@ Une stratégie travaille en deux temps :
 
 Le backtest, le mode papier et le mode réel appellent exactement ces deux
 méthodes : ce qui a été testé est ce qui tourne.
+
+En option, `outlook(row, ctx)` dit en une phrase ce qui déclenchera la
+prochaine décision (« Achat si une clôture dépasse 95 400 USD »), pour le
+résumé envoyé au téléphone. Appelée juste après `decide` avec la même ligne
+et la mémoire mise à jour, elle ne voit que ce que la décision a vu : les
+niveaux annoncés sont exactement ceux qu'appliquera la clôture suivante
+(vérifié par tests/test_daily_summary.py).
 """
 
 from __future__ import annotations
@@ -31,6 +38,19 @@ class Signal:
     # Prix de déclenchement du stop pour la bougie suivante (None : pas de stop).
     stop_price: float | None
     reason: str
+
+
+@dataclass
+class Outlook:
+    """Prochaine décision possible, en clair."""
+
+    text: str
+    # Prix de déclenchement cités dans le texte (nom -> prix), exactement
+    # ceux de la stratégie : les tests les vérifient sans relire le texte.
+    levels: dict[str, float] = field(default_factory=dict)
+
+    def __str__(self) -> str:
+        return self.text
 
 
 @dataclass
@@ -84,6 +104,17 @@ class Strategy(ABC):
     @abstractmethod
     def decide(self, row: Mapping[str, float], ctx: Context) -> Signal:
         """Décision à la clôture de la bougie `row`."""
+
+    def outlook(self, row: Mapping[str, float], ctx: Context, unit: str = "") -> Outlook | None:
+        """Ce qui déclenchera la prochaine décision, d'après la ligne `row` et
+        le contexte après `decide` (position réellement détenue, mémoire).
+        `unit` : devise des prix cités. None : rien à annoncer."""
+        return None
+
+    def span(self, bars: int) -> str:
+        """« 200 jours » pour des bougies journalières, sinon « 200 bougies »."""
+        unit = {"1d": "jours", "1w": "semaines"}.get(self.timeframe, "bougies")
+        return f"{bars} {unit}"
 
     def describe(self) -> str:
         args = ", ".join(f"{k}={v}" for k, v in self.params.items())

@@ -16,8 +16,9 @@ from typing import Mapping
 
 import pandas as pd
 
+from .. import formats as fmt
 from .. import indicators as ind
-from .base import Context, Signal, Strategy
+from .base import Context, Outlook, Signal, Strategy
 from .trend import vol_target_exposure
 
 
@@ -51,9 +52,13 @@ class DonchianStrategy(Strategy):
         # doit les dépasser.
         out["upper"] = ind.highest(df["high"], p["entry"]).shift(1)
         out["lower"] = ind.lowest(df["low"], p["exit"])
+        # Canal de la clôture suivante (pour `outlook`) : les `entry`
+        # dernières bougies, celle-ci comprise.
+        out["upper_next"] = ind.highest(df["high"], p["entry"])
         if self.allows_short:
             out["lower_entry"] = ind.lowest(df["low"], p["entry"]).shift(1)
             out["upper_exit"] = ind.highest(df["high"], p["exit"])
+            out["lower_entry_next"] = ind.lowest(df["low"], p["entry"])
         out["vol"] = ind.realized_vol(df["close"], p["vol_lookback"], self.ppy(df))
         return out
 
@@ -85,3 +90,25 @@ class DonchianStrategy(Strategy):
         stop = min(mem.get("stop", math.inf), row["upper_exit"])
         mem["stop"] = stop
         return Signal(-size, stop, "maintien (vendeur)")
+
+    def outlook(self, row: Mapping[str, float], ctx: Context, unit: str = "") -> Outlook | None:
+        close = row["close"]
+        if ctx.position == 0:
+            needed = ("upper_next", "lower", "vol") + (("lower_entry_next", "upper_exit") if self.allows_short else ())
+            if any(math.isnan(row[c]) for c in needed):
+                return None
+            level = row["upper_next"]
+            text = f"Achat si une clôture dépasse {fmt.level(level, close, unit)}"
+            levels = {"entry": level}
+            if self.allows_short:
+                low = row["lower_entry_next"]
+                text += f", vente à découvert si elle passe sous {fmt.level(low, close, unit)}"
+                levels["short_entry"] = low
+            return Outlook(text, levels)
+        stop = ctx.memory.get("stop")
+        if stop is None or not math.isfinite(stop):
+            return None
+        # Le stop est exécuté pendant la bougie (chez la plateforme, ou par le
+        # bot sur le plus bas) ; à la clôture, il ne fait que remonter.
+        what = "Sortie si le prix passe sous le stop" if ctx.position > 0 else "Rachat si le prix dépasse le stop"
+        return Outlook(f"{what} {fmt.level(stop, close, unit)}", {"stop": stop})

@@ -6,7 +6,7 @@ from typing import Mapping
 
 import pandas as pd
 
-from .base import Context, Signal, Strategy
+from .base import Context, Outlook, Signal, Strategy
 
 
 class BuyHoldStrategy(Strategy):
@@ -22,3 +22,8 @@ class BuyHoldStrategy(Strategy):
 
     def decide(self, row: Mapping[str, float], ctx: Context) -> Signal:
         return Signal(self.params["exposure"], None, "achat-conservation")
+
+    def outlook(self, row: Mapping[str, float], ctx: Context, unit: str = "") -> Outlook | None:
+        if ctx.position != 0:
+            return Outlook("Aucune vente prévue : achat-conservation")
+        return Outlook("Achat à la prochaine clôture : achat-conservation")

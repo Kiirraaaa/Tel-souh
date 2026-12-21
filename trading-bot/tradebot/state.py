@@ -67,6 +67,9 @@ class BotState:
     last_price: float | None = None  # clôture de cette bougie : valeur du capital entre deux cycles
     created: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     initial_capital: float = 0.0
+    # Plus forte baisse depuis un sommet, mesurée à chaque bougie traitée
+    # (None : état antérieur, recalculée une fois d'après equity.csv).
+    max_drawdown: float | None = None
 
     def equity(self, price: float) -> float:
         return self.cash + self.qty * price
@@ -148,7 +151,7 @@ class StateStore:
 
     def init(self, mode: str, symbol: str, capital: float, outside_base: float = 0.0) -> BotState:
         state = BotState(mode=mode, symbol=symbol, cash=capital, peak_equity=capital,
-                         initial_capital=capital, outside_base=outside_base)
+                         initial_capital=capital, outside_base=outside_base, max_drawdown=0.0)
         self.save(state)
         return state
 
