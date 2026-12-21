@@ -142,8 +142,14 @@ class TrendStrategy(Strategy):
             if reentry is not None and reentry > level:
                 return Outlook(f"Achat si une clôture dépasse {fmt.level(reentry, close, unit)} : "
                                "reprise au-dessus du sommet d'avant le stop", {"entry": reentry})
-            return Outlook(f"Achat si une clôture dépasse {fmt.level(level, close, unit)} : tendance haussière",
-                           {"entry": level})
+            fast, slow = (f"moyenne {self.span(self.params[k])}" for k in ("fast", "slow"))
+            # Moyenne rapide au-dessus de la lente : il suffit de clôturer
+            # au-dessus de la lente. Sinon, le niveau est celui où la rapide la
+            # repasserait en une seule clôture : souvent très loin, et il
+            # baisse de jour en jour quand les deux se rapprochent.
+            why = (f"tendance haussière (retour au-dessus de la {slow})" if row["ema_fast"] > row["ema_slow"]
+                   else f"la {fast} repasserait alors au-dessus de la {slow}")
+            return Outlook(f"Achat si une clôture dépasse {fmt.level(level, close, unit)} : {why}", {"entry": level})
         stop = mem.get("stop")
         if stop is None or not math.isfinite(stop):
             return None

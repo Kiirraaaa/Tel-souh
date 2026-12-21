@@ -212,6 +212,13 @@ def check_levels(rep: Replay, t: int) -> int:
             assert after(level * (1 + EPS), low=low, span=row["atr"]) == (1, False)
             checks += 2
     elif name == "trend":
+        # Le texte dit laquelle des deux conditions fixe le niveau.
+        if "reprise" not in o.text:
+            fast_above = row["ema_fast"] > row["ema_slow"]
+            assert ("retour au-dessus de la moyenne 100 jours" in o.text) == fast_above, o.text
+            assert ("moyenne 20 jours repasserait alors au-dessus" in o.text) == (not fast_above), o.text
+            if fast_above:
+                assert o.levels["entry"] == row["ema_slow"]
         assert after(o.levels["entry"] * (1 + EPS)) == (1, False)
         assert after(o.levels["entry"] * (1 - EPS)) == (0, False)
         checks += 2
@@ -277,6 +284,24 @@ def test_outlook_levels_are_exactly_the_next_decision(name, params):
     # Chaque situation vérifiée : hors marché et acheteur (acheteur et vendeur
     # avec la vente à découvert ; achat-conservation : toujours investi).
     assert states >= ({1} if name == "buy_hold" else {-1, 1} if strategy.allows_short else {0, 1})
+
+
+def test_trend_outlook_says_which_condition_sets_the_level():
+    """Tendance, hors marché : moyenne rapide déjà au-dessus de la lente, il
+    suffit de clôturer au-dessus de la lente ; sinon le niveau (souvent très
+    loin) est celui du croisement des moyennes en une clôture. Les deux cas,
+    vérifiés comme les autres niveaux."""
+    rep = Replay(build_strategy("trend", "1d"), make_candles(800, seed=5))
+    seen = {True: 0, False: 0}
+    for t, (_, pos, _) in rep.states.items():
+        o = rep.outlook(t)
+        if pos != 0 or o is None or "reprise" in o.text or t >= len(rep.df) - 2:
+            continue
+        fast_above = bool(rep.prepared["ema_fast"].iloc[t] > rep.prepared["ema_slow"].iloc[t])
+        if seen[fast_above] < 5:
+            assert check_levels(rep, t) == 2
+            seen[fast_above] += 1
+    assert seen == {True: 5, False: 5}
 
 
 def test_replay_follows_the_backtest_engine():
