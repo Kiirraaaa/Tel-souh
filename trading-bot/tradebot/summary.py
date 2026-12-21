@@ -179,8 +179,13 @@ def bot_text(cfg, state: BotState, *, price: float, candle: str, outlook: str | 
     lines += [v.capital(), v.drawdown_line()]
     if outlook and not state.halted:
         lines.append(f"Prochain signal : {_lower_first(outlook)}")
-    lines += [f"Note : {n[:300]}" for n in (notes or []) if not n.startswith(_COVERED)][:MAX_NOTES]
+    lines += note_lines(notes or [])
     return "\n".join(lines)[:LIMIT]
+
+
+def note_lines(notes: list[str]) -> list[str]:
+    """Messages du cycle que le reste du résumé ne dit pas déjà."""
+    return [f"Note : {n[:300]}" for n in notes if not n.startswith(_COVERED)][:MAX_NOTES]
 
 
 def _events(events: list[str]) -> list[str]:
@@ -189,7 +194,8 @@ def _events(events: list[str]) -> list[str]:
     return events[:MAX_EVENTS - 1] + [f"… et {len(events) - MAX_EVENTS + 1} autres ordres (journal trades.csv)"]
 
 
-def bot_block(cfg, state: BotState, *, outlook: str | None, reset_command: str) -> tuple[list[str], str]:
+def bot_block(cfg, state: BotState, *, outlook: str | None, reset_command: str,
+              notes: list[str] | None = None) -> tuple[list[str], str]:
     """Deux ou trois lignes pour un bot du portefeuille, et leur version en
     une ligne pour un message trop long."""
     v = BotView(cfg, state, None)
@@ -204,12 +210,13 @@ def bot_block(cfg, state: BotState, *, outlook: str | None, reset_command: str) 
     if state.halted:
         lines = [f"• {symbol} : ARRÊTÉ : {state.halt_reason}",
                  f"  Pour reprendre : {reset_command}",
-                 f"  {price} ; {v.position(compact=True)} ; {facts}"]
+                 f"  {price} ; {v.position(compact=True)} ; {facts}"] + [f"  {n}" for n in note_lines(notes or [])]
         short = f"• {symbol} : ARRÊTÉ ; {v.capital(compact=True)}"
         return lines, short
     lines = [f"• {symbol} : {price} ; {v.position(compact=True)}", f"  {facts[:1].upper()}{facts[1:]}"]
     if outlook:
         lines.append(f"  {outlook}")
+    lines += [f"  {n}" for n in note_lines(notes or [])]
     held = "hors marché" if state.qty <= 0 else "en position"
     short = f"• {symbol} : {v.capital(compact=True)} ; {held}" + (" ; ORDRE EN SUSPENS" if state.pending else "")
     return lines, short

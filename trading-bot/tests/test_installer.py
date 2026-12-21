@@ -79,7 +79,7 @@ class Projet:
         self.dir = base / nom
         self.dir.mkdir(parents=True)
         shutil.copytree(DEPLOY, self.dir / "deploy")
-        for f in ("config.example.yaml", "portefeuille.example.yaml", "requirements.txt"):
+        for f in ("config.example.yaml", "portefeuille.recommande.yaml", "requirements.txt"):
             shutil.copy(ROOT / f, self.dir / f)
         (self.dir / "tradebot").mkdir()
         (self.dir / "tradebot" / "__init__.py").write_text("")
@@ -314,7 +314,7 @@ def test_refus_avec_sudo(projet):
 def test_portefeuille(projet):
     res = projet.run("--portefeuille", "--oui")
     assert res.returncode == 0, _sortie(res)
-    assert (projet.dir / "portefeuille.yaml").read_text() == (ROOT / "portefeuille.example.yaml").read_text()
+    assert (projet.dir / "portefeuille.yaml").read_text() == (ROOT / "portefeuille.recommande.yaml").read_text()
     assert not (projet.dir / "config.yaml").exists()
     assert f"{projet.dir}|-m tradebot portfolio check --config portefeuille.yaml" in projet.appels()
     assert "portfolio status --config portefeuille.yaml" in res.stdout
@@ -402,7 +402,8 @@ def test_modeles_deploy_concordants():
     assert plist["ProgramArguments"][0] == "/chemin/vers/trading-bot/.venv/bin/python"
 
     etat = yaml.safe_load((ROOT / "config.example.yaml").read_text())["state_dir"]
-    etat_pf = yaml.safe_load((ROOT / "portefeuille.example.yaml").read_text())["state_dir"]
+    etat_pf = yaml.safe_load((ROOT / "portefeuille.recommande.yaml").read_text())["state_dir"]
+    assert etat_pf == yaml.safe_load((ROOT / "portefeuille.example.yaml").read_text())["state_dir"]
     assert _ligne_modele(False).endswith(f"mkdir -p {etat} && .venv/bin/python {bot} >> {etat}/cron.log 2>&1")
     assert _ligne_modele(True).endswith(
         f"mkdir -p {etat_pf} && .venv/bin/python {portefeuille} >> {etat_pf}/cron.log 2>&1")
@@ -418,7 +419,7 @@ def test_guide_demarrage_a_jour():
     from tradebot.config import NotifyConfig
 
     guide = (ROOT / "DEMARRAGE.md").read_text()
-    assert len(guide.splitlines()) <= 130
+    assert len(guide.splitlines()) <= 140
     # Réglages et variables de notification réels.
     for champ in ("telegram", "heartbeat"):
         assert champ in NotifyConfig.__dataclass_fields__ and f"{champ}: true" in guide

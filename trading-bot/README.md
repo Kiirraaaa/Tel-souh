@@ -25,7 +25,10 @@ une **plateforme virtuelle**, jour après jour, comme sur un compte réel.
   (voir « Choisir une plateforme »).
 * **Une ou plusieurs cryptos** : un bot seul, ou un portefeuille de bots sur
   un même compte, lancé toutes les 15 minutes par le planificateur de la
-  machine (modèles fournis pour Linux, macOS et Windows).
+  machine (installateurs et modèles fournis pour Linux, macOS et Windows).
+* **Un message par jour sur le téléphone** (Telegram, facultatif) :
+  position, stop, gain ou perte, et le prix exact du prochain achat ou de la
+  prochaine vente.
 * **Un labo honnête** : stratégies choisies sur le passé, jugées sur une
   période que le choix n'a jamais vue, coûts propres à chaque classe d'actifs.
 
@@ -34,6 +37,9 @@ une **plateforme virtuelle**, jour après jour, comme sur un compte réel.
 > résultats passés ne garantissent rien. Commencez **en papier** pendant au
 > moins un à deux mois, puis en réel avec une petite somme que vous pouvez
 > perdre. Créez une clé API **sans droit de retrait**.
+
+**Pour démarrer vite** : le guide court [DEMARRAGE.md](DEMARRAGE.md) installe
+le bot en papier, sans clé API, en une quinzaine de minutes.
 
 ---
 
@@ -310,18 +316,96 @@ autres stratégies : `reports/univers.html`.
   55/20 ont été choisis avant ce test, mais en connaissant l'histoire du
   bitcoin.
 
+### Combien de cryptos ?
+
+Même test, mais le panier du bot ne garde que les N premières cryptos du
+classement de chaque départ (les plus échangées le mois précédent, choisies
+à la date du départ) : N = 1, c'est le bitcoin seul, N = 2 le bitcoin et
+l'ether, à chaque départ. Deux façons de partager le capital, revues chaque
+mois, frais compris : à parts égales, ou à l'inverse de la volatilité du
+cours de chaque crypto sur 90 jours. Règle fixée avant de mesurer (dans
+`univers.yaml`) : on retient le plus petit N dont le ratio de Sharpe médian
+sur les 6 départs est à 0,05 près du meilleur, sans pire perte maximale de
+plus de 5 points au-dessus ; même règle entre les deux façons de partager,
+parts égales préférées.
+
+| Cryptos (parts égales) | Rdt/an médian | Pire rdt/an | Sharpe médian | Pire Sharpe | Pire perte max | Achat-conservation : Sharpe médian, pire perte max |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 (bitcoin) | +11,7 % | +5,6 % | 0,55 | 0,35 | 33,6 % | 0,65, 76,6 % |
+| 2 (+ ether) | +15,3 % | +7,7 % | 0,70 | 0,44 | 33,8 % | 0,62, 77,8 % |
+| **3** | **+16,6 %** | +4,4 % | **0,78** | 0,31 | **32,5 %** | 0,59, 85,5 % |
+| 5 | +12,5 % | +4,9 % | 0,66 | 0,33 | 39,9 % | 0,56, 81,1 % |
+| 10 | +10,6 % | **+8,1 %** | 0,64 | **0,53** | 39,7 % | 0,60, 81,0 % |
+| 20 | +11,7 % | +4,4 % | 0,72 | 0,37 | 33,2 % | 0,50, 83,0 % |
+
+| Départ le 1er janvier | Bitcoin seul : rdt/an, perte max, Sharpe | Bitcoin et ether | 3 cryptos (la 3e) |
+|---|---|---|---|
+| 2019 | +30,4 %, 33,6 %, 1,03 | +28,9 %, 33,8 %, 1,05 | +27,2 %, 32,5 %, 1,10 (XRP) |
+| 2020 | +21,4 %, 33,6 %, 0,82 | +26,4 %, 33,8 %, 0,99 | +23,3 %, 31,2 %, 0,95 (MATIC) |
+| 2021 | +12,5 %, 33,6 %, 0,57 | +15,9 %, 33,8 %, 0,71 | +16,6 %, 32,5 %, 0,81 (XRP) |
+| 2022 | +5,6 %, 33,6 %, 0,35 | +7,7 %, 21,7 %, 0,44 | +4,4 %, 27,6 %, 0,31 (BNB) |
+| 2023 | +10,9 %, 33,6 %, 0,53 | +14,8 %, 21,7 %, 0,69 | +16,7 %, 24,1 %, 0,76 (DOGE) |
+| 2024 | +5,8 %, 33,6 %, 0,35 | +13,0 %, 19,1 %, 0,66 | +8,6 %, 25,5 %, 0,50 (SOL) |
+
+* **Ajouter l'ether au bitcoin aide nettement** : meilleur Sharpe aux 6
+  départs (médiane de 0,55 à 0,70), et une perte maximale de 19 à 22 % pour
+  les départs 2022 à 2024, contre 33,6 %.
+* **Diversifier au-delà : pas nettement.** La règle retient 3 cryptos à parts
+  égales (0,78 de Sharpe médian contre 0,70), mais départ par départ, 3
+  cryptos ne battent le bitcoin et l'ether qu'à 3 départs sur 6 (Sharpe
+  moyen 0,74 contre 0,76), et le plus mauvais départ est moins bon (Sharpe
+  0,31 contre 0,44, +4,4 % par an contre +7,7 %). Garder seulement le bitcoin
+  et l'ether est tout aussi défendable. À partir de 5 cryptos, rien de mieux
+  (0,64 à 0,72).
+* Partager à l'inverse de la volatilité ne fait pas mieux (au mieux 0,73 de
+  Sharpe médian).
+* Sur le bitcoin seul, l'achat-conservation a un meilleur Sharpe médian que
+  le bot (0,65 contre 0,55), mais perd jusqu'à 77 % au lieu de 34 %. Dès
+  deux cryptos, le bot a le meilleur Sharpe médian.
+* **Coupe-circuit non simulé dans ce test** : le bot de la 3e crypto a perdu
+  plus de 45 % depuis son sommet à 3 départs sur 6 (BNB, départ 2022 : 50 % ;
+  DOGE, 2023 : 46 % ; SOL, 2024 : 53 %). Le vrai bot (`max_drawdown_halt`)
+  aurait tout vendu et se serait arrêté jusqu'à une intervention.
+* **Avec le vrai code du portefeuille**, coupe-circuit compris, rejoué jour
+  par jour sur la plateforme virtuelle du 1er janvier 2024 au 30 novembre
+  2026 : BTC, ETH et SOL à parts égales, +7,2 % par an, perte maximale 22 %,
+  Sharpe 0,46 (le bot SOL s'arrête le 13 mai 2026) ; BTC et ETH seuls,
+  +12,5 % par an, 20 %, 0,64.
+* Six départs qui se chevauchent (celui de 2019 contient les années 2020 à
+  2026) : des écarts de quelques centièmes de Sharpe ne prouvent rien.
+* Taille des ordres : l'ordre médian du bot vaut 76 % de sa part (petits
+  ajustements, 1er décile : 23 %). Pour qu'il vaille au moins 3 fois l'ordre
+  minimal (10 USD), il faut au moins 40 USD par bot. À 40 USD, 16 % des
+  ordres (de petits ajustements) resteraient pourtant sous 10 USD et seraient
+  ignorés ; à 400 USD, aucun.
+* Limites : le test remet les parts à niveau chaque mois, alors que dans le
+  portefeuille réel chaque bot garde la part reçue à son lancement. La liste
+  réelle est à revoir chaque année, alors que le test garde les cryptos d'un
+  départ jusqu'à la fin.
+
+Résultat : `portefeuille.recommande.yaml` (voir « 7. Plusieurs cryptos »).
+
 ---
 
 ## Installation
 
-Python 3.10 ou plus récent.
+Pour faire tourner le bot en papier sur une machine toujours allumée, suivez
+[DEMARRAGE.md](DEMARRAGE.md) : `bash deploy/installer.sh` (Linux, Raspberry
+Pi OS, macOS) ou `powershell -ExecutionPolicy Bypass -File
+deploy\installer.ps1` (Windows) vérifie Python, installe les bibliothèques
+dans `.venv`, crée `config.yaml` en papier, vérifie la connexion à Kraken,
+puis programme un passage toutes les 15 minutes si vous le confirmez.
+
+Installation à la main, pour le développement et les études (Python 3.10 ou
+plus récent) :
 
 ```bash
 cd trading-bot
 python -m venv .venv
 source .venv/bin/activate          # Windows : .venv\Scripts\activate
 pip install -r requirements-dev.txt
-python -m pytest                   # 371 tests, sans accès réseau
+python -m pytest                   # 487 tests, sans accès réseau (quelques-uns
+                                   # demandent shellcheck, pwsh, dash ou root)
 ```
 
 ## Utilisation
@@ -406,6 +490,9 @@ ne servent qu'au labo : le bot papier ou réel les refuse.
 
 ### 5. Trading papier (à faire pendant au moins un à deux mois)
 
+Installation et programmation automatiques : voir
+[DEMARRAGE.md](DEMARRAGE.md). À la main :
+
 ```bash
 cp config.example.yaml config.yaml        # puis ajustez symbol, capital, frais
 python -m tradebot check --config config.yaml
@@ -426,6 +513,49 @@ démarrage (clés, confirmation du mode réel, plateforme, paire), est écrite
 dans `bot.log` et signalée une seule fois, puis « Cycle rétabli » ; elle
 n'est signalée à nouveau que si son texte change. `run --once` renvoie 0, 2
 en cas d'erreur pendant le cycle, 1 si le bot ne peut pas démarrer.
+
+#### Le résumé quotidien (Telegram, facultatif)
+
+Créez un bot avec @BotFather, mettez `TELEGRAM_BOT_TOKEN` et
+`TELEGRAM_CHAT_ID` dans `.env`, puis `notify.telegram: true` (pas à pas dans
+[DEMARRAGE.md](DEMARRAGE.md)). Avec `notify.heartbeat: true`, réglé ainsi
+dans les fichiers d'exemple, le bot envoie un résumé à chaque nouvelle
+bougie : un message par jour avec des bougies journalières, juste après
+minuit UTC. Exemple (papier, données réelles) :
+
+```
+[paper] Portefeuille de 3 bots — clôture du 02/01/2024
+ACHAT BTC/USD : 0,00881994 BTC à 44 991,87 USD (396,83 USD) — entrée : cassure du canal
+Total : 1 196,43 USD, −3,57 USD (−0,3 %) depuis le départ (1 200,00 USD)
+• BTC/USD : 44 946,91 USD ; 0,00881994 BTC = 396,43 USD (100 %)
+  Stop 40 542,93 USD (−9,8 %, simulé en papier) ; capital 396,43 USD (−0,9 %), recul −0,9 %
+  Sortie si le prix passe sous le stop 40 542,93 USD (−9,8 %)
+• ETH/USD : 2 355,34 USD ; hors marché
+  Capital 400,00 USD (+0,0 %)
+  Achat si une clôture dépasse 2 445,80 USD (+3,8 %)
+• SOL/USD : 106,73 USD ; hors marché
+  Capital 400,00 USD (+0,0 %)
+  Achat si une clôture dépasse 126,36 USD (+18,4 %)
+```
+
+* **Le niveau annoncé est celui qu'utilisera la prochaine clôture**, calculé
+  avec les seules données déjà connues (vérifié stratégie par stratégie).
+  Pour les stratégies revues chaque mois, c'est la date de la revue et sa
+  condition.
+* Un ordre ou un stop exécuté passe en tête. Quand Kraken exécute le stop
+  pendant la journée, le message part au passage suivant (15 minutes au
+  plus) ; le prochain signal revient à la clôture.
+* Le stop est « posé chez la plateforme » (il protège même machine éteinte)
+  ou « vérifié par le bot » à chaque clôture. Bot arrêté sans stop chez la
+  plateforme : « NON exécuté », il prévient mais ne vend pas.
+* Avec `heartbeat: false`, le résumé ne part qu'après un ordre ou un stop, ou
+  à chaque bougie quand le bot est arrêté. Avec des bougies de 4 h ou de 1 h,
+  préférez ce réglage : sinon 6 ou 24 messages par jour.
+* Un portefeuille envoie un seul message pour tous ses bots. Au-delà d'une
+  quinzaine de bots, ceux qui n'ont rien à signaler tiennent en une ligne.
+* Si une notification échoue (jeton ou identifiant faux, panne réseau), le
+  journal (`bot.log`, ou `portefeuille.log` pour un portefeuille) le signale,
+  sans jamais écrire le jeton.
 
 ### 6. Passage en réel
 
@@ -453,20 +583,18 @@ en cas d'erreur pendant le cycle, 1 si le bot ne peut pas démarrer.
 5. Lancez `python -m tradebot check --config config.yaml`.
 6. Lancez avec `TRADEBOT_CONFIRM_LIVE=oui python -m tradebot run --config config.yaml --once`,
    puis programmez ce passage toutes les 15 minutes. Sans cette variable, le
-   mode réel refuse de démarrer.
+   mode réel refuse de démarrer. Si `deploy/installer.sh` a programmé le
+   passage papier, retirez-le d'abord (`bash deploy/installer.sh
+   --desinstaller`) : sinon il relance `config.yaml` sans cette variable à
+   côté de la ligne réelle, et chaque quart d'heure envoie une erreur, puis
+   « Cycle rétabli ».
 7. Le premier jour, vérifiez sur le site de la plateforme que l'ordre et le
    stop apparaissent comme prévu (un ordre « stop-loss » ouvert chez Kraken).
-
-Notifications Telegram (facultatif) : créez un bot avec @BotFather, mettez
-`TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID` dans `.env`, puis `notify.telegram:
-true`. Si une notification échoue (jeton ou identifiant faux, panne réseau),
-le journal (`bot.log`, ou `portefeuille.log` pour un portefeuille) le
-signale, sans jamais écrire le jeton.
 
 ### 7. Plusieurs cryptos : le portefeuille de bots
 
 ```bash
-cp portefeuille.example.yaml portefeuille.yaml       # puis choisissez les cryptos et les parts
+cp portefeuille.recommande.yaml portefeuille.yaml    # ou portefeuille.example.yaml, à adapter
 python -m tradebot portfolio check  --config portefeuille.yaml
 python -m tradebot portfolio run    --config portefeuille.yaml --once
 python -m tradebot portfolio status --config portefeuille.yaml
@@ -504,12 +632,33 @@ déjà enregistré) ; en réel, il demande d'abord un passage si un stop s'est
 exécuté ou si un ordre est en suspens depuis le dernier, car ces liquidités
 ne sont pas encore dans le grand livre du bot.
 
+`portefeuille.recommande.yaml` vient de l'étude « Combien de cryptos ? » :
+trois bots en papier, à parts égales (3 × 400 USD ; au minimum 40 USD par
+bot), sur BTC/USD, ETH/USD et SOL/USD, les trois cryptos les plus échangées en
+novembre 2026. Pour rester au bitcoin et à l'ether, choix tout aussi
+défendable, supprimez la ligne SOL/USD. Le bot de la 3e crypto déclenche
+souvent le coupe-circuit : `portfolio reset-halt --symbol SOL/USD` le
+relance. `portfolio check` confirme que chaque paire existe chez Kraken ;
+certaines ne sont pas offertes partout, prenez alors la suivante du
+classement. Revoyez la liste chaque 1er janvier avec `python -m tradebot
+universe --rank 2027-01-01`, en écartant ce qui n'est pas une crypto à suivre
+(actions ou or « tokenisés », stablecoins récents). Ne remplacez un bot que
+lorsqu'il est sorti du marché (quantité nulle et aucun stop dans `portfolio
+status`).
+
 ### 8. Le test sans biais du survivant
 
 ```bash
 python -m tradebot universe --download    # la première fois : archive publique Binance
 python -m tradebot universe               # calcul et tableau de bord -> reports/univers.html
+python -m tradebot universe --rank 2027-01-01   # classement d'un départ à venir (liste du portefeuille)
 ```
+
+`--rank` donne seulement le classement d'un départ à venir (mêmes règles,
+aucun calcul). Il refuse un mois que Binance n'a pas encore publié :
+réessayez quelques jours plus tard. `basket_sizes` et `inverse_vol_days`,
+dans `univers.yaml`, règlent la section « Combien de cryptos ? » ; sans
+`basket_sizes`, elle n'apparaît pas.
 
 Règles dans `univers.yaml` ; résultats dans « Au-delà du bitcoin ». Après
 un changement de règles (`size`, `quote`, `exclude`), relancez avec
@@ -583,7 +732,22 @@ Modèles prêts à l'emploi dans `deploy/` (remplacez `/chemin/vers/trading-bot`
 | Linux, Raspberry Pi | `tradebot.service` + `tradebot.timer` (systemd) | un passage manqué machine éteinte part au redémarrage (`Persistent=true`) |
 | Linux, macOS | `cron.txt` | le plus simple |
 | macOS | `com.tradebot.plist` (launchd) | passage au réveil si la machine dormait |
-| Windows | `windows-tache.ps1` (Planificateur de tâches) | rattrapage après la veille, aussi sur batterie |
+| Windows | `windows-tache.ps1` (Planificateur de tâches ; `-Portefeuille`, `-Retirer`) | rattrapage après la veille, aussi sur batterie |
+
+`bash deploy/installer.sh` (ou `deploy\installer.ps1` sous Windows) installe
+tout puis, après confirmation, ajoute la ligne de `cron.txt` à la crontab (ou
+crée la tâche de `windows-tache.ps1`). Cette ligne finit par
+`# tradebot-installer` : relancer le script ne la double jamais,
+`--desinstaller` ne retire qu'elle, et les autres lignes de la crontab
+restent intactes. Une seule ligne à la fois : `--portefeuille` (copie de
+`portefeuille.recommande.yaml`) remplace celle du bot seul, et inversement.
+Le script refuse une configuration en mode réel, un lancement avec sudo, une
+vérification (`check`) en échec et, sous macOS, un projet rangé dans
+Documents, Bureau, Téléchargements ou iCloud Drive (macOS en interdit l'accès
+aux tâches planifiées). Sous macOS, il affiche aussi les commandes launchd
+avec le vrai chemin, sans les exécuter. Sous Windows, la tâche tourne tant
+que la session est ouverte (écran verrouillé compris). Les versions Windows
+et macOS n'ont pas pu être essayées sur de vraies machines.
 
 Les lignes de `cron.txt` créent le dossier de leur journal (`mkdir -p`) :
 sans lui, le shell refuserait la redirection `>>` et le bot ne tournerait
@@ -676,6 +840,8 @@ tradebot/
   portfolio_report.py   tableau de bord HTML du portefeuille
   state.py         état persistant, journal, courbe de capital, verrou
   notify.py        notifications : journal local et Telegram
+  summary.py       résumé quotidien pour le téléphone
+  formats.py       nombres, dates et pourcentages à la française
   timeframes.py    durées des unités de bougies
   report.py        rapport HTML d'un backtest
   virtual.py       plateforme virtuelle et simulation du vrai bot
@@ -687,15 +853,19 @@ tradebot/
 lab.yaml           définition du labo (bots, candidates, coûts, règles)
 univers.yaml       définition du test sans biais du survivant
 config.example.yaml, portefeuille.example.yaml   modèles de configuration
-deploy/            lancement automatique : cron, systemd, launchd, Windows
-tests/             371 tests (pytest), dont la plateforme virtuelle
+portefeuille.recommande.yaml   portefeuille de l'étude « Combien de cryptos ? » (papier)
+DEMARRAGE.md       démarrer en papier en 15 minutes (guide court)
+deploy/            installateurs (installer.sh, installer.ps1) et lancement
+                   automatique : cron, systemd, launchd, Windows
+tests/             487 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir
 `strategies/donchian.py`), avec un `name`, ses réglages dans `defaults`, la
 propriété `warmup` (bougies nécessaires avant la première décision),
-`prepare()` pour les indicateurs et `decide()` pour la décision à chaque
-clôture, puis l'enregistrer dans `strategies/__init__.py`. Les tests de
+`prepare()` pour les indicateurs, `decide()` pour la décision à chaque
+clôture et, au choix, `outlook()` pour le « prochain signal » du résumé
+quotidien, puis l'enregistrer dans `strategies/__init__.py`. Les tests de
 non-anticipation (`tests/test_lookahead.py`) s'appliquent d'office, avec ses
 réglages par défaut, à toute stratégie qu'on y enregistre : modifier les prix
 à partir d'une bougie ne doit changer ni le capital, ni les ordres, ni les
@@ -714,6 +884,24 @@ décisions des bougies précédentes.
   exemple, l'interdit pour les titres canadiens).
 * Le labo ne rémunère pas les liquidités, ce qui désavantage les stratégies
   souvent hors marché, et son portage forex est forfaitaire (1 % par an).
-* Les ordres sont au marché (frais « taker », 0,80 % chez Kraken au premier
-  niveau). Des ordres à cours limité qui attendent dans le carnet (0,40 %)
-  diviseraient les frais par deux, au prix d'ordres parfois non exécutés.
+* **Ordres à cours limité : étudiés, non retenus.** Les ordres du bot sont au
+  marché (frais « taker », 0,80 % chez Kraken au premier niveau). Un ordre
+  limite qui attend dans le carnet (« maker ») coûte 0,40 %. Règle fixée
+  avant les mesures : garder ce type d'ordre seulement si le Sharpe gagne au
+  moins 0,05 et le rendement 1 point par an, sur BTC et sur ETH. Dans le
+  backtest, chaque ordre décidé à la clôture (hors stop) est placé à ce
+  cours, pour une bougie, et exécuté seulement si la bougie suivante passe
+  0,05 % au-delà ; les stops restent au marché.
+  * Presque tout s'exécute (BTC : 40 ordres sur 40 ; ETH : 40 sur 42 ;
+    univers : 99 % de 2 346 ordres), mais les sorties au stop, au tarif
+    « taker », pèsent la moitié des frais : ils baissent d'environ 20 %, pas
+    de moitié.
+  * BTC : 32,9 % par an contre 31,3 %, Sharpe 1,09 contre 1,05. ETH : 27,2 %
+    contre 26,1 %, Sharpe 0,91 contre 0,88. Sharpe médian des six paniers de
+    l'univers : 0,76 contre 0,72. C'est sous le seuil.
+  * Sur BTC et ETH, le gain disparaît si le cours doit dépasser l'ordre de
+    0,2 % (file d'attente défavorable). En réel, il faudrait en plus gérer
+    l'ordre en attente entre deux passages, les exécutions partielles et le
+    partage des fonds avec le stop.
+  * Le code de l'étude n'est pas dans la version courante ; il reste dans
+    l'historique git, au commit `468167d` (`backtest --entry-orders limit`).

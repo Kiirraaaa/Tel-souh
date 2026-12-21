@@ -49,10 +49,16 @@ crée `config.yaml` en mode papier (sans jamais écraser le vôtre) et vérifie
 la connexion à Kraken. Puis il demande « Programmer un passage toutes les
 15 minutes ? » : répondez `o`. Le relancer ne crée jamais de doublon.
 
-Options : `--portefeuille` pour plusieurs cryptos (`portefeuille.yaml`),
-`--desinstaller` pour retirer le passage programmé ; sous Windows,
-`-Portefeuille` et `-Desinstaller`. Sous Windows, la tâche tourne tant que
-votre session est ouverte (écran verrouillé compris).
+Options (sous Windows : `-Portefeuille`, `-Desinstaller`) :
+
+* `--portefeuille` : trois bots, bitcoin, ether et solana (400 USD fictifs
+  chacun), au lieu du bitcoin seul. Fichier `portefeuille.yaml`, commandes
+  `portfolio status`, `portfolio check`…, dossier `state-portefeuille`
+  ([détails](README.md#7-plusieurs-cryptos--le-portefeuille-de-bots)).
+* `--desinstaller` : retirer le passage programmé.
+
+Sous Windows, la tâche tourne tant que votre session est ouverte (écran
+verrouillé compris).
 
 ## Vérifier que ça tourne
 
@@ -87,15 +93,19 @@ normales : la stratégie attend une cassure (voir le
    ```
    Remplissez `TELEGRAM_BOT_TOKEN=` (le jeton) et `TELEGRAM_CHAT_ID=`
    (l'identifiant). Ne mettez aucune clé API pour le papier.
-5. Dans `config.yaml`, section `notify`, passez les deux valeurs à `true` :
+5. Dans `config.yaml` (ou `portefeuille.yaml`), section `notify` :
    ```yaml
    notify:
      telegram: true
-     heartbeat: true   # un message à chaque bougie, même sans ordre
+     heartbeat: true   # déjà réglé : un résumé par jour, même sans ordre
    ```
 
-Sans `heartbeat: true`, seuls les ordres, les stops et les erreurs sont
-envoyés. Un message qui échoue est signalé dans `state/bot.log`.
+Le résumé arrive juste après minuit UTC : position, stop, gain ou perte, et
+le prix du prochain achat ou de la prochaine vente
+([exemple](README.md#le-résumé-quotidien-telegram-facultatif)). Si un
+message contient une commande `python -m tradebot …`, lancez-la depuis le
+dossier `trading-bot` avec `.venv/bin/python` à la place de `python`. Un
+message qui échoue est signalé dans `state/bot.log`.
 
 ## Pendant un à deux mois de papier
 

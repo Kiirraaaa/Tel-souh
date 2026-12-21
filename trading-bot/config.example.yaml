@@ -56,7 +56,8 @@ costs:
 
 notify:
   telegram: false    # TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID dans l'environnement
-  heartbeat: false   # true : un message à chaque bougie, même sans ordre
+  heartbeat: true    # un résumé à chaque bougie (position, stop, gain, prochain signal) ;
+                     # false : seulement après un ordre, ou si le bot est arrêté
 
 state_dir: state     # état, journal des ordres (trades.csv) et bot.log
 candle_delay_seconds: 60

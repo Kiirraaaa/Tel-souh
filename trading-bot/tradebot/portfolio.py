@@ -26,6 +26,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import shlex
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -44,7 +45,7 @@ from . import formats as fmt
 from .notify import Notifier, notify_once
 from .risk import RiskLimits
 from .state import BotState, StateStore, file_lock
-from .summary import MAX_EVENTS, BotView, bot_block, fit
+from .summary import MAX_EVENTS, BotView, bot_block, fit, note_lines
 
 log = logging.getLogger("tradebot")
 
@@ -515,7 +516,7 @@ def _equity(s: BotState | None) -> float | None:
 
 
 def reset_command(cfg: PortfolioConfig, symbol: str) -> str:
-    return f"python -m tradebot portfolio reset-halt --config {cfg.path.name} --symbol {symbol}"
+    return f"python -m tradebot portfolio reset-halt --config {shlex.quote(cfg.path.name)} --symbol {symbol}"
 
 
 def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
@@ -546,7 +547,8 @@ def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
                            f"• {o.symbol} : état illisible"))
             keep.append(True)
             continue
-        keep.append(bool(o.events or o.error or (state is not None and (state.halted or state.pending))))
+        keep.append(bool(o.events or o.error or note_lines(o.messages)
+                         or (state is not None and (state.halted or state.pending))))
         if state is not None and o.equity is None:
             complete = False
         elif state is None:
@@ -562,7 +564,8 @@ def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
         elif state is None:
             blocks.append(([f"• {o.symbol} : pas encore démarré"], f"• {o.symbol} : pas encore démarré"))
         else:
-            blocks.append(bot_block(b, state, outlook=o.outlook, reset_command=reset_command(cfg, o.symbol)))
+            blocks.append(bot_block(b, state, outlook=o.outlook, notes=o.messages,
+                                    reset_command=reset_command(cfg, o.symbol)))
     lines = [head] + events
     if complete and start > 0:
         lines.append(f"Total : {fmt.money(total, cfg.quote)}, {fmt.money(total - start, cfg.quote, signed=True)} "

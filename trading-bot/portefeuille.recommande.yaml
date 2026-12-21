@@ -50,6 +50,10 @@
 # 53 %). Le vrai bot vend alors tout et s'arrête jusqu'à une intervention
 # (« portfolio status » le signale ; « portfolio reset-halt --symbol
 # SOL/USD » le relance) : attendez-vous à devoir le faire.
+# Ce fichier rejoué jour par jour par le vrai code du portefeuille sur la
+# plateforme virtuelle, du 1er janvier 2024 au 30 novembre 2026 (+7,2 % par
+# an, perte maximale 22 %, Sharpe 0,46) : le bot SOL s'est arrêté le 13 mai
+# 2026. Sans lui, avec BTC et ETH seuls : +12,5 % par an, 20 %, 0,64.
 #
 # Kraken n'a pas pu être consulté pendant l'étude : « portfolio check »
 # confirme que chaque paire existe. Certaines paires ne sont pas offertes
@@ -74,7 +78,8 @@ candle_delay_seconds: 60
 
 notify:
   telegram: false   # TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID dans l'environnement
-  heartbeat: false
+  heartbeat: true   # un résumé à chaque bougie (position, stop, gain, prochain signal) ;
+                    # false : seulement après un ordre, ou si le bot est arrêté
 
 # Les réglages du bot, ceux de l'étude (Donchian 55/20, volatilité visée
 # 50 %), et les coûts de Kraken (ordre au marché, niveau d'entrée).

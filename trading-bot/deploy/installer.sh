@@ -33,7 +33,8 @@ Utilisation, depuis le dossier du projet :
   bash deploy/installer.sh [options]
 
 Options :
-  --portefeuille   portefeuille de bots (portefeuille.yaml, commandes « portfolio »)
+  --portefeuille   portefeuille de bots (portefeuille.yaml, copié de
+                   portefeuille.recommande.yaml ; commandes « portfolio »)
                    au lieu d'un seul bot (config.yaml)
   --oui            programmer le passage sans poser la question
   --sans-cron      tout installer, sans rien programmer
@@ -85,7 +86,7 @@ VENV_PY=.venv/bin/python
 
 if [ "$PORTEFEUILLE" = 1 ]; then
   CONFIG=portefeuille.yaml
-  MODELE=portefeuille.example.yaml
+  MODELE=portefeuille.recommande.yaml
   ETAT=state-portefeuille
   STATUT="portfolio status --config $CONFIG"
   JOURNAL="$ETAT/portefeuille.log (et le bot.log de chaque crypto, dans $ETAT/)"

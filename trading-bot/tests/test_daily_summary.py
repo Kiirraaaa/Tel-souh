@@ -6,6 +6,7 @@ import copy
 import logging
 import math
 import re
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -15,7 +16,7 @@ from tradebot import formats as fmt
 from tradebot.backtest import Costs, run_backtest
 from tradebot.config import Config, ExchangeConfig, NotifyConfig, StrategyConfig
 from tradebot.notify import NullNotifier
-from tradebot.portfolio import BotOutcome, PortfolioReport, load_portfolio, summary_text
+from tradebot.portfolio import BotOutcome, PortfolioReport, load_portfolio, reset_command, summary_text
 from tradebot.risk import RiskLimits
 from tradebot.state import BotState, StateStore
 from tradebot.strategies import REGISTRY, build_strategy
@@ -766,6 +767,45 @@ def test_a_big_portfolio_fits_in_one_telegram_message(tmp_path, n):
                             lines[-1])
         shown = sum(line.startswith("• ") for line in lines)
         assert shown + int(lines[-1].split()[2]) == n
+
+
+def test_portfolio_summary_repeats_the_notes_of_each_bot(tmp_path):
+    """Une remarque du cycle (bougies rejouées, ordre trop petit...) reste
+    visible dans le résumé du portefeuille ; ce que les autres lignes disent
+    déjà (signal, stop) n'est pas répété."""
+    cfg, report = big_portfolio(tmp_path, 30)
+    report.outcomes[2].messages = ["Signal : exposition 62% — en position", "Stop à 92.50",
+                                   "2 bougie(s) manquée(s) rejouée(s) pour la stratégie"]
+    lines = plain(summary_text(cfg, report)).splitlines()
+    i = lines.index("• C02/USD : 100,00 USD ; 9,8 C02 = 980,00 USD (98 %)")  # détail gardé, même abrégé
+    assert lines[i + 3] == "  Note : 2 bougie(s) manquée(s) rejouée(s) pour la stratégie"
+    assert sum("Note : " in line for line in lines) == 1
+    assert not any("Signal : " in line for line in lines)
+
+
+def test_portfolio_summary_shows_the_sale_of_the_circuit_breaker(tmp_path):
+    """Le jour où le coupe-circuit vend tout, la vente est en tête du résumé
+    du portefeuille, avec le bot arrêté."""
+    ex, btc = market()
+    notifier = Recorder()
+    path = write(tmp_path)
+    path.write_text(path.read_text(encoding="utf-8").replace("max_drawdown_halt: 1.0", "max_drawdown_halt: 0.05"),
+                    encoding="utf-8")
+    cfg, pf = portfolio(path, ex, notifier)
+    run_portfolio(pf, ex, btc, WARMUP - 1, WARMUP + 120)
+    sold = [t for t in map(plain, notifier.texts("Portefeuille de 2 bots")) if "coupe-circuit" in t]
+    assert sold
+    for text in sold:
+        lines = text.splitlines()
+        event = re.fullmatch(r"VENTE (BTC|ETH)/USD : .* — coupe-circuit", lines[1])
+        assert event and any(line.startswith(f"• {event[1]}/USD : ARRÊTÉ : perte de ") for line in lines)
+
+
+def test_reset_command_is_quoted_when_the_file_name_has_a_space(tmp_path):
+    cfg, _ = big_portfolio(tmp_path, 2)
+    cfg = replace(cfg, path=cfg.path.with_name("mon portefeuille.yaml"))
+    assert reset_command(cfg, "BTC/USD") == (
+        "python -m tradebot portfolio reset-halt --config 'mon portefeuille.yaml' --symbol BTC/USD")
 
 
 def test_fit_keeps_whole_lines():

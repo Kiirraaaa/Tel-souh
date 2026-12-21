@@ -319,6 +319,7 @@ class Trader:
             self._halt(state, anomaly)
             report.action = "arrêté"
             report.equity = state.equity(price)
+            report.events = list(self._events)
             return report
 
         desired = state.stop_price
@@ -337,6 +338,7 @@ class Trader:
                 self._halt(state, f"perte de {loss} % depuis le sommet (limite {limit} %)")
                 report.action = "arrêté"
                 report.equity = state.equity(price)
+                report.events = list(self._events)  # la vente, pour le résumé du portefeuille
                 return report
 
             # 4. Décision. Les bougies manquées sont rejouées, sans ordre, pour

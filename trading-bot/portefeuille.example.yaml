@@ -1,4 +1,6 @@
 # Portefeuille de bots : plusieurs cryptos sur un même compte, une commande.
+# Modèle à adapter ; celui issu de l'étude « Combien de cryptos ? » est
+# portefeuille.recommande.yaml.
 #   cp portefeuille.example.yaml portefeuille.yaml
 #
 #   python -m tradebot portfolio check  --config portefeuille.yaml   # vérifications
@@ -29,7 +31,8 @@ candle_delay_seconds: 60
 
 notify:
   telegram: false   # TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID dans l'environnement
-  heartbeat: false  # true : un résumé à chaque bougie, même sans ordre
+  heartbeat: true   # un résumé à chaque bougie (position, stop, gain, prochain signal) ;
+                    # false : seulement après un ordre, ou si le bot est arrêté
 
 # Réglages communs, remplaçables bot par bot (strategy remplace, risk et
 # costs complètent).

@@ -104,7 +104,7 @@ if ($env:OS -eq "Windows_NT") {
 
 if ($Portefeuille) {
     $Config = "portefeuille.yaml"
-    $Modele = "portefeuille.example.yaml"
+    $Modele = "portefeuille.recommande.yaml"
     $Statut = "portfolio status --config $Config"
     $Journal = "state-portefeuille\portefeuille.log (et le bot.log de chaque crypto, dans state-portefeuille\)"
     $Ordres = "state-portefeuille\<crypto>\trades.csv"
