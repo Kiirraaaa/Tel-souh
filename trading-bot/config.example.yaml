@@ -10,12 +10,21 @@ mode: paper
 capital: 1000
 
 exchange:
-  id: kraken          # identifiant ccxt : kraken, coinbase, bitstamp, binance...
+  id: kraken          # identifiant ccxt. Seul kraken a été testé avec le bot, stops
+                      # compris ; ailleurs (bitstamp, coinbase...), voir exchange_stops
   symbol: BTC/USD     # ou BTC/CAD, ETH/USD...
   timeframe: 1d       # bougies journalières : peu d'ordres, donc peu de frais
   api_key_env: TRADEBOT_API_KEY       # nom des variables d'environnement
   api_secret_env: TRADEBOT_API_SECRET #   contenant les clés (jamais les clés ici)
   sandbox: false      # environnement de test de la plateforme, si elle en a un
+  # Stop de protection. auto : posé chez la plateforme sur Kraken (testé), qui
+  # l'exécute même si le bot est arrêté ; sur les autres plateformes, le bot le
+  # vérifie lui-même à chaque clôture de bougie et vend alors au marché (rien
+  # ne protège entre deux clôtures, ni si la machine est éteinte).
+  # on : stop chez la plateforme même non testée (si ccxt le permet), à vos
+  # risques. off : jamais de stop chez la plateforme (vérifié par le bot à
+  # chaque clôture).
+  exchange_stops: auto  # auto | on | off
 
 strategy:
   name: donchian      # donchian | trend | buy_hold
@@ -36,7 +45,9 @@ risk:
 # Frais et glissement utilisés par le mode papier (et le backtest avec --config).
 # Vérifiez la grille de frais de VOTRE compte : ils changent selon le pays et le volume.
 costs:
-  fee_rate: 0.004    # 0,40 % par ordre
+  fee_rate: 0.008    # 0,80 % par ordre : Kraken, premier palier depuis juillet 2026
+                     # (0,40 % pour un ordre limite, 0,80 % pour un ordre au marché,
+                     # celui que passe le bot)
   slippage: 0.0005   # 0,05 %
 
 notify:

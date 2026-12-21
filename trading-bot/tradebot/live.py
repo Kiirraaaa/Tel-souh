@@ -674,4 +674,4 @@ class Trader:
             if retry:
                 wait = min(wait, self.retry_seconds)
             log.info("Prochain cycle dans %.0f s", wait)
-            time.sleep(wait)
+            time.sleep(max(0.0, wait))  # jamais négatif : time.sleep lèverait une erreur hors du try
