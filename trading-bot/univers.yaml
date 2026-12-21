@@ -2,6 +2,8 @@
 #   python -m tradebot universe --download   # la première fois (archive Binance),
 #                                            # et après un changement de size, quote ou exclude
 #   python -m tradebot universe              # ensuite : calcul et tableau de bord
+#   python -m tradebot universe --rank 2027-01-01   # classement d'un départ à venir
+#                                            # (revoir la liste du portefeuille chaque 1er janvier)
 #
 # Règles fixées AVANT de regarder les résultats :
 # 1. Au 1er janvier de chaque année de départ, l'univers est formé des `size`
