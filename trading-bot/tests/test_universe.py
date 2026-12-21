@@ -12,7 +12,7 @@ import pytest
 from tradebot import universe as U
 from tradebot.backtest import Costs
 from tradebot.data import save_csv
-from tradebot.lab import Candidate
+from tradebot.lab import Candidate, combine
 from tradebot.risk import RiskLimits
 
 from conftest import make_candles
@@ -113,6 +113,24 @@ def test_vintage_keeps_delisted_coins_and_skips_unlisted_ones(tmp_path):
     text = U.text_summary([res], cfg)
     assert "†" in text  # retirée de la cote pendant le test
     assert "CCC       — plus cotée à la date de départ" in text
+
+
+def test_baskets_do_not_pay_the_entry_fees_twice(tmp_path):
+    """Les courbes combinées paient déjà leurs frais d'entrée : chaque panier
+    part de son capital de départ, et les frais des révisions suivantes
+    restent comptés (rendements inchangés, capital final cohérent)."""
+    res, cfg, data = small_vintage(tmp_path)
+    for basket in res.baskets.values():
+        assert basket.equity.iloc[0] == pytest.approx(cfg.starting_cash)
+    curves = {c.name: c.buy_hold for c in res.tested()}
+    kw = dict(trade_cost={n: 0.0085 for n in curves}, fixed={n: 1.0 for n in curves})
+    old = combine(curves, res.date, 1000.0, **kw)
+    new = combine(curves, res.date, 1000.0, charge_initial=False, **kw)
+    assert old.equity.iloc[0] == pytest.approx(1000.0 * (1 - 0.0085))
+    assert new.equity.iloc[0] == pytest.approx(1000.0)
+    ratio = new.equity / old.equity
+    assert ratio.max() == pytest.approx(ratio.min())  # mêmes rendements, jour après jour
+    assert new.costs_paid == pytest.approx((old.costs_paid - 1000.0 * 0.0085) / (1 - 0.0085))
 
 
 def test_universe_config_rules(tmp_path):
