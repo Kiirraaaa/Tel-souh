@@ -100,6 +100,9 @@ class Trader:
         self._warned: set[str] = set()
         # Commande indiquée par le résumé d'un bot arrêté.
         self.reset_command = "python -m tradebot reset-halt --config config.yaml"
+        # Résumé de chaque bougie envoyé par le bot lui-même (non : un
+        # portefeuille envoie le sien, qui reprend celui de chaque bot).
+        self.send_summaries = True
         self._events: list[str] = []  # exécutions du passage en cours, pour le résumé
 
     @property
@@ -399,7 +402,7 @@ class Trader:
         except Exception:  # jamais une raison d'échouer : le résumé de secours suffit
             log.exception("Résumé de la bougie impossible")
             text = f"{self.tag} bougie {candle}, action : {report.action}\n" + "\n".join(report.messages)
-        if send:
+        if send and self.send_summaries:
             self.notifier.send(text)
         else:
             log.info("%s", text.replace("\n", " | "))

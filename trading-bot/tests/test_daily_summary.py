@@ -581,6 +581,9 @@ def test_portfolio_summary_total_first_then_each_bot(tmp_path):
             assert lines[i + 1].startswith(("  Capital ", "  Stop ")) and lines[i + 2].startswith(
                 ("  Achat si", "  Sortie si"))
     assert any(re.search(r"^(ACHAT|STOP DÉCLENCHÉ) ", t.splitlines()[1]) for t in summaries)
+    # Ordres signalés un par un (message de l'ordre), mais pas de résumé par bot.
+    assert notifier.texts("] BTC/USD Achat ") or notifier.texts("] ETH/USD Achat ")
+    assert not notifier.texts("/USD — clôture du ")
     # Total : celui de status (parts de départ, bot non lancé compté pour sa part).
     equity = sum(t.last_equity() for t in pf.traders[:2]) + 300.0
     assert f"Total : {fmt.money(equity, 'USD')}," in summaries[-1]
@@ -611,11 +614,13 @@ def test_portfolio_summary_marks_errors_and_halted_bots(tmp_path):
     assert "• ETH/USD : erreur — RuntimeError: panne de la plateforme" in lines
     assert any(line.startswith("  Dernier état connu : ") for line in lines)
     assert "Total : " in text  # dernier capital connu de chaque bot
-    # Le bot arrêté fait partie du résumé à chaque nouvelle bougie, une seule fois.
+    # Le bot arrêté fait partie du résumé à chaque nouvelle bougie, une seule
+    # fois, et n'envoie pas le sien en plus.
     sent = len(notifier.texts("Portefeuille de 2 bots"))
     run_portfolio(pf, ex, btc, k + 1, k + 2)
     assert len(notifier.texts("Portefeuille de 2 bots")) == sent + 1
     assert "ARRÊTÉ : " in notifier.texts("Portefeuille de 2 bots")[-1]
+    assert not notifier.texts("] BTC/USD — clôture du ") and not notifier.texts("] ETH/USD — clôture du ")
 
 
 def big_portfolio(tmp_path, n: int):

@@ -48,8 +48,9 @@ class StrategyConfig:
 @dataclass
 class NotifyConfig:
     telegram: bool = False
-    # Message à chaque bougie, même sans ordre (sinon : seulement les ordres,
-    # stops et erreurs).
+    # Résumé à chaque bougie, même sans ordre (sinon : seulement après un
+    # ordre ou un stop, et à chaque bougie tant que le bot est arrêté ; les
+    # erreurs sont toujours signalées).
     heartbeat: bool = False
 
 

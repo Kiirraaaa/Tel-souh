@@ -458,7 +458,9 @@ def build_portfolio(cfg: PortfolioConfig, exchange=None, notifier: Notifier | No
     traders, unavailable = [], {}
     for b in cfg.bots:
         try:
-            traders.append(Trader(b, build_broker(b, exchange), b.build_strategy(), StateStore(b.state_dir), notifier))
+            trader = Trader(b, build_broker(b, exchange), b.build_strategy(), StateStore(b.state_dir), notifier)
+            trader.send_summaries = False  # le résumé du portefeuille reprend celui de chaque bot
+            traders.append(trader)
         except Exception as exc:
             log.exception("%s : bot impossible à préparer", b.exchange.symbol)
             unavailable[b.exchange.symbol] = f"{type(exc).__name__}: {exc}"
