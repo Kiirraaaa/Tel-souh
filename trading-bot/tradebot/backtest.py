@@ -38,10 +38,11 @@ glissement. Sinon, rien ne se passe et la stratégie décide de nouveau à la
 clôture : elle repose l'ordre au nouveau cours tant qu'elle le demande. Les
 stops restent des ordres stop au marché (frais « taker » et glissement). Si
 le stop est touché pendant la bougie d'une vente limite, on suppose qu'il
-passe avant elle (hypothèse prudente). Variante `unfilled="market"` : un
-ordre limite non exécuté passe au marché à l'ouverture suivante, à la place
-de la nouvelle décision (même exposition visée, même stop), sauf si le stop
-s'est déclenché entre-temps.
+passe avant elle (hypothèse prudente). Tant qu'une sortie ou un retournement
+n'est pas exécuté, la position garde le stop déjà en place. Variante
+`unfilled="market"` : un ordre limite non exécuté passe au marché à
+l'ouverture suivante, à la place de la nouvelle décision (même exposition
+visée, même stop), sauf si le stop s'est déclenché entre-temps.
 """
 
 from __future__ import annotations
@@ -389,9 +390,14 @@ def run_backtest(
                 # Ordre limite non exécuté à la bougie précédente : au marché,
                 # à la place de la nouvelle décision.
                 pending, retry = retry, None
-            # Le stop en place reste tant que la stratégie n'en donne pas
-            # d'autre : une sortie limite pas encore exécutée garde sa protection.
-            guard = pending.stop_price if pending.stop_price is not None else stop
+            # Stop de la position détenue pendant la bougie : celui de la
+            # stratégie si elle garde le même sens (et en donne un), sinon le
+            # stop en place. Une sortie ou un retournement pas encore exécutés
+            # gardent donc la protection de la position actuelle ; le stop
+            # d'une position courte visée ne s'applique pas à une position
+            # acheteuse (ni l'inverse).
+            same_side = qty != 0 and np.sign(pending.target_exposure) == np.sign(qty)
+            guard = pending.stop_price if same_side and pending.stop_price is not None else stop
             if fallback:
                 eq, delta = plan(pending, o)
                 done = len(trades)
@@ -403,7 +409,13 @@ def run_backtest(
                     close_intent("missed")
             else:
                 place_limit(i, pending, guard, hi, lo)
-            stop = guard if qty != 0 else None
+            # Position ouverte ou retournée pendant la bougie : stop de la stratégie.
+            if qty == 0:
+                stop = None
+            elif np.sign(qty) == np.sign(pending.target_exposure) and pending.stop_price is not None:
+                stop = pending.stop_price
+            else:
+                stop = guard
 
         # 2. Stop touché pendant la bougie. Clôtures seules : le seul cours
         # observé après le franchissement est celui du jour, s'il est passé

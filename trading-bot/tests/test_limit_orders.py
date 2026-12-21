@@ -195,6 +195,54 @@ def test_short_cover_limit_also_yields_to_the_stop():
     assert list(res.limit_orders["outcome"]) == ["maker", "stopped"]
 
 
+def test_waiting_reversal_keeps_the_stop_of_the_position_held():
+    """Retournement acheteur -> vendeur par ordre limite : tant qu'il n'est
+    pas exécuté, la position acheteuse garde son stop (90) ; le stop de la
+    position courte visée (110, au-dessus du cours) ne s'applique qu'une fois
+    le retournement fait."""
+    res = run([
+        (100, 101, 99, 100),
+        (100, 103, 99.9, 102),      # achat à 100 ; décision : vendeur, stop 110
+        (102, 102.02, 101, 101.5),  # vente limite à 102 pas touchée, stop 90 non plus : rien
+        (101.5, 102, 100, 101),     # vente limite à 101,5 touchée : retournement aux frais « maker »
+        (101, 111, 100, 109),       # le stop 110 de la position courte est touché
+    ], targets=[1.0, -1.0], stops=[90.0, 110.0])
+    assert list(res.trades["reason"]) == ["décision 0 (ordre limite)", "décision 2 (ordre limite)",
+                                          "décision 2 (ordre limite)", "stop déclenché"]
+    assert list(res.trades["side"]) == ["buy", "sell", "sell", "buy"]
+    assert res.trades["price"].iloc[1] == pytest.approx(101.5) and res.trades["price"].iloc[2] == pytest.approx(101.5)
+    assert res.trades["fee"].iloc[1] == pytest.approx(res.trades["value"].iloc[1] * 0.004)
+    assert res.trades["price"].iloc[3] == pytest.approx(110 * 1.0005)
+    assert res.exposure.iloc[2] > 0  # toujours acheteur après la bougie 2
+    assert list(res.limit_orders["outcome"]) == ["maker", "maker"]
+    assert res.limit_orders["candles"].tolist() == [1, 2]
+
+
+def test_limit_price_is_the_decision_close_even_when_the_next_open_gaps():
+    """L'ordre est posé au cours de clôture de la décision, pas à l'ouverture
+    suivante : un trou à la baisse l'exécute à sa limite (sans amélioration
+    de prix, hypothèse prudente), un trou à la hausse le laisse sans
+    exécution là où un ordre au marché aurait acheté."""
+    down = run([(100, 101, 99, 100), (98, 99, 97.5, 98.5), (98.5, 99, 98, 98.5)], targets=[1.0], stops=[50.0])
+    assert list(down.trades["price"]) == [pytest.approx(100)]
+    up = run([(100, 101, 99, 100), (103, 105, 102, 104), (104, 105, 103, 104)], targets=[1.0, 0.0])
+    assert up.trades.empty
+    assert list(up.limit_orders["outcome"]) == ["missed"]
+    assert up.limit_orders["market"].iloc[0] == pytest.approx(103 * 1.0005)
+
+
+def test_unfilled_market_variant_drops_the_order_once_the_stop_fires():
+    res = run([
+        (100, 101, 99, 100),
+        (100, 101, 99.9, 100),      # achat de la moitié à 100 ; décision : tout investir, stop 99,97
+        (100, 100.5, 99.96, 100.2), # achat limite pas touché (99,96 > 99,95), mais le stop 99,97 l'est
+        (100.2, 101, 100, 100.5),   # pas de rattrapage au marché : le stop a tout vendu
+        (100.5, 101, 100, 100.5),
+    ], targets=[0.5, 1.0, 0.0], stops=[50.0, 99.97, None], unfilled="market")
+    assert list(res.trades["reason"]) == ["décision 0 (ordre limite)", "stop déclenché"]
+    assert list(res.limit_orders["outcome"]) == ["maker", "stopped"]
+
+
 def test_unfilled_market_variant_buys_at_the_next_open():
     res = run([
         (100, 101, 99, 100),      # décision : achat, stop 80
