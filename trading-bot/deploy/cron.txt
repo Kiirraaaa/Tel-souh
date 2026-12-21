@@ -9,12 +9,16 @@
 # maintenance) au plus tard 15 minutes après son retour.
 # Les heures des bougies sont en UTC : le fuseau de la machine et les
 # changements d'heure n'ont aucun effet.
+# « mkdir -p » crée le dossier du journal s'il n'existe pas encore : sans
+# lui, le shell refuse la redirection « >> » et le bot ne tourne jamais (sans
+# aucune alerte, l'erreur part seulement dans le courrier local de cron).
 
 # Un seul bot (config.yaml) :
-*/15 * * * * cd /chemin/vers/trading-bot && .venv/bin/python -m tradebot run --config config.yaml --once >> state/cron.log 2>&1
+*/15 * * * * cd /chemin/vers/trading-bot && mkdir -p state && .venv/bin/python -m tradebot run --config config.yaml --once >> state/cron.log 2>&1
 
 # Ou un portefeuille de bots (portefeuille.yaml) :
-# */15 * * * * cd /chemin/vers/trading-bot && .venv/bin/python -m tradebot portfolio run --config portefeuille.yaml --once >> state-portefeuille/cron.log 2>&1
+# */15 * * * * cd /chemin/vers/trading-bot && mkdir -p state-portefeuille && .venv/bin/python -m tradebot portfolio run --config portefeuille.yaml --once >> state-portefeuille/cron.log 2>&1
 
-# Mode réel : ajoutez TRADEBOT_CONFIRM_LIVE=oui devant la commande, par exemple
-# */15 * * * * cd /chemin/vers/trading-bot && TRADEBOT_CONFIRM_LIVE=oui .venv/bin/python -m tradebot run --config config.yaml --once >> state/cron.log 2>&1
+# Mode réel : ajoutez TRADEBOT_CONFIRM_LIVE=oui devant la commande ; le journal
+# va dans le dossier d'état du bot réel (state_dir: state-live), par exemple
+# */15 * * * * cd /chemin/vers/trading-bot && mkdir -p state-live && TRADEBOT_CONFIRM_LIVE=oui .venv/bin/python -m tradebot run --config config.yaml --once >> state-live/cron.log 2>&1

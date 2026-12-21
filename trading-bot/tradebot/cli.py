@@ -390,15 +390,22 @@ def cmd_check(args) -> int:
     """Vérifications en lecture seule avant de passer en réel."""
     import os
 
-    import ccxt
-
     from .broker import make_exchange, stop_support
-    from .data import drop_incomplete
+    from .checks import capital_note, closed_candles, history_error, order_rights_error, saved_state, state_mismatch
 
     cfg = load_config(args.config)
     ex = cfg.exchange
     strategy = cfg.build_strategy()
     print(f"Configuration valide : mode {cfg.mode}, {ex.id} {ex.symbol} {ex.timeframe}, {strategy.describe()}")
+    state = saved_state(cfg.state_dir)
+    if state is not None:
+        problem = state_mismatch(state, cfg)
+        if problem:
+            print(f"ERREUR : {problem}")
+            return 1
+        changed = capital_note(state, cfg)
+        if changed:
+            print(f"Attention : {changed}")
     key, secret = os.environ.get(ex.api_key_env), os.environ.get(ex.api_secret_env)
     exchange = make_exchange(ex.id, key, secret, ex.sandbox, ex.options)
     exchange.load_markets()
@@ -414,13 +421,11 @@ def cmd_check(args) -> int:
           f"montant {(limits.get('cost') or {}).get('min')}")
     on, note = stop_support(exchange, ex.exchange_stops)
     print(f"Stops posés chez la plateforme : {note}")
-    from .live import history_limit
-
-    raw = fetch_ccxt(exchange, ex.symbol, ex.timeframe, limit=history_limit(strategy))
-    candles = drop_incomplete(raw, ex.timeframe)
+    candles = closed_candles(exchange, ex.symbol, ex.timeframe, strategy)
     print(f"Bougies clôturées reçues : {len(candles)} (dernière : {candles.index[-1] if len(candles) else '—'})")
-    if len(candles) < strategy.warmup:
-        print(f"ERREUR : il faut au moins {strategy.warmup} bougies")
+    problem = history_error(candles, strategy)
+    if problem:
+        print(f"ERREUR : {problem}")
         return 1
     if key and secret:
         bal = exchange.fetch_balance()
@@ -428,17 +433,18 @@ def cmd_check(args) -> int:
         print(f"Clés API valides. Disponible : {free.get(cfg.quote, 0)} {cfg.quote}, {free.get(cfg.base, 0)} {cfg.base}")
         # Le bot doit pouvoir relire ses ordres : c'est ce qui lui évite de
         # renvoyer un ordre dont la réponse s'est perdue.
-        try:
-            exchange.fetch_open_orders(ex.symbol)
-            if exchange.has.get("fetchClosedOrders"):
-                exchange.fetch_closed_orders(ex.symbol, None, 1)
-            print("Lecture des ordres : autorisée")
-        except ccxt.AuthenticationError as exc:
-            print(f"ERREUR : la clé API ne peut pas consulter les ordres ({exc}). Donnez-lui aussi les droits "
-                  "de lecture des ordres ouverts et clos (jamais celui de retrait).")
+        problem = order_rights_error(exchange, ex.symbol)
+        if problem:
+            print(f"ERREUR : {problem}")
             return 1
-        if cfg.mode == "live" and float(free.get(cfg.quote) or 0) < cfg.capital:
+        print("Lecture des ordres : autorisée")
+        available = float(free.get(cfg.quote) or 0)
+        if cfg.mode == "live" and state is None and available < cfg.capital:
             print(f"Attention : capital configuré ({cfg.capital}) supérieur au disponible en {cfg.quote}")
+        elif cfg.mode == "live" and state is not None and available + 1e-9 < state.cash:
+            # Bot lancé : son capital configuré est ignoré, ce sont ses liquidités qui doivent être là.
+            print(f"Attention : liquidités du bot ({state.cash:,.2f} {cfg.quote}) supérieures au disponible "
+                  f"({available:,.2f})")
     else:
         print("Pas de clés API : seules les données publiques ont été vérifiées (suffisant pour le papier).")
     return 0
@@ -449,14 +455,21 @@ def cmd_reset_halt(args) -> int:
 
 
 def _reset_halt(cfg: Config, args) -> int:
-    import os
-
     from .state import StateStore
 
     store = StateStore(cfg.state_dir)
     if not store.exists():
         print(f"Aucun état dans {cfg.state_dir} : le bot n'a pas encore tourné.")
         return 1
+    # Verrou du bot, comme pendant un passage : sinon l'un des deux écrase ce
+    # que l'autre vient d'enregistrer (stop exécuté, ordre retrouvé...).
+    with store.lock():
+        return _reset_halt_locked(cfg, args, store)
+
+
+def _reset_halt_locked(cfg: Config, args, store) -> int:
+    import os
+
     s = store.load()
     if s.pending and not args.clear_pending:
         p = s.pending
@@ -466,9 +479,7 @@ def _reset_halt(cfg: Config, args) -> int:
         print("Si vous avez vérifié vous-même l'historique des ordres : reset-halt --clear-pending, après avoir "
               "corrigé cash et qty dans state.json si l'ordre a été exécuté.")
         return 1
-    if args.clear_pending and s.pending:
-        print(f"Ordre en suspens oublié : {s.pending.get('client_id')}")
-        s.pending = None
+    changed = False
     if args.rebase:
         if cfg.mode != "live":
             print("--rebase ne sert qu'en mode réel.")
@@ -478,11 +489,37 @@ def _reset_halt(cfg: Config, args) -> int:
         ex = cfg.exchange
         exchange = make_exchange(ex.id, os.environ.get(ex.api_key_env), os.environ.get(ex.api_secret_env),
                                  ex.sandbox, ex.options)
+        from .checks import stop_error
+
+        moved = stop_error(exchange, s, ex.symbol)
+        if moved:
+            # Le solde a déjà bougé, pas encore qty : la mesure serait fausse.
+            print(f"{moved[0].upper()}{moved[1:]}. Lancez d'abord un passage (run --once, ou portfolio run "
+                  "--once pour un portefeuille) : il l'enregistre. Relancez ensuite reset-halt --rebase.")
+            print("Rien n'a été modifié" + (" : le bot reste arrêté." if s.halted else "."))
+            return 1
         total = float((exchange.fetch_balance().get("total") or {}).get(cfg.base) or 0.0)
+        if total < s.qty - max(s.qty * 0.005, 1e-12):  # même tolérance que le contrôle du compte
+            # --rebase ne compte que l'actif ajouté à la main : il ne peut pas
+            # retirer au bot une crypto qui a quitté le compte.
+            print(f"Le compte détient {total:.8f} {cfg.base}, moins que les {s.qty:.8f} du bot : --rebase ne sert "
+                  "qu'après un ajout de crypto à la main. Après un retrait ou une vente de la crypto du bot, "
+                  "corrigez qty dans state.json (et cash si elle a été vendue), comme l'indique le message "
+                  "d'arrêt, puis relancez reset-halt.")
+            print("Rien n'a été modifié" + (" : le bot reste arrêté." if s.halted else "."))
+            return 1
         s.outside_base = max(0.0, total - s.qty)
+        changed = True
         print(f"{cfg.base} détenus hors du bot : {s.outside_base:.8f} (solde {total:.8f}, bot {s.qty:.8f})")
+    # Après --rebase, qui peut encore tout refuser : l'oubli n'est annoncé
+    # que s'il sera enregistré.
+    if args.clear_pending and s.pending:
+        print(f"Ordre en suspens oublié : {s.pending.get('client_id')}")
+        s.pending = None
+        changed = True
     if not s.halted:
-        store.save(s)
+        if changed:
+            store.save(s)
         print("Le bot n'est pas arrêté.")
         return 0
     print(f"Arrêt levé (motif : {s.halt_reason}).")
@@ -525,7 +562,11 @@ def cmd_portfolio(args) -> int:
         bot = next((b for b in pcfg.bots if b.exchange.symbol.upper() == wanted), None)
         if bot is None:
             raise ValueError(f"--symbol : un des bots du portefeuille ({', '.join(b.exchange.symbol for b in pcfg.bots)})")
-        return _reset_halt(bot, args)
+        from .state import file_lock
+
+        # Verrou du portefeuille (le même que Portfolio.lock), puis celui du bot.
+        with file_lock(pcfg.state_dir / "portefeuille.lock", f"le portefeuille {pcfg.state_dir}"):
+            return _reset_halt(bot, args)
 
     from .portfolio import build_portfolio, summary_text
 
