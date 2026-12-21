@@ -295,4 +295,7 @@ def test_report_page(tmp_path):
     assert "plus cotée à la date de départ" in page and "†" in page
     assert U.EQUAL_WEIGHT in page and "sans jamais rééquilibrer" in page
     assert "achète les mêmes cryptos et les garde" not in page  # ancien libellé du panier revu chaque mois
+    stats = U.basket_stats(res)
+    behind = int(stats[cfg.strategies[0].label]["cagr"] < stats[U.BUY_HOLD]["cagr"])
+    assert re.search(rf"que l'achat-conservation pour {behind} départ sur\s+1\.", page)
     assert not re.search(r"\bnan\b", page, re.IGNORECASE)  # aucune valeur manquante affichée

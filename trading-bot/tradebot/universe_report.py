@@ -187,6 +187,8 @@ def render_universe(results: list[VintageResult], cfg: UniverseConfig) -> str:
     cost = cfg.costs.fee_rate + cfg.costs.slippage
     sections = "".join(_charts(r, cfg, colors) for r in results)
     coins = "".join(_coin_table(r, cfg) for r in results)
+    stats = [basket_stats(r) for r in results]
+    behind = sum(s[main]["cagr"] < s[BUY_HOLD]["cagr"] for s in stats)
     return f"""<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Au-delà du bitcoin : test sans biais du survivant</title><style>{CSS}{EXTRA_CSS}</style></head>
@@ -217,7 +219,8 @@ la stratégie, après sa période de chauffe).</p>
 <h2>À savoir</h2>
 <ul class="facts">
 <li>Le bot ne cherche pas à gagner plus que l'achat-conservation dans un marché qui monte : il sort quand la tendance casse.
-Son intérêt se lit surtout dans la perte maximale, beaucoup plus faible.</li>
+Ici, son panier rapporte moins par an que l'achat-conservation pour {behind} départ{'s' if behind > 1 else ''} sur
+{len(results)}. Son intérêt se lit surtout dans la perte maximale, beaucoup plus faible.</li>
 <li>Univers choisi par une règle fixe : les paires en USDT les plus échangées sur Binance le mois précédent (volume en USDT),
 hors stablecoins, devises, jetons à effet de levier et jetons « enveloppés ».</li>
 <li>Une crypto quitte le test à sa dernière cotation avant une interruption de plus de {cfg.max_gap_days} jours : on la
