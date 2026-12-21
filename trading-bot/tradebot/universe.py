@@ -8,10 +8,9 @@ connaît aujourd'hui gonfle les résultats : c'est le biais du survivant.
 Ici, l'univers est choisi par une règle mécanique, sans le recul : à chaque
 date de départ (un premier du mois ; le 1er janvier dans univers.yaml), les
 `size` paires en USDT les plus échangées sur Binance pendant le mois
-précédent (volume en USDT), hors
-stablecoins, devises, jetons à effet de levier et jetons « enveloppés ». Les
-perdantes restent dans le test : retirées de la cote, renommées, suspendues ou
-effondrées (Terra/LUNA, FTX/FTT...).
+précédent (volume en USDT), hors stablecoins, devises, jetons à effet de
+levier et jetons « enveloppés ». Les perdantes restent dans le test : retirées
+de la cote, renommées, suspendues ou effondrées (Terra/LUNA, FTX/FTT...).
 
 Règles, fixées avant de regarder les résultats :
 
@@ -284,9 +283,9 @@ def selection_rules(cfg: UniverseConfig) -> dict[str, Any]:
 
 # Un choix enregistré sans ses règles (univers.json d'avant leur
 # enregistrement) a été fait avec les règles par défaut : 20 paires en USDT,
-# liste d'exclusion DEFAULT_EXCLUDE (inchangée depuis). Ce sont celles de
-# univers.yaml, qui n'a pas de clé « exclude » : un tel fichier reste valable
-# sans nouveau téléchargement.
+# liste d'exclusion DEFAULT_EXCLUDE (inchangée depuis la création du test).
+# Ce sont celles de univers.yaml, qui n'a pas de clé « exclude » : un tel
+# fichier reste valable sans nouveau téléchargement.
 LEGACY_RULES: dict[str, Any] = {"size": 20, "quote": "USDT", "exclude": sorted(set(DEFAULT_EXCLUDE))}
 
 
