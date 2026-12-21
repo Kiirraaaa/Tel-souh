@@ -42,6 +42,8 @@ def _tiles(results: list[VintageResult], cfg: UniverseConfig) -> str:
     n = sum(b["n"] for b in boards)
     smaller = sum(b["smaller_drawdown"] for b in boards)
     better = sum(b["better_sharpe"] for b in boards)
+    # Une même crypto revient d'un départ à l'autre : on compte des cas.
+    coins = len({sym for b in boards for sym in b["symbols"]})
     delisted = {c.symbol for r in results for c in r.tested() if c.delisted}
     return (
         "<div class='tiles'>"
@@ -52,8 +54,9 @@ def _tiles(results: list[VintageResult], cfg: UniverseConfig) -> str:
         f"<div class='tile'><div class='k'>Perte maximale du panier</div>"
         f"<div class='v'>{_range([s[main]['max_drawdown'] for s in stats])}</div>"
         f"<div class='d'>achat-conservation : {_range([s[BUY_HOLD]['max_drawdown'] for s in stats])}</div></div>"
-        f"<div class='tile'><div class='k'>Cryptos où la perte maximale est plus faible qu'en achat-conservation</div>"
-        f"<div class='v'>{smaller} sur {n}</div><div class='d'>meilleur ratio de Sharpe : {better} sur {n}</div></div>"
+        f"<div class='tile'><div class='k'>Cas crypto × départ où la perte maximale est plus faible qu'en "
+        f"achat-conservation</div><div class='v'>{smaller} sur {n}</div><div class='d'>{n} cas ({coins} cryptos, "
+        f"{len(results)} départs) ; meilleur ratio de Sharpe : {better} cas sur {n}</div></div>"
         f"<div class='tile'><div class='k'>Cryptos retirées de la cote ou interrompues</div>"
         f"<div class='v'>{len(delisted)}</div><div class='d'>tous départs confondus ; gardées dans le test "
         "jusqu'à leur dernier cours</div></div>"
@@ -154,8 +157,8 @@ def _strategy_table(results: list[VintageResult], cfg: UniverseConfig, colors: d
         )
     return (
         "<div class='scroll'><table><thead><tr><th>Stratégie (paniers)</th><th>Rdt/an médian</th><th>Pire rdt/an</th>"
-        "<th>Sharpe médian</th><th>Pire perte max</th><th>Cryptos : perte max plus faible qu'A-C</th>"
-        f"<th>Cryptos : meilleur Sharpe qu'A-C</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+        "<th>Sharpe médian</th><th>Pire perte max</th><th>Cas : perte max plus faible qu'A-C</th>"
+        f"<th>Cas : meilleur Sharpe qu'A-C</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
     )
 
 
@@ -190,7 +193,8 @@ gagnantes.</p>
 {sections}
 <h2>Toutes les stratégies, tous départs confondus</h2>
 <p class="intro">Les autres stratégies du labo, avec leurs réglages du labo, pour comparaison. Les deux dernières colonnes
-comptent les cryptos, une par une, sur la même période (celle de la stratégie, après sa période de chauffe).</p>
+comptent les cas crypto × départ, chacun comparé à l'achat-conservation de la même crypto sur la même période (celle de
+la stratégie, après sa période de chauffe).</p>
 {_strategy_table(results, cfg, colors)}
 <h2>Crypto par crypto</h2>
 {coins}

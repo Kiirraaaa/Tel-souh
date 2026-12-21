@@ -188,6 +188,20 @@ def test_buy_and_hold_basket_is_never_rebalanced(tmp_path):
     assert U.BUY_HOLD in text and U.EQUAL_WEIGHT in text
 
 
+def test_dashboard_counts_cases_not_cryptos(tmp_path):
+    """Une même crypto revient d'un départ à l'autre : le tableau de bord
+    compte des cas crypto × départ et dit combien de cryptos différentes."""
+    from tradebot.universe_report import render_universe
+
+    res, cfg, data = small_vintage(tmp_path)
+    chosen = [{"symbol": s, "volume": 1.0} for s in data]
+    later = U.run_vintage(pd.Timestamp("2021-03-01", tz="UTC"), chosen, cfg, data["AAAUSDT"].index[-1])
+    page = render_universe([res, later], cfg)
+    assert "Cas crypto × départ où la perte maximale" in page
+    assert "4 cas (2 cryptos, 2 départs)" in page and re.search(r"\d cas sur 4", page)
+    assert "Cryptos où la perte maximale" not in page
+
+
 def test_universe_config_rules(tmp_path):
     path = tmp_path / "u.yaml"
     path.write_text("vintages: ['2021-01-15']\nstrategies: [{name: donchian}]\n", encoding="utf-8")

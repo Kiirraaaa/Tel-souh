@@ -485,6 +485,8 @@ def scoreboard(res: VintageResult, k: int = 0) -> dict[str, Any]:
         "median_dd_buy_hold": float(np.median([b["max_drawdown"] for _, b in pairs])) if n else math.nan,
         "lost_strategy": sum(s["total_return"] < 0 for s, _ in pairs),
         "lost_buy_hold": sum(b["total_return"] < 0 for _, b in pairs),
+        "symbols": sorted(c.symbol for c in res.tested()
+                          if c.runs[k] is not None and c.runs[k].stats and c.runs[k].bh_stats),
     }
 
 
