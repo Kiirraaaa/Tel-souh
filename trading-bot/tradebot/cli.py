@@ -172,7 +172,8 @@ def cmd_backtest(args) -> int:
         res.trades.to_csv(save_csv_trades, index=False)
         print(f"\nOrdres -> {save_csv_trades}")
     if args.report:
-        from .report import render_report, write_report
+        from .lab_report import pct
+        from .report import render_report, strategy_title, write_report
 
         fills = ("au pire du prix de stop, de l'ouverture et de la clôture (un seul cours par jour)"
                  if is_close_only(df) else "au pire du prix de stop et de l'ouverture")
@@ -180,9 +181,11 @@ def cmd_backtest(args) -> int:
             "Résultats passés : ils ne garantissent rien pour l'avenir.",
             f"Décision à la clôture, exécution à l'ouverture suivante ; stops exécutés {fills}.",
         ]
+        settings = ", ".join(f"{k}={v}" for k, v in strategy.params.items())
         page = render_report(
-            f"Backtest {strategy.describe()}",
-            f"{Path(args.data).stem}, {tf}, {eq.index[0]:%Y-%m-%d} → {eq.index[-1]:%Y-%m-%d} · frais {costs.fee_rate:.2%}, glissement {costs.slippage:.2%}",
+            f"Backtest : {strategy_title(name, strategy.params)}",
+            f"{Path(args.data).stem}, bougies {tf}, du {eq.index[0]:%d/%m/%Y} au {eq.index[-1]:%d/%m/%Y} · frais "
+            f"{pct(costs.fee_rate, digits=2)} et glissement {pct(costs.slippage, digits=2)} par ordre · réglages : {settings}",
             eq, res.active_benchmark, {"Stratégie": stats, "Achat-conservation": bench}, res.trades, notes,
         )
         print(f"Rapport -> {write_report(args.report, page)}")

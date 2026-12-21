@@ -306,7 +306,7 @@ cd trading-bot
 python -m venv .venv
 source .venv/bin/activate          # Windows : .venv\Scripts\activate
 pip install -r requirements-dev.txt
-python -m pytest                   # 277 tests, sans accès réseau
+python -m pytest                   # 279 tests, sans accès réseau
 ```
 
 ## Utilisation
@@ -620,7 +620,7 @@ lab.yaml           définition du labo (bots, candidates, coûts, règles)
 univers.yaml       définition du test sans biais du survivant
 config.example.yaml, portefeuille.example.yaml   modèles de configuration
 deploy/            lancement automatique : cron, systemd, launchd, Windows
-tests/             277 tests (pytest), dont la plateforme virtuelle
+tests/             279 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir
