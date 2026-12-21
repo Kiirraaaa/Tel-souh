@@ -21,8 +21,11 @@ Règles, fixées avant de regarder les résultats :
   nom) : on la suppose vendue à ce dernier cours, hypothèse optimiste quand
   l'arrêt est brutal ;
 * panier : parts égales entre les cryptos encore cotées, revues chaque mois,
-  frais des montants déplacés inclus ; comparé au même panier en
-  achat-conservation.
+  frais des montants déplacés inclus ;
+* deux repères sans stratégie, sur les mêmes cryptos : l'achat-conservation
+  (parts égales au départ, jamais rééquilibrées ; une crypto retirée de la
+  cote est vendue une fois, à son dernier cours, puis reste en liquidités) et
+  les parts égales revues chaque mois.
 """
 
 from __future__ import annotations
@@ -349,7 +352,7 @@ class CoinResult:
 class VintageResult:
     date: pd.Timestamp
     coins: list[CoinResult]
-    baskets: dict[str, Portfolio]  # libellé -> panier (stratégies, puis achat-conservation)
+    baskets: dict[str, Portfolio]  # libellé -> panier (stratégies, puis les deux repères sans stratégie)
     end: pd.Timestamp
 
     def tested(self) -> list[CoinResult]:
@@ -357,6 +360,7 @@ class VintageResult:
 
 
 BUY_HOLD = "Achat-conservation"
+EQUAL_WEIGHT = "Parts égales sans stratégie (revues chaque mois)"
 
 
 def run_coin(symbol: str, volume: float, cfg: UniverseConfig, start: pd.Timestamp,
@@ -390,6 +394,32 @@ def run_coin(symbol: str, volume: float, cfg: UniverseConfig, start: pd.Timestam
     return CoinResult(symbol, volume, df, runs, bh, runs[0].bh_stats, delisted)
 
 
+def hold_basket(curves: dict[str, pd.Series], start: pd.Timestamp, starting_cash: float,
+                exit_cost: dict[str, float] | None = None) -> Portfolio:
+    """Achat-conservation d'un panier : le capital est partagé à parts égales
+    au départ, puis jamais rééquilibré. La part d'une courbe qui commence plus
+    tard attend en liquidités ; après la fin d'une courbe, sa part reste à sa
+    dernière valeur, moins `exit_cost` (coût proportionnel d'une seule vente,
+    pour une crypto retirée de la cote)."""
+    exit_cost = exit_cost or {}
+    curves = {k: c[c.index >= start] for k, c in curves.items()}
+    curves = {k: c for k, c in curves.items() if len(c)}
+    calendar = pd.DatetimeIndex(sorted(set().union(*(c.index for c in curves.values()))))
+    share = starting_cash / len(curves)
+    total = pd.Series(0.0, index=calendar)
+    paid = 0.0
+    for name, c in curves.items():
+        value = (c / c.iloc[0] * share).reindex(calendar).ffill().fillna(share)
+        after = calendar > c.index[-1]
+        if after.any() and exit_cost.get(name):
+            fee = float(value[~after].iloc[-1]) * exit_cost[name]
+            value[after] -= fee
+            paid += fee
+        total += value
+    weights = pd.DataFrame([pd.Series(1 / len(curves), index=list(curves), name=calendar[0])])
+    return Portfolio(total.rename("equity"), weights, paid)
+
+
 def run_vintage(date: pd.Timestamp, chosen: list[dict[str, Any]], cfg: UniverseConfig,
                 data_end: pd.Timestamp) -> VintageResult:
     coins = [run_coin(c["symbol"], c["volume"], cfg, date, data_end) for c in chosen]
@@ -405,8 +435,9 @@ def run_vintage(date: pd.Timestamp, chosen: list[dict[str, Any]], cfg: UniverseC
         baskets[cand.label] = combine(curves, date, cfg.starting_cash, trade_cost={n: cost for n in curves},
                                       fixed={n: 1.0 for n in curves}, charge_initial=False)
     curves = {c.name: c.buy_hold for c in tested}
-    baskets[BUY_HOLD] = combine(curves, date, cfg.starting_cash, trade_cost={n: cost for n in curves},
-                                fixed={n: 1.0 for n in curves}, charge_initial=False)
+    baskets[BUY_HOLD] = hold_basket(curves, date, cfg.starting_cash, {c.name: cost for c in tested if c.delisted})
+    baskets[EQUAL_WEIGHT] = combine(curves, date, cfg.starting_cash, trade_cost={n: cost for n in curves},
+                                    fixed={n: 1.0 for n in curves}, charge_initial=False)
     end = max(p.equity.index[-1] for p in baskets.values())
     return VintageResult(date, coins, baskets, end)
 
@@ -489,8 +520,10 @@ def text_summary(results: list[VintageResult], cfg: UniverseConfig) -> str:
             f"(médiane {sb['median_dd_strategy'] * 100:.0f} % contre {sb['median_dd_buy_hold'] * 100:.0f} %) ; "
             f"capital en baisse à la fin : {sb['lost_strategy']} contre {sb['lost_buy_hold']}. † : plus cotée."
         )
-        lines.append(f"{'Panier à parts égales':<34}{'Rdt/an':>9}{'Volatilité':>12}{'Sharpe':>9}{'Perte max':>11}")
-        for name, s in basket_stats(res).items():
-            lines.append(f"{name:<34}{s['cagr'] * 100:>8.1f}%{s['volatility'] * 100:>11.1f}%"
+        stats = basket_stats(res)
+        width = max(len(name) for name in stats) + 2
+        lines.append(f"{'Panier':<{width}}{'Rdt/an':>9}{'Volatilité':>12}{'Sharpe':>9}{'Perte max':>11}")
+        for name, s in stats.items():
+            lines.append(f"{name:<{width}}{s['cagr'] * 100:>8.1f}%{s['volatility'] * 100:>11.1f}%"
                          f"{s['sharpe']:>9.2f}{s['max_drawdown'] * 100:>10.1f}%")
     return "\n".join(lines)

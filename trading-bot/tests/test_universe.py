@@ -159,6 +159,35 @@ def test_each_strategy_is_compared_with_buy_and_hold_over_its_own_period(tmp_pat
     assert sb["lost_buy_hold"] == int(own["total_return"] < 0)
 
 
+def test_hold_basket_waits_in_cash_and_sells_a_delisted_coin_once():
+    idx = pd.date_range("2021-01-01", periods=6, freq="D", tz="UTC")
+    a = pd.Series([100.0, 110, 120, 130, 140, 150], index=idx)
+    b = pd.Series([50.0, 100, 25], index=idx[2:5])  # commence plus tard, retirée avant la fin
+    p = U.hold_basket({"A": a, "B": b}, idx[0], 1000.0, exit_cost={"B": 0.01})
+    # 500 sur chacune ; B attend en liquidités, puis est vendue une fois à 250 (1 % de frais).
+    assert list(p.equity) == pytest.approx([1000, 1050, 1100, 1650, 950, 997.5])
+    assert p.costs_paid == pytest.approx(2.5)
+
+
+def test_buy_and_hold_basket_is_never_rebalanced(tmp_path):
+    """« Achat-conservation » : parts égales au départ, puis plus aucun
+    échange ; le panier revu chaque mois est un autre repère, nommé à part."""
+    res, cfg, data = small_vintage(tmp_path)
+    hold, equal = res.baskets[U.BUY_HOLD], res.baskets[U.EQUAL_WEIGHT]
+    cost = cfg.costs.fee_rate + cfg.costs.slippage
+    share = cfg.starting_cash / len(res.tested())
+    expected = 0.0
+    for c in res.tested():
+        last = c.buy_hold.iloc[-1] / c.buy_hold.iloc[0] * share
+        expected += last * (1 - cost) if c.delisted else last  # une seule vente, au retrait de la cote
+    assert hold.equity.iloc[0] == pytest.approx(cfg.starting_cash)
+    assert hold.equity.iloc[-1] == pytest.approx(expected)
+    assert equal.equity.iloc[-1] != pytest.approx(expected)  # revu chaque mois : autre résultat
+    assert list(res.baskets)[-2:] == [U.BUY_HOLD, U.EQUAL_WEIGHT]
+    text = U.text_summary([res], cfg)
+    assert U.BUY_HOLD in text and U.EQUAL_WEIGHT in text
+
+
 def test_universe_config_rules(tmp_path):
     path = tmp_path / "u.yaml"
     path.write_text("vintages: ['2021-01-15']\nstrategies: [{name: donchian}]\n", encoding="utf-8")
@@ -192,4 +221,6 @@ def test_report_page(tmp_path):
     page = render_universe([res], cfg)
     assert page.startswith("<!DOCTYPE html>") and "Au-delà du bitcoin" in page
     assert "plus cotée à la date de départ" in page and "†" in page
+    assert U.EQUAL_WEIGHT in page and "sans jamais rééquilibrer" in page
+    assert "achète les mêmes cryptos et les garde" not in page  # ancien libellé du panier revu chaque mois
     assert not re.search(r"\bnan\b", page, re.IGNORECASE)  # aucune valeur manquante affichée
