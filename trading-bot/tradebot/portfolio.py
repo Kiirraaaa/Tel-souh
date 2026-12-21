@@ -37,6 +37,7 @@ import yaml
 
 from .backtest import Costs
 from .broker import OrderUncertain, build_broker, connect, stop_support, with_retry
+from .checks import capital_note
 from .config import Config, ExchangeConfig, NotifyConfig, StrategyConfig, _section
 from .live import Trader, seconds_until_next_close
 from .notify import Notifier, notify_once
@@ -492,15 +493,6 @@ def start_capitals(cfg: PortfolioConfig) -> dict[str, float]:
     return {b.exchange.symbol: start_capital(b, _saved_state(b)) for b in cfg.bots}
 
 
-def capital_note(b: Config, state: BotState, source: str) -> str | None:
-    """Avertissement si le capital de la configuration (fichier `source`)
-    n'est plus celui du démarrage du bot (portefeuille ou bot seul)."""
-    if state.initial_capital <= 0 or abs(b.capital - state.initial_capital) < 0.005:
-        return None
-    return (f"Attention : {source} indique {b.capital:,.2f} {b.quote}, mais le bot a démarré avec "
-            f"{state.initial_capital:,.2f} : un capital modifié après le démarrage est ignoré.")
-
-
 def _total_line(cfg: PortfolioConfig, total: float, start: float) -> str:
     return f"Total : {total:,.2f} {cfg.quote} (départ {start:,.2f}, {total / start - 1:+.2%})"
 
@@ -572,9 +564,9 @@ def status_lines(cfg: PortfolioConfig) -> list[str]:
         if s.halted:
             line += f", ARRÊTÉ : {s.halt_reason}"
         lines.append(line)
-        note = capital_note(b, s, cfg.path.name)
+        note = capital_note(s, b, cfg.path.name)
         if note:
-            lines.append(f"  {note}")
+            lines.append(f"  Attention : {note}.")
     if complete:
         lines.append(_total_line(cfg, total, start))
     return lines
@@ -584,7 +576,7 @@ def check_lines(cfg: PortfolioConfig, exchange, now: datetime | None = None) -> 
     """Vérifications avant de lancer le portefeuille : paires, historique, états déjà
     enregistrés, stops et, en réel, droits de la clé API et liquidités. Mêmes
     contrôles que « check » pour un bot seul (module checks)."""
-    from .checks import (capital_note, closed_candles, history_error, order_rights_error, saved_state,
+    from .checks import (closed_candles, history_error, order_rights_error, saved_state,
                          state_mismatch, unsynced_error)
 
     ok, lines = True, []
@@ -630,7 +622,7 @@ def check_lines(cfg: PortfolioConfig, exchange, now: datetime | None = None) -> 
         if b.capital < 3 * floor:
             warn = f" — part faible : un ordre minimal vaut {floor:,.2f} {b.quote}"
         lines.append(f"✓ {symbol} : stratégie {b.strategy.name}, part {b.capital:,.2f} {b.quote}{warn}")
-        changed = capital_note(state, b) if state is not None else None
+        changed = capital_note(state, b, cfg.path.name) if state is not None else None
         if changed:
             lines.append(f"⚠ {symbol} : {changed}")
     if cfg.mode == "live":

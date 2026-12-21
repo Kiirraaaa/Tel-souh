@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from .lab import (CLASS_LABELS, EARLY_END, SIM_EQUITY_TOL, SIM_PRICE_TOL, SIM_SIZE_TOL, BotResult, LabResult,
+from .lab import (CLASS_LABELS, EARLY_END, SIM_EQUITY_TOL, SIM_PRICE_TOL, SIM_SIZE_TOL, LabResult,
                   check_simulation, holdout_window)
 from .metrics import summarize
 

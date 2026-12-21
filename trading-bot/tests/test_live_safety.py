@@ -11,17 +11,16 @@ import ccxt
 import pandas as pd
 import pytest
 
-from tradebot.backtest import Costs, run_backtest
-from tradebot.broker import LiveBroker, OrderUncertain, stop_support
+from tradebot.backtest import run_backtest
+from tradebot.broker import OrderUncertain, stop_support
 from tradebot.config import Config, ExchangeConfig, StrategyConfig
-from tradebot.live import Trader, seconds_until_next_close
-from tradebot.notify import NullNotifier
+from tradebot.live import seconds_until_next_close
 from tradebot.risk import RiskLimits
 from tradebot.state import StateStore
 from tradebot.strategies import build_strategy
 
-from conftest import FakeExchange, close_time, make_candles
-from test_live import COSTS, make_trader, run_until
+from conftest import close_time, make_candles
+from test_live import COSTS, make_trader
 
 
 def market_orders(ex):

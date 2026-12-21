@@ -299,8 +299,8 @@ def test_portfolio_check_warns_that_a_new_capital_is_ignored_after_start(tmp_pat
     cfg, pf, ex, candles, warmup = portfolio_with(tmp_path, passes=5)
     ok, lines = check_lines(reload(tmp_path, "paper", **{"6000": 9000}), ex)
     assert ok  # simple avertissement
-    assert ("⚠ BTC/USD : capital 9,000.00 USD dans la configuration, mais le bot a démarré avec 6,000.00 : "
-            "la nouvelle valeur est ignorée une fois le bot lancé") in lines
+    assert ("⚠ BTC/USD : portefeuille.yaml indique 9,000.00 USD, mais le bot a démarré avec 6,000.00 : "
+            "un capital modifié après le démarrage est ignoré") in lines
     assert not any(line.startswith("⚠ ETH/USD") for line in lines)
 
 
@@ -352,11 +352,11 @@ def test_check_warns_that_a_new_capital_is_ignored_after_start(single_bot, capsy
 
     check, ex, state_dir = single_bot
     assert check(capital=2000) == 0
-    assert "Attention : capital" not in capsys.readouterr().out
+    assert "a démarré avec" not in capsys.readouterr().out
     StateStore(state_dir).init("paper", "BTC/USD", 1000.0)
     assert check(capital=2000) == 0
-    assert ("Attention : capital 2,000.00 USD dans la configuration, mais le bot a démarré avec 1,000.00"
-            in capsys.readouterr().out)
+    assert ("Attention : config.yaml indique 2,000.00 USD, mais le bot a démarré avec 1,000.00 : "
+            "un capital modifié après le démarrage est ignoré." in capsys.readouterr().out)
 
 
 def test_check_compares_a_started_bot_cash_not_its_ignored_capital(single_bot, monkeypatch, capsys):

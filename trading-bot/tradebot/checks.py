@@ -57,18 +57,19 @@ def saved_state(state_dir: str | Path) -> BotState | None:
 
 
 def state_mismatch(state: BotState, cfg) -> str | None:
-    """L'état enregistré est-il celui de ce bot (même refus que le bot lui-même) ?"""
+    """L'état enregistré est-il celui de ce bot ? (Trader.load_state refuse avec ce texte.)"""
     if state.mode != cfg.mode or state.symbol != cfg.exchange.symbol:
         return (f"L'état enregistré ({state.mode}, {state.symbol}) ne correspond pas à la configuration "
                 f"({cfg.mode}, {cfg.exchange.symbol}). Utilisez un autre state_dir.")
     return None
 
 
-def capital_note(state: BotState, cfg) -> str | None:
-    """Capital changé dans la configuration après le démarrage : sans effet."""
+def capital_note(state: BotState, cfg, source: str = "la configuration") -> str | None:
+    """Capital changé dans la configuration (le fichier `source`) après le
+    démarrage du bot : sans effet, le bot garde son capital de départ."""
     if state.initial_capital > 0 and abs(cfg.capital - state.initial_capital) >= 0.005:
-        return (f"capital {cfg.capital:,.2f} {cfg.quote} dans la configuration, mais le bot a démarré avec "
-                f"{state.initial_capital:,.2f} : la nouvelle valeur est ignorée une fois le bot lancé")
+        return (f"{source} indique {cfg.capital:,.2f} {cfg.quote}, mais le bot a démarré avec "
+                f"{state.initial_capital:,.2f} : un capital modifié après le démarrage est ignoré")
     return None
 
 

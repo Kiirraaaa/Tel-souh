@@ -110,12 +110,12 @@ class Trader:
                 msg += f" ({outside:.8f} {self.cfg.base} déjà sur le compte : le bot n'y touchera pas)"
             self.notifier.send(msg)
             return state
+        from .checks import state_mismatch  # même refus que check et portfolio check
+
         state = self.store.load()
-        if state.mode != self.cfg.mode or state.symbol != self.cfg.exchange.symbol:
-            raise RuntimeError(
-                f"L'état enregistré ({state.mode}, {state.symbol}) ne correspond pas à la configuration "
-                f"({self.cfg.mode}, {self.cfg.exchange.symbol}). Utilisez un autre state_dir."
-            )
+        problem = state_mismatch(state, self.cfg)
+        if problem:
+            raise RuntimeError(problem)
         return state
 
     def _apply(self, state: BotState, fill: Fill, reason: str, candle: str | None, price: float, **updates) -> None:
