@@ -314,6 +314,9 @@ else
       if cmp -s "$TMP/avant" "$TMP/apres"; then
         info "    Déjà programmé : rien à changer."
       else
+        if [ "$SYSTEME" = Darwin ]; then
+          info "    Si macOS demande d'autoriser le Terminal à administrer l'ordinateur, acceptez : c'est pour la crontab."
+        fi
         ecrire_crontab "$TMP/apres" || exit 1
         if [ "$RETIREES" = 0 ]; then
           info "    Programmé : un passage toutes les 15 minutes."
