@@ -3,9 +3,13 @@
 <!--
   Bot de trading sur macOS : un passage toutes les 15 minutes (launchd).
   Installer :
-    remplacer /chemin/vers/trading-bot (trois fois) ci-dessous ;
+    remplacer /chemin/vers/trading-bot par le dossier du projet, partout
+    ci-dessous (commande mkdir comprise) ;
+    mkdir -p /chemin/vers/trading-bot/state
     cp deploy/com.tradebot.plist ~/Library/LaunchAgents/
     launchctl load ~/Library/LaunchAgents/com.tradebot.plist
+  Le dossier state/ reçoit le journal launchd.log. launchd ne le crée pas :
+  sans lui, le journal est perdu et le bot peut ne jamais démarrer.
   Un passage manqué pendant la veille est lancé au réveil.
   Mode réel : ajouter TRADEBOT_CONFIRM_LIVE=oui dans EnvironmentVariables.
   Portefeuille : remplacer "run" et "config.yaml" par "portfolio", "run" et
