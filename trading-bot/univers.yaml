@@ -1,5 +1,6 @@
 # Test de robustesse sans biais du survivant :
-#   python -m tradebot universe --download   # la première fois (archive Binance)
+#   python -m tradebot universe --download   # la première fois (archive Binance),
+#                                            # et après un changement de size, quote ou exclude
 #   python -m tradebot universe              # ensuite : calcul et tableau de bord
 #
 # Règles fixées AVANT de regarder les résultats :
