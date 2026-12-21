@@ -217,3 +217,23 @@ def test_simulate_runs_with_two_candles_to_replay(tmp_path, candles_csv, restore
             "--from", "2021-11-28"]
     assert cli.main(argv) == 0
     assert "du 2021-11-28 au 2021-11-29" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- #
+# INT-5 : --start / --end hors des données : message clair, pas « float NaN ».
+
+@pytest.mark.parametrize("command", [
+    ["backtest", "--start", "2030-01-01"],
+    ["backtest", "--end", "2010-01-01"],
+    ["sweep", "--start", "2021-11-30", "--grid", "entry=55"],  # une seule bougie
+    ["walkforward", "--start", "2030-01-01", "--grid", "entry=55"],
+    ["simulate", "--start", "2030-01-01"],
+])
+def test_dates_outside_the_data_are_refused_clearly(tmp_path, candles_csv, restore_logging, capsys, command):
+    argv = [command[0], "--data", str(candles_csv), *command[1:]]
+    if command[0] == "simulate":
+        argv += ["--state-dir", str(tmp_path / "sim")]
+    assert cli.main(argv) == 1
+    err = capsys.readouterr().err
+    assert "Pas assez de bougies entre --start et --end (données du 2020-01-01 au 2021-11-30)" in err
+    assert "NaN" not in err

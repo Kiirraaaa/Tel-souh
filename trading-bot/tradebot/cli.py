@@ -77,11 +77,14 @@ def parse_grid(items: list[str] | None) -> dict[str, list[Any]]:
 def _load_data(args) -> tuple[pd.DataFrame, str]:
     from .data import gap_report
 
-    df = load_csv(args.data)
+    full = df = load_csv(args.data)
     if args.start:
         df = df[df.index >= pd.Timestamp(args.start, tz="UTC")]
     if args.end:
         df = df[df.index <= pd.Timestamp(args.end, tz="UTC")]
+    if len(df) < 2:  # sinon : « cannot convert float NaN to integer »
+        span = f"données du {full.index[0]:%Y-%m-%d} au {full.index[-1]:%Y-%m-%d}" if len(full) else "fichier vide"
+        raise ValueError(f"Pas assez de bougies entre --start et --end ({span})")
     tf = args.timeframe or infer_timeframe(df)
     # Crypto : toute bougie manquante, et les interruptions de cotation ;
     # actions et forex : plus de deux jours ouvrés d'affilée sans séance.
