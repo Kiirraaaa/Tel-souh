@@ -40,6 +40,9 @@
 #    0,05 au plus du meilleur N, et dont la pire perte maximale ne dépasse
 #    pas celle du meilleur N de plus de 5 points. Même règle entre les deux
 #    façons de partager (chacune à son N retenu), parts égales préférées.
+#    Ajouté après la première mesure : la même règle avec des parts jamais
+#    revues, comme dans le vrai portefeuille (chaque bot garde la part reçue
+#    à son lancement). C'est elle que suit portefeuille.recommande.yaml.
 # 8. Capital minimal d'un bot : l'ordre médian du bot (en part de son
 #    capital, sur les cryptos du panier retenu) doit valoir au moins 3 fois
 #    min_order_value.

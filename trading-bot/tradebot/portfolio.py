@@ -558,7 +558,9 @@ def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
         if o.action == NOT_STARTED:
             blocks.append(([f"• {o.symbol} : {NOT_STARTED} — {o.note}"], f"• {o.symbol} : {NOT_STARTED}"))
         elif o.error:
-            line = f"• {o.symbol} : {o.action} — {o.error}"
+            # Une page d'erreur HTML entière remplirait le résumé ; le texte
+            # complet part dans l'alerte du bot et dans le journal.
+            line = f"• {o.symbol} : {o.action} — {' '.join(o.error.split())[:300]}"
             blocks.append(([line] + ([f"  Dernier état connu : {_brief(b, state)}"] if state else []),
                            f"• {o.symbol} : {o.action}"))
         elif state is None:

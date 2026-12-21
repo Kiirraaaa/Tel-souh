@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
+from . import formats as fmt
 from .backtest import Fill
 from .broker import (FINAL_STATUSES, Broker, OrderNotFilled, OrderUncertain, StopExecuted, StopGone, StopRef,
                      is_rejection, new_client_id)
@@ -39,7 +40,7 @@ from .notify import Notifier
 from .risk import cap_order, drawdown, plan_rebalance
 from .state import BotState, StateStore
 from .strategies.base import Context, Strategy
-from .summary import bot_text, event_line, stop_level, worst_drawdown
+from .summary import bot_text, event_line, plain_reason, stop_level, worst_drawdown
 from .timeframes import timeframe_ms
 
 log = logging.getLogger("tradebot")
@@ -116,9 +117,9 @@ class Trader:
             outside = 0.0 if self.broker.paper else self.broker.base_total()
             state = self.store.init(self.cfg.mode, self.cfg.exchange.symbol, self.cfg.capital, outside_base=outside)
             msg = (f"Bot initialisé en mode {self.cfg.mode} sur {self.cfg.exchange.symbol} "
-                   f"avec {self.cfg.capital:,.2f} {self.cfg.quote}")
+                   f"avec {fmt.money(self.cfg.capital, self.cfg.quote)}")
             if outside > 0:
-                msg += f" ({outside:.8f} {self.cfg.base} déjà sur le compte : le bot n'y touchera pas)"
+                msg += f" ({fmt.quantity(outside, self.cfg.base)} déjà sur le compte : le bot n'y touchera pas)"
             self.notifier.send(msg)
             return state
         from .checks import state_mismatch  # même refus que check et portfolio check
@@ -180,8 +181,9 @@ class Trader:
                                        self.cfg.quote))
         verb = "Achat" if fill.side == "buy" else "Vente"
         self.notifier.send(
-            f"{self.tag} {verb} {fill.qty:.6f} {self.cfg.base} à {fill.price:,.2f} "
-            f"({fill.value:,.2f} {self.cfg.quote}, frais {fill.fee:.2f}) — {reason}"
+            f"{self.tag} {verb} {fmt.quantity(fill.qty, self.cfg.base)} à {fmt.price(fill.price, self.cfg.quote)} "
+            f"({fmt.money(fill.value, self.cfg.quote)}, frais {fmt.money(fill.fee, self.cfg.quote)}) — "
+            f"{plain_reason(reason)}"
         )
 
     def _halt(self, state: BotState, reason: str) -> None:
@@ -301,6 +303,8 @@ class Trader:
             self._protect(state, price)
             state.last_candle = candle
             state.last_price = price
+            # La « pire » baisse se mesure aussi à l'arrêt, position encore ouverte.
+            self._track_drawdown(state, drawdown(state.equity(price), state.peak_equity))
             self.store.save(state)
             report.action = "arrêté"
             report.equity = state.equity(price)
@@ -316,6 +320,7 @@ class Trader:
         # son stop reste posé chez la plateforme.
         anomaly, state.outside_base = self.broker.reconcile(state.qty, state.outside_base, self._dust_qty(price))
         if anomaly:
+            state.last_price = price  # résumé et « status » : le prix du jour, pas celui de la veille
             self._halt(state, anomaly)
             report.action = "arrêté"
             report.equity = state.equity(price)
@@ -335,6 +340,7 @@ class Trader:
                 desired = state.stop_price if state.qty > 0 else None
                 loss = f"{dd * 100:.1f}".replace(".", ",")
                 limit = f"{self.limits.max_drawdown_halt * 100:.0f}"
+                state.last_price = price
                 self._halt(state, f"perte de {loss} % depuis le sommet (limite {limit} %)")
                 report.action = "arrêté"
                 report.equity = state.equity(price)
@@ -600,8 +606,8 @@ class Trader:
                 return
             if state.halted:
                 self.notifier.send(
-                    f"{self.tag} Le prix est passé sous le stop {state.stop_price:,.2f}, mais le bot est arrêté et "
-                    "ne vend pas tout seul : vendez à la main si nécessaire.", logging.ERROR)
+                    f"{self.tag} Le prix est passé sous le stop {fmt.price(state.stop_price, self.cfg.quote)}, "
+                    "mais le bot est arrêté et ne vend pas tout seul : vendez à la main si nécessaire.", logging.ERROR)
                 return
             if self._order(state, "sell", state.qty, "stop déclenché", candle, price, now) is None:
                 return

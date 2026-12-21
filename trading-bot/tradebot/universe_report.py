@@ -8,9 +8,9 @@ from datetime import datetime, timezone
 import numpy as np
 
 from .lab_report import CSS, JS, SERIES, esc, line_chart, money, num, pct
-from .universe import (BUY_HOLD, DRAWDOWN_TOLERANCE, EQUAL_SHARES, EQUAL_WEIGHT, MONTHS, ORDER_MARGIN,
-                       SHARPE_TOLERANCE, WEIGHTINGS, SizeStudy, UniverseConfig, VintageResult, basket_stats,
-                       diversification, halt_text, ignored_text, scoreboard, weighting_label)
+from .universe import (BUY_HOLD, DRAWDOWN_TOLERANCE, EQUAL_SHARES, EQUAL_WEIGHT, KEPT_SHARES, MONTHS, ORDER_MARGIN,
+                       SHARPE_TOLERANCE, SIZE_BASKETS, WEIGHTINGS, SizeStudy, UniverseConfig, VintageResult, basket_stats,
+                       diversification, halt_text, ignored_text, kept_text, scoreboard, weighting_label)
 
 # Paniers sans stratégie, montrés comme repères après ceux des stratégies.
 REFERENCES = (BUY_HOLD, EQUAL_WEIGHT)
@@ -198,13 +198,17 @@ def _tested(study: SizeStudy, n: int) -> str:
 def _size_summary(study: SizeStudy, cfg: UniverseConfig) -> str:
     rows = []
     c = study.choice
-    for name in (*WEIGHTINGS, BUY_HOLD):
-        title = f"Le bot, {weighting_label(name, cfg).lower()}" if name in WEIGHTINGS else f"{name} (repère)"
+    for name in SIZE_BASKETS:
+        title = f"{name} (repère)" if name == BUY_HOLD else f"Le bot, {weighting_label(name, cfg).lower()}"
+        if name == KEPT_SHARES:
+            title += " (comme le vrai portefeuille)"
         rows.append(f"<tr class='grp'><th colspan='9'>{esc(title)}</th></tr>")
         for n in study.sizes:
             a = study.summary(name, n)
-            pick = name == c.weighting and n == c.size
-            mark = (" ✓" if pick else "") + (" ★" if name in WEIGHTINGS and n == c.best[name] else "")
+            kept = name == KEPT_SHARES and study.kept is not None
+            pick = (name == c.weighting and n == c.size) or (kept and n == study.kept[1])
+            best = (name in WEIGHTINGS and n == c.best[name]) or (kept and n == study.kept[0])
+            mark = (" ✓" if pick else "") + (" ★" if best else "")
             cls = " class='pick'" if pick else ""
             rows.append(
                 f"<tr{cls}><th scope='row'>N = {n}{mark}</th><td>{_tested(study, n)}</td>"
@@ -229,8 +233,8 @@ def _size_detail(study: SizeStudy, cfg: UniverseConfig) -> str:
         ("sharpe", "Ratio de Sharpe", num, min),
     ):
         rows = []
-        for name in (*WEIGHTINGS, BUY_HOLD):
-            label = weighting_label(name, cfg) if name in WEIGHTINGS else name
+        for name in SIZE_BASKETS:
+            label = weighting_label(name, cfg)
             rows.append(f"<tr class='grp'><th colspan='{len(years) + 3}'>{esc(label)}</th></tr>")
             for n in study.sizes:
                 vals = [s[key] for s in study.stats[(name, n)]]
@@ -249,6 +253,7 @@ def _size_section(study: SizeStudy, cfg: UniverseConfig) -> str:
     chosen = study.summary(c.weighting, c.size)
     answer, why = diversification(study)
     halts = halt_text(study)
+    kept = kept_text(study)
     one, two = (study.leaders(k) if k in study.sizes else None for k in (1, 2))
     leaders = ""
     if one and two:
@@ -276,7 +281,8 @@ deux fois plus agitée reçoit une part deux fois plus petite). Repère : l'acha
 <div class="tiles">
 <div class="tile"><div class="k">Nombre de cryptos retenu (règle fixée d'avance)</div><div class="v">{c.size}</div>
 <div class="d">{esc(weighting_label(c.weighting, cfg).lower())} ; Sharpe médian {num(chosen['median_sharpe'])},
-pire perte maximale {pct(chosen['worst_dd'])}, pire rendement {pct(chosen['worst_cagr'], signed=True)} par an</div>
+pire perte maximale {pct(chosen['worst_dd'])}, pire rendement {pct(chosen['worst_cagr'], signed=True)} par an.
+{f"Avec des parts jamais revues, comme le vrai portefeuille : <strong>{study.kept[1]}</strong>." if study.kept else ""}</div>
 </div>
 <div class="tile"><div class="k">Diversifier au-delà du bitcoin et de l'ether a-t-il aidé ?</div>
 <div class="v">{answer}</div><div class="d">{esc(why[:1].upper() + why[1:])}</div></div>
@@ -289,8 +295,7 @@ la pire perte maximale ne dépasse pas celle du meilleur de plus de {DRAWDOWN_TO
 entre les deux façons de partager, parts égales préférées. ✓ : retenu ; ★ : meilleur Sharpe médian.</p>
 {_size_detail(study, cfg)}
 <ul class="facts">
-<li>Le test remet les parts à niveau chaque mois. Dans le portefeuille de bots réel, chaque bot garde la part reçue
-à son lancement : sans révision, les parts dérivent avec les gains et les pertes de chaque bot.</li>
+{f"<li><strong>{esc(kept)}</strong></li>" if kept else ""}
 <li>À l'inverse de la volatilité, les parts suivent l'agitation du cours de chaque crypto, pas celle du bot : un bot
 souvent en liquidités paraît peu risqué, et recevrait trop de capital (constat du labo).</li>
 <li>Médianes et pires cas sur {len(study.dates)} départs seulement, qui se chevauchent (le premier départ contient

@@ -97,6 +97,35 @@ def test_full_size_basket_is_the_existing_bot_basket(tmp_path):
         assert np.isfinite(baskets[U.INVERSE_VOL].equity).all()
 
 
+def test_shares_never_reviewed_like_the_real_portfolio(tmp_path):
+    """« Parts jamais revues » : chaque bot part avec la même somme et la
+    garde ; le total est la somme des bots, sans aucun frais de révision."""
+    results, cfg, _ = vintages(tmp_path)
+    res = results[0]
+    kept = U.size_baskets(res, 1, cfg)[U.KEPT_SHARES]
+    alone = U.size_baskets(res, 1, cfg)[U.EQUAL_SHARES]
+    pd.testing.assert_series_equal(kept.equity, alone.equity, check_freq=False)  # une crypto : rien à revoir
+    coins = U.top_coins(res, 20)
+    total = U.size_baskets(res, 20, cfg)[U.KEPT_SHARES].equity
+    share, day = cfg.starting_cash / len(coins), res.date + pd.Timedelta(days=120)
+    assert total[day] == pytest.approx(sum(
+        share * c.runs[0].equity[day] / c.runs[0].equity[c.runs[0].equity.index >= res.date].iloc[0] for c in coins))
+
+
+def test_the_same_rule_is_applied_to_shares_never_reviewed():
+    stats = {(w, n): [{"cagr": 0.1, "sharpe": s, "max_drawdown": 0.3} for s in sharpes]
+             for w in U.SIZE_BASKETS for n, sharpes in {1: [0.4, 0.6], 2: [0.60, 0.76], 3: [0.62, 0.78]}.items()}
+    dates = [pd.Timestamp(f"{y}-01-01", tz="UTC") for y in (2021, 2022)]
+    study = U.SizeStudy([1, 2, 3], dates, stats, {}, None, None,
+                        kept=U.pick([(n, U.spread(stats[(U.KEPT_SHARES, n)])) for n in (1, 2, 3)]))
+    assert study.kept == (3, 2)
+    text = U.kept_text(study)
+    assert "la même règle retient N = 2 (Sharpe médian 0,68, contre 0,70 au mieux avec 3 cryptos" in text
+    assert "à 2 départs sur 2" in text and "Mesure ajoutée après la première" in text
+    study.kept = None
+    assert U.kept_text(study) == ""
+
+
 def test_study_inverse_volatility_basket_is_weighted_by_the_coin_price(tmp_path):
     """Dans l'étude, la pondération inverse suit la volatilité du cours de
     chaque crypto sur inverse_vol_days jours, pas celle de la courbe du bot."""
@@ -195,15 +224,17 @@ def test_study_section_in_text_and_dashboard(tmp_path):
 
     results, cfg, _ = vintages(tmp_path)
     study = U.size_study(results, cfg)
-    assert study.sizes == [1, 2, 3] and [len(v) for v in study.stats.values()] == [2] * 9
+    assert study.sizes == [1, 2, 3] and [len(v) for v in study.stats.values()] == [2] * 12
     assert study.leaders(1) == ["AAA"] and study.leaders(2) is None  # CCC absente : un seul cours pour N = 2
     assert study.choice.size in (1, 2, 3) and study.choice.weighting in U.WEIGHTINGS
     text = U.text_summary(results, cfg, study)
     assert "Combien de cryptos ?" in text and "Règle fixée d'avance" in text
     assert "Diversifier a-t-il aidé ?" in text and "Inverse de la volatilité (30 jours)" in text
     assert "2021 " in text and "USD par bot" in text
+    assert U.KEPT_SHARES in text and U.kept_text(study) in text
     page = render_universe(results, cfg, study)
     assert "<h2>Combien de cryptos ?</h2>" in page and "class='pick'" in page
+    assert "parts jamais revues (comme le vrai portefeuille)" in page and "la même règle retient N = " in page
     assert "Départ par départ : rendement, perte maximale, Sharpe" in page
     assert not re.search(r"\bnan\b", page, re.IGNORECASE)
     # Sans basket_sizes, rien ne change.
@@ -343,25 +374,25 @@ def test_rank_command_lists_the_coming_universe(monkeypatch, tmp_path, capsys):
 
 
 def test_recommended_portfolio_file_is_a_valid_paper_portfolio():
-    """portefeuille.recommande.yaml : le portefeuille de l'étude, en papier,
-    lisible par « portfolio » ; le bot de l'étude (réglages, coûts) ; parts
-    égales, chacune au-dessus du minimum calculé."""
+    """portefeuille.recommande.yaml : bitcoin et ether (parts jamais revues,
+    comme le vrai portefeuille), en papier, lisible par « portfolio » ; le bot
+    de l'étude (réglages, coûts) ; parts égales, au-dessus du minimum calculé."""
     from tradebot.portfolio import load_portfolio
 
     path = ROOT / "portefeuille.recommande.yaml"
     cfg = load_portfolio(path)
     assert cfg.mode == "paper" and cfg.exchange.id == "kraken" and cfg.quote == "USD"
-    assert [b.exchange.symbol for b in cfg.bots] == ["BTC/USD", "ETH/USD", "SOL/USD"]
+    assert [b.exchange.symbol for b in cfg.bots] == ["BTC/USD", "ETH/USD"]
     assert len({b.capital for b in cfg.bots}) == 1  # parts égales
     study = U.load_universe_config(ROOT / "univers.yaml")
     bot = study.strategies[0]
     for b in cfg.bots:
         assert (b.strategy.name, b.strategy.params) == (bot.name, bot.params)
         assert b.costs == study.costs and b.risk.min_order_value == study.limits.min_order_value
-        # Ordre médian de l'étude : 76 % de la part, au moins 3 fois l'ordre minimal.
-        assert b.capital * 0.76 >= U.ORDER_MARGIN * b.risk.min_order_value
+        # Ordre médian de l'étude : 83 % de la part, au moins 3 fois l'ordre minimal.
+        assert b.capital * 0.83 >= U.ORDER_MARGIN * b.risk.min_order_value
         assert b.capital >= 40
     text = path.read_text(encoding="utf-8")
     assert "Revoir la liste chaque 1er janvier" in text and "universe --rank" in text
     assert "portfolio check" in text and "mode: paper" in text
-    assert "Coupe-circuit" in text and "reset-halt" in text  # arrêt du vrai bot, absent du test
+    assert "coupe-circuit" in text and "reset-halt" in text  # arrêt du vrai bot, absent du test

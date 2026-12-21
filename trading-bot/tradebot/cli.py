@@ -778,6 +778,10 @@ def load_env_files(config: str | None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Sortie redirigée sous Windows (cp1252) : « ✓ », « − » ou l'espace fine
+    # n'y existent pas ; un « ? » vaut mieux qu'une commande en erreur.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
     if args.command not in ("run",):
         setup_logging(verbose=args.verbose)

@@ -1,8 +1,8 @@
 # Démarrer en papier en 15 minutes
 
 Le mode **papier** lit les vrais prix de Kraken et simule les ordres :
-aucun argent en jeu, aucune clé API. Le but : laisser le bot tourner seul
-un à deux mois, puis juger sur pièces.
+aucun argent en jeu, aucune clé API. Le but : un à deux mois sans accroc.
+C'est trop court pour savoir s'il gagne (environ 3 allers-retours par an).
 
 > **Encore plus simple** : connectez votre ordinateur à l'application
 > Claude (application Claude pour ordinateur : Réglages, Claude Code,
@@ -22,6 +22,9 @@ un à deux mois, puis juger sur pièces.
 `ADRESSE-DU-DEPOT` : l'adresse donnée par le bouton vert « Code ». Avec
 le ZIP, décompressez-le dans votre dossier personnel et remplacez les
 lignes `git clone` et `cd bot…` par un `cd` vers son dossier `trading-bot`.
+Si la page GitHub ne montre pas de dossier `trading-bot`, choisissez-y
+d'abord la branche `claude/great-ptolemy-4ig61b` et, avec git, ajoutez
+`-b claude/great-ptolemy-4ig61b` après `git clone`.
 
 **macOS, Linux, Raspberry Pi**, dans le Terminal :
 
@@ -51,9 +54,9 @@ la connexion à Kraken. Puis il demande « Programmer un passage toutes les
 
 Options (sous Windows : `-Portefeuille`, `-Desinstaller`) :
 
-* `--portefeuille` : trois bots, bitcoin, ether et solana (400 USD fictifs
-  chacun), au lieu du bitcoin seul. Fichier `portefeuille.yaml`, commandes
-  `portfolio status`, `portfolio check`…, dossier `state-portefeuille`
+* `--portefeuille` : deux bots, bitcoin et ether (500 USD fictifs chacun),
+  au lieu du bitcoin seul ; dans les tests, l'ether a aidé à chaque départ.
+  Fichier `portefeuille.yaml`, dossier `state-portefeuille`
   ([détails](README.md#7-plusieurs-cryptos--le-portefeuille-de-bots)).
 * `--desinstaller` : retirer le passage programmé.
 
@@ -62,15 +65,30 @@ verrouillé compris).
 
 ## Vérifier que ça tourne
 
+Attendez le premier passage (15 minutes au plus), puis :
+
 ```bash
 .venv/bin/python -m tradebot status --config config.yaml
-tail -n 20 state/bot.log     # journal du bot
-tail -n 20 state/cron.log    # sortie de chaque passage
-cat state/trades.csv         # ordres simulés
+tail -n 20 state/bot.log
+tail -n 20 state/cron.log
+cat state/trades.csv
 ```
 
+Dans l'ordre : l'état, le journal du bot, la sortie de chaque passage et les
+ordres simulés (`trades.csv` n'existe qu'après le premier ordre).
+
+Avec `--portefeuille` :
+
+```bash
+.venv/bin/python -m tradebot portfolio status --config portefeuille.yaml
+tail -n 20 state-portefeuille/portefeuille.log
+```
+
+`trades.csv` et `equity.csv` sont alors dans un dossier par crypto
+(`state-portefeuille/btc-usd/`, `state-portefeuille/eth-usd/`).
+
 Sous Windows : `.venv\Scripts\python.exe` au lieu de `.venv/bin/python`,
-et `Get-Content state\bot.log -Tail 20`.
+et `Get-Content state\bot.log -Tail 20 -Encoding UTF8` (pas de `cron.log`).
 
 Le bot passe toutes les 15 minutes mais n'agit qu'une fois par jour, à la
 clôture de la bougie journalière (minuit UTC). Des semaines sans ordre sont
@@ -88,9 +106,11 @@ normales : la stratégie attend une cassure (voir le
 4. Dans le dossier `trading-bot` :
    ```bash
    cp .env.example .env
-   chmod 600 .env    # lisible par vous seul (pas sous Windows)
-   nano .env         # Windows : notepad .env
+   chmod 600 .env
+   nano .env
    ```
+   (`chmod` : fichier lisible par vous seul. Sous Windows, pas de `chmod`, et
+   `notepad .env` au lieu de `nano .env`.)
    Remplissez `TELEGRAM_BOT_TOKEN=` (le jeton) et `TELEGRAM_CHAT_ID=`
    (l'identifiant). Ne mettez aucune clé API pour le papier.
 5. Dans `config.yaml` (ou `portefeuille.yaml`), section `notify` :
@@ -101,11 +121,11 @@ normales : la stratégie attend une cassure (voir le
    ```
 
 Le résumé arrive juste après minuit UTC : position, stop, gain ou perte, et
-le prix du prochain achat ou de la prochaine vente
-([exemple](README.md#le-résumé-quotidien-telegram-facultatif)). Si un
-message contient une commande `python -m tradebot …`, lancez-la depuis le
-dossier `trading-bot` avec `.venv/bin/python` à la place de `python`. Un
-message qui échoue est signalé dans `state/bot.log`.
+le prix qui déclencherait le prochain achat ou la sortie
+([exemple](README.md#le-résumé-quotidien-telegram-facultatif)). Quand un
+message ou le README donne une commande `python -m tradebot …`, lancez-la
+depuis le dossier `trading-bot` avec `.venv/bin/python` à la place de
+`python`. Un message qui échoue est signalé dans `state/bot.log`.
 
 ## Pendant un à deux mois de papier
 
@@ -113,18 +133,25 @@ message qui échoue est signalé dans `state/bot.log`.
   `state/cron.log` ne montrent rien d'inquiétant.
 * **Le bot passe chaque jour** : `status` montre la bougie d'hier comme
   « Dernière bougie traitée ».
-* **Un stop après chaque achat** : `status` affiche la ligne « Stop ».
+* **Au moins un achat, et son stop** (`status` : ligne « Stop »). Avec le
+  bitcoin seul, un tiers des périodes de deux mois n'en ont pas : prolongez.
 * **Les ordres sont ceux du backtest** : rejouez le vrai bot sur la même
   période et comparez `state-verif/trades.csv` à `state/trades.csv`,
   colonnes `candle` (même bougie) et `side` (même sens). Pour `--from`, la
-  date de la 1ʳᵉ bougie de votre bot (2ᵉ ligne de `state/equity.csv`) :
+  date de la 1ʳᵉ bougie de votre bot (colonne `candle`,
+  2ᵉ ligne de `state/equity.csv`). Un ordre de la nuit dernière n'apparaît
+  dans le rejeu que le lendemain :
   ```bash
-  .venv/bin/python -m tradebot download --source ccxt \
-      --symbol BTC/USD --out data/kraken-BTCUSD-1d.csv
-  .venv/bin/python -m tradebot simulate --config config.yaml \
-      --data data/kraken-BTCUSD-1d.csv --from AAAA-MM-JJ \
-      --state-dir state-verif
+  .venv/bin/python -m tradebot download --source ccxt --symbol BTC/USD --out data/kraken-BTCUSD-1d.csv
+  .venv/bin/python -m tradebot simulate --config config.yaml --data data/kraken-BTCUSD-1d.csv --from AAAA-MM-JJ --state-dir state-verif
   ```
+  Avec `--portefeuille`, une crypto à la fois :
+  ```bash
+  .venv/bin/python -m tradebot download --source ccxt --symbol ETH/USD --out data/kraken-ETHUSD-1d.csv
+  .venv/bin/python -m tradebot simulate --config config.example.yaml --capital 500 --symbol ETH/USD --data data/kraken-ETHUSD-1d.csv --from AAAA-MM-JJ --state-dir state-verif-eth
+  ```
+* Sous Windows, à la place de `grep` :
+  `Select-String -Path state\bot.log -Pattern "WARNING|ERROR"`.
 
 ## Et ensuite, le réel ?
 
@@ -132,6 +159,8 @@ Seulement si tout cela est propre. Suivez pas à pas la section
 [« 6. Passage en réel »](README.md#6-passage-en-réel) du README : une **petite somme** que vous pouvez
 perdre, une clé API **sans droit de retrait**, `state_dir: state-live`, et
 un premier jour à vérifier sur le site de Kraken que l'ordre et le stop
-apparaissent. L'installateur ne touche jamais au mode réel : avant de
-programmer la ligne réelle de `deploy/cron.txt`, retirez son passage
-papier (`--desinstaller`), qui relancerait `config.yaml` sans confirmation.
+apparaissent.
+
+**Avant d'écrire `mode: live`**, retirez le passage programmé par
+l'installateur (`--desinstaller`) : il relit la même configuration et
+pourrait passer de vrais ordres avant vos vérifications.

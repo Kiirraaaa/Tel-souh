@@ -1,9 +1,11 @@
 """Portefeuille et bot seul en marche : pannes au démarrage, nouveaux bots,
 notifications envoyées une seule fois, parts de départ."""
 
+import io
 import json
 import logging
 import re
+import sys
 import time
 from datetime import datetime, timezone
 
@@ -323,6 +325,24 @@ def test_a_portfolio_that_cannot_start_is_logged_and_reported_once(tmp_path, mon
     assert main(args) == 0
     assert len(notifier.texts("Passage rétabli")) == 1
     assert not (state / "erreur-passage.txt").exists()
+
+
+def test_a_redirected_windows_output_never_fails_a_command(tmp_path, monkeypatch, cli_env):
+    """Sortie redirigée sous Windows (cp1252) : « ✓ », « − » et l'espace fine
+    n'y existent pas. La commande réussit quand même : installer.ps1 prendrait
+    un échec de « portfolio check » pour une panne de connexion."""
+    from tradebot.cli import main
+
+    for name in ("tradebot.broker.connect", "tradebot.portfolio.connect"):
+        monkeypatch.setattr(name, lambda cfg: market_until_today())
+    path = write(tmp_path, mode="paper")
+    path.write_text(path.read_text(encoding="utf-8") + "notify: {heartbeat: true}\n", encoding="utf-8")
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252", write_through=True))
+    assert main(["portfolio", "check", "--config", str(path)]) == 0
+    assert main(["portfolio", "run", "--config", str(path), "--once"]) == 0
+    out = raw.getvalue().decode("cp1252")
+    assert "? BTC/USD : stratégie" in out and "Portefeuille de 2 bots" in out
 
 
 def test_a_bot_waiting_for_its_cash_makes_the_cron_pass_exit_with_2(tmp_path, monkeypatch, capsys, cli_env):

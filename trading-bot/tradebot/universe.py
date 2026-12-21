@@ -600,10 +600,18 @@ def basket_stats(res: VintageResult) -> dict[str, dict[str, float]]:
 #   et dont la pire perte maximale ne dépasse pas celle du meilleur N de plus
 #   de DRAWDOWN_TOLERANCE. Même règle entre les deux pondérations (chacune à
 #   son N retenu), parts égales préférées.
+#
+# Ajouté après la première mesure : le vrai portefeuille ne remet jamais les
+# parts à niveau (chaque bot garde celle reçue à son lancement). Les mêmes
+# paniers « parts jamais revues » montrent ce que la même règle retient alors ;
+# c'est cette mesure, la plus proche du vrai bot, que suit
+# portefeuille.recommande.yaml.
 
 EQUAL_SHARES = "Parts égales"
 INVERSE_VOL = "Inverse de la volatilité"
 WEIGHTINGS = (EQUAL_SHARES, INVERSE_VOL)
+KEPT_SHARES = "Parts jamais revues"
+SIZE_BASKETS = (*WEIGHTINGS, KEPT_SHARES, BUY_HOLD)
 SHARPE_TOLERANCE = 0.05
 DRAWDOWN_TOLERANCE = 0.05
 # Un ordre typique du bot doit valoir au moins ORDER_MARGIN fois l'ordre minimal.
@@ -622,14 +630,15 @@ def top_coins(res: VintageResult, n: int) -> list[CoinResult]:
 
 def size_baskets(res: VintageResult, n: int, cfg: UniverseConfig) -> dict[str, Portfolio]:
     """Les paniers des `n` premières cryptos du départ : le bot à parts
-    égales, le bot à l'inverse de la volatilité, l'achat-conservation."""
+    égales, le bot à l'inverse de la volatilité, le bot à parts jamais revues
+    (comme le vrai portefeuille), l'achat-conservation."""
     coins = top_coins(res, n)
     if not coins:
         # Aucune des `n` premières n'est encore cotée au départ (pas
         # remplacées, règle 5) : le capital reste en liquidités.
         idx = pd.date_range(res.date, res.end, freq="D")
         cash = Portfolio(pd.Series(float(cfg.starting_cash), index=idx, name="equity"), pd.DataFrame(), 0.0)
-        return {EQUAL_SHARES: cash, INVERSE_VOL: cash, BUY_HOLD: cash}
+        return {name: cash for name in SIZE_BASKETS}
     cost = cfg.costs.fee_rate + cfg.costs.slippage
     curves = {c.name: c.runs[0].equity for c in coins}
     common = dict(trade_cost={k: cost for k in curves}, charge_initial=False)
@@ -637,6 +646,8 @@ def size_baskets(res: VintageResult, n: int, cfg: UniverseConfig) -> dict[str, P
         EQUAL_SHARES: combine(curves, res.date, cfg.starting_cash, fixed={k: 1.0 for k in curves}, **common),
         INVERSE_VOL: combine(curves, res.date, cfg.starting_cash, vol_window=cfg.inverse_vol_days,
                              vol_source={c.name: c.data["close"] for c in coins}, **common),
+        KEPT_SHARES: hold_basket(curves, res.date, cfg.starting_cash,
+                                 {c.name: cost for c in coins if c.delisted}),
         BUY_HOLD: hold_basket({c.name: c.buy_hold for c in coins}, res.date, cfg.starting_cash,
                               {c.name: cost for c in coins if c.delisted}),
     }
@@ -752,6 +763,8 @@ class SizeStudy:
     # (année du départ, crypto, perte maximale).
     halts: list[tuple[str, str, float]] = field(default_factory=list)
     halt_limit: float = math.nan
+    # (meilleur N, N retenu par la même règle) avec des parts jamais revues.
+    kept: tuple[int, int] | None = None
 
     def summary(self, name: str, n: int) -> dict[str, float]:
         return spread(self.stats[(name, n)])
@@ -789,7 +802,8 @@ def size_study(results: list[VintageResult], cfg: UniverseConfig) -> SizeStudy:
     halts = [(f"{r.date:%Y}", c.name, c.runs[0].stats["max_drawdown"]) for r in results
              for c in top_coins(r, choice.size) if c.runs[0].stats.get("max_drawdown", 0.0) >= limit]
     return SizeStudy(sizes, [r.date for r in results], stats, names, choice,
-                     order_sizing(results, choice, weights, cfg), halts, limit)
+                     order_sizing(results, choice, weights, cfg), halts, limit,
+                     pick([(n, summaries[(KEPT_SHARES, n)]) for n in sizes]))
 
 
 def halt_text(study: SizeStudy) -> str:
@@ -804,6 +818,22 @@ def halt_text(study: SizeStudy) -> str:
     return (f"Coupe-circuit non simulé : dans le panier retenu, {bots} au moins {limit} % depuis "
             f"{'leur' if k > 1 else 'son'} sommet : {cases}. Le vrai bot (max_drawdown_halt) aurait alors tout "
             "vendu et se serait arrêté jusqu'à une intervention ; le test le laisse continuer.")
+
+
+def kept_text(study: SizeStudy) -> str:
+    """Ce que la même règle retient quand les parts ne sont jamais revues,
+    comme dans le vrai portefeuille de bots."""
+    if study.kept is None:
+        return ""
+    best, n = study.kept
+    a = {k: study.summary(KEPT_SHARES, k)["median_sharpe"] for k in (best, n)}
+    text = (f"Comme le vrai portefeuille, où chaque bot garde la part reçue à son lancement (parts jamais revues) : "
+            f"la même règle retient N = {n} (Sharpe médian {_fr(a[n], 2)}")
+    if best != n:
+        wins = study.wins(KEPT_SHARES, best, n)
+        text += (f", contre {_fr(a[best], 2)} au mieux avec {best} crypto{'s' if best > 1 else ''}, qui ne fait mieux "
+                 f"qu'à {wins} départ{'s' if wins > 1 else ''} sur {len(study.dates)}")
+    return text + "). Mesure ajoutée après la première ; c'est la plus proche du vrai bot."
 
 
 def diversification(study: SizeStudy) -> tuple[str, str]:
@@ -859,11 +889,11 @@ def size_text(study: SizeStudy, cfg: UniverseConfig) -> str:
     years = [f"{d:%Y}" for d in study.dates]
     lines = [f"\nCombien de cryptos ? Le bot sur les N premières du classement de chaque départ "
              f"({len(study.dates)} départs, paniers revus chaque mois)"]
-    width = max(len(weighting_label(w, cfg)) for w in (*WEIGHTINGS, BUY_HOLD)) + 2
+    width = max(len(weighting_label(w, cfg)) for w in SIZE_BASKETS) + 2
     head = (f"{'Panier':<{width}}{'N':>3}{'Testées':>9}{'Rdt/an méd.':>13}{'Pire rdt/an':>13}"
             f"{'Sharpe méd.':>13}{'Pire Sharpe':>13}{'Perte max méd.':>16}{'Pire perte max':>16}")
     lines += [head, "-" * len(head)]
-    for name in (*WEIGHTINGS, BUY_HOLD):
+    for name in SIZE_BASKETS:
         for n in study.sizes:
             a = study.summary(name, n)
             counts = [len(x) for x in study.names[n]]
@@ -873,7 +903,7 @@ def size_text(study: SizeStudy, cfg: UniverseConfig) -> str:
                          f"{a['median_sharpe']:>13.2f}{a['worst_sharpe']:>13.2f}"
                          f"{a['median_dd'] * 100:>15.1f}%{a['worst_dd'] * 100:>15.1f}%")
     lines.append("Départ par départ (rendement par an / perte max / Sharpe) :")
-    for name in (*WEIGHTINGS, BUY_HOLD):
+    for name in SIZE_BASKETS:
         for n in study.sizes:
             cells = [f"{y} {s['cagr'] * 100:+.1f}% / {s['max_drawdown'] * 100:.1f}% / {s['sharpe']:.2f}"
                      for y, s in zip(years, study.stats[(name, n)])]
@@ -884,6 +914,8 @@ def size_text(study: SizeStudy, cfg: UniverseConfig) -> str:
         f"au plus {DRAWDOWN_TOLERANCE * 100:.0f} points au-dessus ; le moins de cryptos, puis les parts égales) : "
         f"N = {c.size}, {weighting_label(c.weighting, cfg).lower()}. Meilleur Sharpe médian : "
         + ", ".join(f"N = {c.best[w]} en {weighting_label(w, cfg).lower()}" for w in WEIGHTINGS) + ".")
+    if kept := kept_text(study):
+        lines.append(kept)
     answer, why = diversification(study)
     lines.append(f"Diversifier a-t-il aidé ? {answer} : {why}")
     z = study.sizing

@@ -234,7 +234,7 @@ def test_question_avant_de_programmer(projet, reponse, programme):
     assert bool(projet.nos_lignes()) is programme
     if not programme:
         assert projet.ecritures_crontab() == 0
-        assert "Rien de programmé" in res.stdout
+        assert "Pour le faire plus tard : bash deploy/installer.sh\n" in res.stdout
 
 
 def test_sans_cron_ne_touche_pas_a_la_crontab(projet):
@@ -318,6 +318,15 @@ def test_portefeuille(projet):
     assert not (projet.dir / "config.yaml").exists()
     assert f"{projet.dir}|-m tradebot portfolio check --config portefeuille.yaml" in projet.appels()
     assert "portfolio status --config portefeuille.yaml" in res.stdout
+    # Le vrai journal d'un portefeuille (pas de bot.log par crypto).
+    assert "state-portefeuille/portefeuille.log" in res.stdout and "bot.log" not in res.stdout
+
+
+def test_portefeuille_plus_tard_garde_l_option(projet):
+    res = projet.run("--portefeuille", entree="n\n")
+    assert res.returncode == 0, _sortie(res)
+    assert "Pour le faire plus tard : bash deploy/installer.sh --portefeuille\n" in res.stdout
+    assert "installer.ps1$OptionRelance" in (DEPLOY / "installer.ps1").read_text(encoding="utf-8-sig")
 
 
 # --------------------------------------------------------------------------- #
@@ -419,7 +428,11 @@ def test_guide_demarrage_a_jour():
     from tradebot.config import NotifyConfig
 
     guide = (ROOT / "DEMARRAGE.md").read_text()
-    assert len(guide.splitlines()) <= 140
+    assert len(guide.splitlines()) <= 170
+    # Collé dans zsh (macOS), un commentaire en fin de commande devient des
+    # arguments ; dans PowerShell, « \\ » ne coupe pas une ligne.
+    for bloc in re.findall(r"```(?:bash|powershell)\n(.*?)```", guide, re.S):
+        assert "#" not in bloc and "\\\n" not in bloc, bloc
     # Réglages et variables de notification réels.
     for champ in ("telegram", "heartbeat"):
         assert champ in NotifyConfig.__dataclass_fields__ and f"{champ}: true" in guide
@@ -566,6 +579,8 @@ def test_ps1_installation_et_tache(projet):
     assert "config.yaml existe déjà : gardé tel quel." in res.stdout
     assert _taches(projet) == ["tache|Portefeuille=False|Retirer=False"]
 
+    res = _ps1(projet, "-Portefeuille", entree="n\n")
+    assert "installer.ps1 -Portefeuille" in res.stdout, _sortie(res)
     res = _ps1(projet, "-Portefeuille", entree="o\n")
     assert res.returncode == 0, _sortie(res)
     assert (projet.dir / "portefeuille.yaml").exists()

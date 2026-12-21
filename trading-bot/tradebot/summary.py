@@ -24,8 +24,15 @@ MAX_NOTES = 5
 MAX_EVENTS = 10
 
 
+def plain_reason(reason: str) -> str:
+    """Motif d'un ordre pour le téléphone. La stratégie dit « maintien » quand
+    la position continue : l'ordre ne fait alors qu'en ajuster la taille."""
+    return "ajustement de la taille de la position" if reason.startswith("maintien") else reason
+
+
 def event_line(side: str, qty: float, price: float, value: float, reason: str, base: str, quote: str) -> str:
     """Ordre ou stop exécuté pendant le passage, en une ligne."""
+    reason = plain_reason(reason)
     deal = f"{fmt.quantity(qty, base)} à {fmt.price(price, quote)} ({fmt.money(value, quote)})"
     if side == "buy":
         return f"ACHAT : {deal} — {reason}"

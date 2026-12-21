@@ -89,8 +89,9 @@ if [ "$PORTEFEUILLE" = 1 ]; then
   MODELE=portefeuille.recommande.yaml
   ETAT=state-portefeuille
   STATUT="portfolio status --config $CONFIG"
-  JOURNAL="$ETAT/portefeuille.log (et le bot.log de chaque crypto, dans $ETAT/)"
+  JOURNAL="$ETAT/portefeuille.log (tous les bots)"
   ORDRES="$ETAT/<crypto>/trades.csv"
+  OPTION=" --portefeuille"
 else
   CONFIG=config.yaml
   MODELE=config.example.yaml
@@ -98,6 +99,7 @@ else
   STATUT="status --config $CONFIG"
   JOURNAL="$ETAT/bot.log"
   ORDRES="$ETAT/trades.csv"
+  OPTION=""
 fi
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/tradebot-installer.XXXXXX")
@@ -205,7 +207,7 @@ if [ "$SANS_CRON" = 0 ] && [ "$SYSTEME" = Darwin ]; then
       "${HOME:-/nulle-part}/Downloads/"* | "${HOME:-/nulle-part}/Library/Mobile Documents/"*)
       erreur "macOS interdit aux tâches planifiées l'accès aux dossiers Documents, Bureau, Téléchargements et iCloud Drive."
       info "  Déplacez le projet dans votre dossier personnel (par exemple ~/trading-bot), puis relancez ce script depuis là."
-      info "  Ou installez sans programmer : bash deploy/installer.sh --sans-cron"
+      info "  Ou installez sans programmer : bash deploy/installer.sh$OPTION --sans-cron"
       exit 1 ;;
   esac
 fi
@@ -335,7 +337,7 @@ else
         fi
       fi
       PROGRAMME=1 ;;
-    *) info "    Rien de programmé. Pour le faire plus tard : bash deploy/installer.sh" ;;
+    *) info "    Rien de programmé. Pour le faire plus tard : bash deploy/installer.sh$OPTION" ;;
   esac
 fi
 

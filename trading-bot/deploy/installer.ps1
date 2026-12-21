@@ -106,14 +106,16 @@ if ($Portefeuille) {
     $Config = "portefeuille.yaml"
     $Modele = "portefeuille.recommande.yaml"
     $Statut = "portfolio status --config $Config"
-    $Journal = "state-portefeuille\portefeuille.log (et le bot.log de chaque crypto, dans state-portefeuille\)"
+    $Journal = "state-portefeuille\portefeuille.log (tous les bots)"
     $Ordres = "state-portefeuille\<crypto>\trades.csv"
+    $OptionRelance = " -Portefeuille"
 } else {
     $Config = "config.yaml"
     $Modele = "config.example.yaml"
     $Statut = "status --config $Config"
     $Journal = "state\bot.log"
     $Ordres = "state\trades.csv"
+    $OptionRelance = ""
 }
 
 if ($Desinstaller) {
@@ -242,7 +244,7 @@ if ($SansTache) {
         Write-Host "    La tâche tourne tant que votre session Windows est ouverte (écran verrouillé compris)."
         Write-Host "    Une fenêtre noire peut s'ouvrir un instant à chaque passage : c'est normal."
     } else {
-        Write-Host "    Rien de programmé. Pour le faire plus tard : powershell -ExecutionPolicy Bypass -File deploy\installer.ps1"
+        Write-Host "    Rien de programmé. Pour le faire plus tard : powershell -ExecutionPolicy Bypass -File deploy\installer.ps1$OptionRelance"
     }
 }
 

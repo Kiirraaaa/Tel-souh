@@ -21,7 +21,7 @@ from tradebot.risk import RiskLimits
 from tradebot.state import BotState, StateStore
 from tradebot.strategies import REGISTRY, build_strategy
 from tradebot.strategies.base import Context
-from tradebot.summary import LIMIT, bot_text, fit, worst_drawdown
+from tradebot.summary import LIMIT, bot_text, event_line, fit, worst_drawdown
 
 from conftest import close_time, make_candles
 from test_live import make_trader
@@ -799,6 +799,70 @@ def test_portfolio_summary_shows_the_sale_of_the_circuit_breaker(tmp_path):
         lines = text.splitlines()
         event = re.fullmatch(r"VENTE (BTC|ETH)/USD : .* — coupe-circuit", lines[1])
         assert event and any(line.startswith(f"• {event[1]}/USD : ARRÊTÉ : perte de ") for line in lines)
+
+
+@pytest.mark.parametrize("cause", ["coupe-circuit", "anomalie"])
+def test_the_day_a_bot_halts_its_price_is_the_one_of_the_day(tmp_path, cause):
+    """Le jour de l'arrêt, prix et capital sont ceux du jour, pas de la veille."""
+    candles = make_candles(300, seed=5)
+    candles.loc[candles.index[101], ["low", "close"]] = candles["close"].iloc[100] * 0.7
+    trader, ex, _ = make_trader(tmp_path, candles, mode="live", strategy="buy_hold",
+                                max_drawdown_halt=0.2 if cause == "coupe-circuit" else 1.0)
+    run_bot(trader, ex, candles, 100, 101)
+    if cause == "anomalie":
+        ex.free["BTC"] = 0.0
+    report, = run_bot(trader, ex, candles, 101, 102)
+    state = trader.store.load()
+    assert state.halted and report.action == "arrêté"
+    assert state.last_price == pytest.approx(candles["close"].iloc[101])
+    assert report.equity == pytest.approx(trader.last_equity())
+
+
+def test_the_worst_drawdown_of_a_halted_bot_never_improves(tmp_path):
+    """Arrêté avec sa position : une baisse suivie d'une reprise reste la
+    pire baisse, comme dans equity.csv."""
+    candles = make_candles(300, seed=5)
+    prices = ["open", "high", "low", "close"]
+    candles.loc[candles.index[105:110], prices] *= 0.6
+    trader, ex, _ = make_trader(tmp_path, candles, mode="live", strategy="buy_hold")
+    run_bot(trader, ex, candles, 100, 101)
+    ex.free["BTC"] = 0.0
+    worst = []
+    for i in range(101, 115):
+        run_bot(trader, ex, candles, i, i + 1)
+        worst.append(trader.store.load().max_drawdown or 0.0)
+    assert trader.store.load().halted and worst == sorted(worst) and worst[-1] > 0.3
+    assert worst[-1] == pytest.approx(worst_drawdown(trader.store.equity_curve(), 10_000.0), abs=2e-3)
+
+
+def test_a_resize_is_not_called_a_hold():
+    for side, head in (("sell", "VENTE : "), ("buy", "ACHAT : ")):
+        text = event_line(side, 0.5, 100.0, 50.0, "maintien", "SOL", "USD")
+        assert text.startswith(head) and text.endswith(" — ajustement de la taille de la position")
+
+
+def test_the_order_alert_uses_the_same_numbers_as_the_summary(tmp_path):
+    candles = make_candles(300, seed=5)
+    trader, ex, _ = make_trader(tmp_path, candles, strategy="buy_hold")
+    trader.notifier, trader.cfg.notify = Recorder(), NotifyConfig(heartbeat=True)
+    run_bot(trader, ex, candles, 100, 101)
+    alert, = trader.notifier.texts("] BTC/USD Achat ")
+    summary, = trader.notifier.texts("ACHAT : ")
+    amount = re.search(rf"[\d\u202f,]+\xa0BTC à {NUMBER}\xa0\w+", alert)
+    assert amount and amount[0] in summary
+    first = trader.notifier.texts("Bot initialisé")[0]
+    assert "10 000,00 " in plain(first)
+
+
+def test_a_long_error_page_keeps_the_detail_of_the_other_bots(tmp_path):
+    """ccxt joint à l'erreur la page HTML entière : une ligne courte dans le
+    résumé, et les autres bots gardent leur prix et leur prochain signal."""
+    cfg, report = big_portfolio(tmp_path, 3)
+    report.outcomes[2] = BotOutcome("C02/USD", action="erreur", error="kraken GET\n" + "<html>\n<p>502</p>\n" * 600)
+    lines = plain(summary_text(cfg, report)).splitlines()
+    assert "  Sortie si le prix passe sous le stop 92,50 USD (-7,5 %)" in lines
+    error = [line for line in lines if line.startswith("• C02/USD : erreur — kraken GET <html> <p>502</p>")]
+    assert len(error) == 1 and len(error[0]) < 330 and not any(line.startswith("<") for line in lines)
 
 
 def test_reset_command_is_quoted_when_the_file_name_has_a_space(tmp_path):
