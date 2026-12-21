@@ -313,3 +313,95 @@ def test_check_verifies_history_and_order_rights(single_bot, monkeypatch, capsys
     assert check() == 1
     assert "ERREUR : il faut au moins" in capsys.readouterr().out
     assert not state_dir.exists()  # check n'écrit rien
+
+
+# --------------------------------------------------------------------------- #
+# portfolio check : argent bougé chez la plateforme depuis le dernier passage
+# --------------------------------------------------------------------------- #
+
+WITH_SOL = "  - {symbol: SOL/USD, capital: 3000}\n"  # bot ajouté, sans nouveau dépôt
+
+
+def invested_portfolio(tmp_path):
+    """Portefeuille réel BTC + ETH, BTC investi avec son stop chez la plateforme ;
+    la plateforme virtuelle cote aussi SOL/USD, pour y ajouter un bot."""
+    from test_portfolio import YAML, write
+    from tradebot.notify import NullNotifier
+    from tradebot.portfolio import build_portfolio, load_portfolio
+    from tradebot.strategies import build_strategy
+    from tradebot.virtual import VirtualExchange
+
+    btc = make_candles(400, seed=1)
+    markets = {"BTC/USD": btc, "ETH/USD": make_candles(400, seed=2, price=50.0),
+               "SOL/USD": make_candles(400, seed=3, price=20.0)}
+    ex = VirtualExchange(markets, "1d", cash=10_000.0, fee_rate=0.001, slippage=0.0, min_cost=5.0,
+                         min_amount=1e-6, kraken_like=True)
+    pf = build_portfolio(load_portfolio(write(tmp_path, YAML.format(mode="live"))), exchange=ex,
+                         notifier=NullNotifier())
+    for t in pf.traders:
+        t.broker.sleep = lambda s: None
+        t.broker.fill_timeout = 1
+        t.broker.resolve_delays = (0.0,)
+    warmup = build_strategy("donchian", "1d", {"entry": 20, "exit": 10}).warmup
+    for i in range(warmup - 1, len(btc) - 5):
+        now = close_time(btc, i)
+        ex.set_time(now)
+        pf.run_once(now)
+        s = pf.traders[0].store.load()
+        if s.qty > 0 and s.stop_order_id:
+            with_sol = load_portfolio(write(tmp_path, YAML.format(mode="live") + WITH_SOL))
+            return pf, with_sol, ex, btc, i
+    raise AssertionError("BTC jamais investi")
+
+
+def failures(lines, symbol):
+    return [line for line in lines if line.startswith(f"✗ {symbol} : ")]
+
+
+def test_portfolio_check_waits_until_an_executed_stop_is_recorded(tmp_path):
+    """Stop exécuté chez la plateforme depuis le dernier passage : son produit
+    est déjà libre sur le compte, pas encore dans le grand livre du bot.
+    Sans ce contrôle, les liquidités semblaient suffire pour un nouveau bot,
+    qui aurait démarré avec l'argent d'un autre."""
+    from tradebot.portfolio import check_lines
+
+    pf, with_sol, ex, btc, i = invested_portfolio(tmp_path)
+    stop = pf.traders[0].store.load()
+    ok, lines = check_lines(with_sol, ex)
+    assert not failures(lines, "BTC/USD")  # stop en attente : rien à signaler
+    ex.books["BTC/USD"].l[i + 1] = stop.stop_order_price * 0.98
+    now = close_time(btc, i + 1)
+    ex.set_time(now)
+    assert ex.fetch_order(stop.stop_order_id)["status"] == "closed"
+    ok, lines = check_lines(with_sol, ex, now)
+    assert not ok
+    (line,) = failures(lines, "BTC/USD")
+    assert line.startswith(f"✗ BTC/USD : stop {stop.stop_order_id} exécuté chez la plateforme depuis le dernier passage")
+    assert "Lancez d'abord un passage (portfolio run --once) avant d'ajouter un bot" in line
+    assert lines[-1].startswith("✗ Liquidités") and lines[-1].endswith("(à revérifier après un passage)")
+    pf.run_once(now)  # le passage enregistre le stop : le contrôle redevient fiable
+    ok, lines = check_lines(with_sol, ex, now)
+    assert not failures(lines, "BTC/USD")
+    ledgers = sum(t.store.load().cash for t in pf.traders)
+    assert any(line.endswith(f"{ledgers + 3000:,.2f} nécessaires") for line in lines)
+
+
+def test_portfolio_check_reports_pending_orders_and_unreadable_stops(tmp_path):
+    from tradebot.portfolio import check_lines
+
+    pf, with_sol, ex, btc, i = invested_portfolio(tmp_path)
+    stop_id = pf.traders[0].store.load().stop_order_id
+    ex.inject("fetch_order", ccxt.NetworkError("délai dépassé"))
+    ok, lines = check_lines(with_sol, ex)  # jamais d'exception : une ligne ✗ avec la raison
+    assert not ok
+    assert failures(lines, "BTC/USD")[0].startswith(
+        f"✗ BTC/USD : stop {stop_id} illisible chez la plateforme (NetworkError: délai dépassé)")
+    eth = pf.traders[1].store
+    state = eth.load()
+    state.pending = {"client_id": "tb-essai", "side": "buy", "amount": 1.0}
+    eth.save(state)
+    ok, lines = check_lines(with_sol, ex)
+    assert not ok and not failures(lines, "BTC/USD")
+    assert failures(lines, "ETH/USD")[0].startswith(
+        "✗ ETH/USD : ordre en suspens (achat, identifiant client tb-essai) : son issue n'est pas encore dans "
+        "le grand livre du bot. Lancez d'abord un passage")

@@ -13,6 +13,7 @@ from pathlib import Path
 import ccxt
 import pandas as pd
 
+from .broker import FINAL_STATUSES
 from .data import drop_incomplete, fetch_ccxt
 from .live import history_limit
 from .state import BotState, StateStore
@@ -67,3 +68,30 @@ def capital_note(state: BotState, cfg) -> str | None:
                 f"{state.initial_capital:,.2f} : la nouvelle valeur est ignorée une fois le bot lancé")
     return None
 
+
+STOP_STATUSES = {"closed": "exécuté", "canceled": "annulé", "expired": "expiré", "rejected": "refusé"}
+
+
+def unsynced_error(exchange, state: BotState, symbol: str) -> str | None:
+    """En réel : la plateforme a-t-elle bougé l'argent du bot depuis son
+    dernier passage (stop exécuté, ordre en suspens) ? Son grand livre ne le
+    sait pas encore : ses liquidités ne sont pas celles du compte."""
+    if state.pending:
+        p = state.pending
+        side = {"buy": "achat", "sell": "vente"}.get(p.get("side"), p.get("side"))
+        return (f"ordre en suspens ({side}, identifiant client {p.get('client_id')}) : son issue n'est pas "
+                "encore dans le grand livre du bot")
+    sid = state.stop_order_id
+    if sid in (None, "papier"):
+        return None
+    try:
+        order = exchange.fetch_order(sid, symbol)
+    except Exception as exc:  # lecture impossible : rien ne garantit que le stop attend encore
+        return f"stop {sid} illisible chez la plateforme ({type(exc).__name__}: {exc})"
+    status = order.get("status")
+    if status in FINAL_STATUSES:
+        return (f"stop {sid} {STOP_STATUSES.get(status, status)} chez la plateforme depuis le dernier passage, "
+                "pas encore dans le grand livre du bot")
+    if float(order.get("filled") or 0.0) > state.stop_filled + 1e-12:
+        return f"stop {sid} en partie exécuté depuis le dernier passage, pas encore dans le grand livre du bot"
+    return None

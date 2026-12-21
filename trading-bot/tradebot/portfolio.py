@@ -418,7 +418,8 @@ def check_lines(cfg: PortfolioConfig, exchange, now: datetime | None = None) -> 
     """Vérifications avant de lancer le portefeuille : paires, historique, états déjà
     enregistrés, stops et, en réel, droits de la clé API et liquidités. Mêmes
     contrôles que « check » pour un bot seul (module checks)."""
-    from .checks import capital_note, closed_candles, history_error, order_rights_error, saved_state, state_mismatch
+    from .checks import (capital_note, closed_candles, history_error, order_rights_error, saved_state,
+                         state_mismatch, unsynced_error)
 
     ok, lines = True, []
     exchange.load_markets()
@@ -475,12 +476,24 @@ def check_lines(cfg: PortfolioConfig, exchange, now: datetime | None = None) -> 
                     break
         ok = ok and problem is None
         lines.append(f"✗ Lecture des ordres : {problem}" if problem else "✓ Lecture des ordres : autorisée")
+        # Stop exécuté ou ordre en suspens depuis le dernier passage : le
+        # compte a déjà bougé, pas encore le grand livre du bot. Les
+        # liquidités ci-dessous seraient fausses (un nouveau bot prendrait
+        # l'argent d'un autre) : un passage doit d'abord tout enregistrer.
+        unsynced = False
+        for symbol, state in states.items():
+            problem = unsynced_error(exchange, state, symbol)
+            if problem:
+                ok, unsynced = False, True
+                lines.append(f"✗ {symbol} : {problem}. Lancez d'abord un passage (portfolio run --once) avant "
+                             "d'ajouter un bot : les liquidités ci-dessous n'en tiennent pas compte.")
         free = float((exchange.fetch_balance().get("free") or {}).get(cfg.quote) or 0.0)
         # Bots lancés : leurs liquidités ; les autres (état d'un autre mode à
         # remplacer compris) : leur part.
         needed = sum(states[b.exchange.symbol].cash if b.exchange.symbol in states else b.capital
                      for b in cfg.bots)
-        mark = "✓" if free + 1e-9 >= needed else "✗"
+        mark = "✓" if free + 1e-9 >= needed and not unsynced else "✗"
         ok = ok and mark == "✓"
-        lines.append(f"{mark} Liquidités : {free:,.2f} {cfg.quote} disponibles, {needed:,.2f} nécessaires")
+        lines.append(f"{mark} Liquidités : {free:,.2f} {cfg.quote} disponibles, {needed:,.2f} nécessaires"
+                     + (" (à revérifier après un passage)" if unsynced else ""))
     return ok, lines
