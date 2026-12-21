@@ -20,6 +20,7 @@ details{background:var(--surface);border:1px solid var(--ring);border-radius:10p
 details[open]{padding-bottom:10px} summary{cursor:pointer;font-weight:600;padding:10px 0}
 details .scroll{border:0;border-radius:0}
 tr.pick th,tr.pick td{background:color-mix(in oklab,var(--s1) 10%,var(--surface))}
+table.sizes th[scope=row]{white-space:nowrap}
 """
 
 
@@ -212,9 +213,9 @@ def _size_summary(study: SizeStudy, cfg: UniverseConfig) -> str:
                 f"<td>{pct(a['median_dd'])}</td><td><strong>{pct(a['worst_dd'])}</strong></td></tr>"
             )
     return (
-        "<div class='scroll'><table><thead><tr><th>Panier</th><th>Cryptos testées</th><th>Rdt/an médian</th>"
-        "<th>Pire rdt/an</th><th>Sharpe médian</th><th>Pire Sharpe</th><th>Perte max médiane</th>"
-        f"<th>Pire perte max</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+        "<div class='scroll'><table class='sizes'><thead><tr><th>Panier</th><th>Cryptos testées</th>"
+        "<th>Rdt/an médian</th><th>Pire rdt/an</th><th>Sharpe médian</th><th>Pire Sharpe</th>"
+        f"<th>Perte max médiane</th><th>Pire perte max</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
     )
 
 
@@ -237,8 +238,8 @@ def _size_detail(study: SizeStudy, cfg: UniverseConfig) -> str:
                 rows.append(f"<tr><th scope='row'>N = {n}</th>{cells}<td><strong>{fmt(float(np.median(vals)))}</strong>"
                             f"</td><td>{fmt(worst(vals))}</td></tr>")
         head = "".join(f"<th>{y}</th>" for y in years)
-        out.append(f"<h3>{title}</h3><div class='scroll'><table><thead><tr><th>Panier</th>{head}<th>Médiane</th>"
-                   f"<th>Pire</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
+        out.append(f"<h3>{title}</h3><div class='scroll'><table class='sizes'><thead><tr><th>Panier</th>{head}"
+                   f"<th>Médiane</th><th>Pire</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
     return ("<details><summary>Départ par départ : rendement, perte maximale, Sharpe</summary>"
             f"{''.join(out)}</details>")
 
@@ -256,24 +257,27 @@ def _size_section(study: SizeStudy, cfg: UniverseConfig) -> str:
     capital = ""
     if z.orders:
         capital = (
-            f"<div class='tile'><div class='k'>Capital minimal par bot</div><div class='v'>{money(z.capital_per_bot)} USD"
-            f"</div><div class='d'>soit {money(z.total)} USD pour {c.size} bot{'s' if c.size > 1 else ''} "
+            "<div class='tile'><div class='k'>Capital minimal par bot</div>"
+            f"<div class='v'>{money(z.capital_per_bot)} USD</div><div class='d'>soit {money(z.total)} USD pour "
+            f"{c.size} bot{'s' if c.size > 1 else ''} "
             f"({weights}) : l'ordre médian du bot vaut {pct(z.median_fraction, digits=0)} de son capital, et doit "
-            f"rester au moins {ORDER_MARGIN} fois au-dessus de l'ordre minimal ({money(z.min_order_value)} USD)</div></div>"
+            f"valoir au moins {ORDER_MARGIN} fois l'ordre minimal ({money(z.min_order_value)} USD)</div></div>"
         )
     return f"""
 <h2>Combien de cryptos ?</h2>
 <p class="intro">Même bot, mêmes départs, mêmes coûts ; mais le panier ne garde que les N premières cryptos du
-classement de chaque départ (les plus échangées le mois précédent), choisies <em>à la date du départ</em>.{leaders}
+classement de chaque départ (les plus échangées le mois précédent), choisies <em>à la date du
+départ</em>.{leaders}
 Deux façons de partager le capital, revues chaque mois, frais des montants déplacés compris : à parts égales, ou
 à l'inverse de la volatilité du cours de chaque crypto sur les {cfg.inverse_vol_days} jours précédents (une crypto
 deux fois plus agitée reçoit une part deux fois plus petite). Repère : l'achat-conservation des mêmes N cryptos.</p>
 <div class="tiles">
 <div class="tile"><div class="k">Nombre de cryptos retenu (règle fixée d'avance)</div><div class="v">{c.size}</div>
-<div class="d">{esc(weighting_label(c.weighting, cfg).lower())} ; Sharpe médian {num(chosen['median_sharpe'])}, pire perte
-maximale {pct(chosen['worst_dd'])}, pire rendement {pct(chosen['worst_cagr'], signed=True)} par an</div></div>
+<div class="d">{esc(weighting_label(c.weighting, cfg).lower())} ; Sharpe médian {num(chosen['median_sharpe'])},
+pire perte maximale {pct(chosen['worst_dd'])}, pire rendement {pct(chosen['worst_cagr'], signed=True)} par an</div>
+</div>
 <div class="tile"><div class="k">Diversifier au-delà du bitcoin et de l'ether a-t-il aidé ?</div>
-<div class="v">{answer}</div><div class="d">{esc(why)}</div></div>
+<div class="v">{answer}</div><div class="d">{esc(why[:1].upper() + why[1:])}</div></div>
 {capital}
 </div>
 {_size_summary(study, cfg)}

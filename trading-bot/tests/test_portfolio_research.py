@@ -171,11 +171,28 @@ def test_diversification_verdict_names_the_leaders():
                            U.SizeChoice(eq, size, {w: best for w in U.WEIGHTINGS}, {}), None)
 
     answer, why = U.diversification(study(2, 5))
-    assert answer == "Non" and "BTC et ETH" in why and "0.55 au mieux (5 cryptos)" in why
+    assert answer == "Non" and "BTC et ETH" in why and "0,55 au mieux (5 cryptos)" in why
     answer, why = U.diversification(study(1, 1))
     assert answer == "Non" and "BTC seul suffit" in why
     answer, why = U.diversification(study(5, 5))
-    assert answer == "Oui" and "font mieux que BTC seul ou BTC et ETH" in why
+    assert answer == "Oui" and "font mieux que BTC seul ou BTC et ETH" in why and "fragile" not in why
+
+
+def test_diversification_verdict_says_when_the_gain_is_fragile():
+    """Plus de cryptos au Sharpe médian, mais un plus mauvais départ pire
+    qu'avec BTC et ETH : « Oui, de peu ». Et plus de cryptos encore n'ajoute rien."""
+    eq = U.EQUAL_SHARES
+    sharpes = {1: [0.5, 0.6], 2: [0.6, 0.7], 3: [0.3, 1.1], 5: [0.55, 0.55]}
+    stats = {(w, n): [{"cagr": 0.1, "sharpe": v, "max_drawdown": 0.3} for v in sharpes[n]]
+             for w in (*U.WEIGHTINGS, U.BUY_HOLD) for n in sharpes}
+    names = {1: [["BTC"]] * 2, 2: [["BTC", "ETH"]] * 2, 3: [["BTC", "ETH", "XRP"], ["BTC", "ETH", "SOL"]],
+             5: [["BTC", "ETH", "XRP", "BNB", "ADA"]] * 2}
+    dates = [pd.Timestamp("2021-01-01", tz="UTC"), pd.Timestamp("2022-01-01", tz="UTC")]
+    s = U.SizeStudy([1, 2, 3, 5], dates, stats, names, U.SizeChoice(eq, 3, {w: 3 for w in U.WEIGHTINGS}, {}), None)
+    answer, why = U.diversification(s)
+    assert answer == "Oui, de peu"
+    assert "Gain fragile : au plus mauvais départ, Sharpe 0,30 contre 0,60 avec BTC et ETH" in why
+    assert "Au-delà de 3, plus de cryptos n'ajoute rien (Sharpe médian de 0,55 avec 5 cryptos)" in why
 
 
 def test_basket_sizes_config(tmp_path):

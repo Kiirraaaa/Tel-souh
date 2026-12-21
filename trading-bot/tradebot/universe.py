@@ -51,7 +51,7 @@ from .backtest import COST_PRESETS, BacktestResult, Costs, run_backtest
 from .config import _section as config_section
 from .config import validate_costs
 from .data import BINANCE_BASE_URLS, _parse_binance_csv, _to_frame, load_csv, save_csv
-from .lab import Candidate, Portfolio, _candidate, combine
+from .lab import Candidate, Portfolio, _candidate, _fr, combine
 from .metrics import summarize
 from .risk import RiskLimits
 from .strategies import build_strategy
@@ -727,27 +727,41 @@ def size_study(results: list[VintageResult], cfg: UniverseConfig) -> SizeStudy:
 
 def diversification(study: SizeStudy) -> tuple[str, str]:
     """A-t-il servi de diversifier au-delà du bitcoin et de l'ether ? Réponse
-    courte (« Oui », « Non »), puis explication chiffrée, selon la règle."""
+    courte (« Oui », « Oui, de peu », « Non »), puis explication chiffrée,
+    selon la règle."""
     n, w = study.choice.size, study.choice.weighting
-    sharpe = {k: study.summary(w, k)["median_sharpe"] for k in study.sizes}
+    agg = {k: study.summary(w, k) for k in study.sizes}
+    sharpe = {k: a["median_sharpe"] for k, a in agg.items()}
     best = study.choice.best[w]
     one = study.leaders(1) if 1 in study.sizes else None
     two = study.leaders(2) if 2 in study.sizes else None
     if one is None:
         return "—", f"Selon la règle : {n} crypto{'s' if n > 1 else ''} (pas de comparaison avec une seule crypto)."
     first = one[0]
-    figures = f"Sharpe médian ({w.lower()}) : {sharpe[1]:.2f} avec {first} seul"
+    figures = f"Sharpe médian ({w.lower()}) : {_fr(sharpe[1], 2)} avec {first} seul"
     if two is not None:
-        figures += f", {sharpe[2]:.2f} avec {' et '.join(two)}"
+        figures += f", {_fr(sharpe[2], 2)} avec {' et '.join(two)}"
     if best not in (1, 2):
-        figures += f", {sharpe[best]:.2f} au mieux ({best} cryptos)"
+        figures += f", {_fr(sharpe[best], 2)} au mieux ({best} cryptos)"
     if n == 1:
         return "Non", f"selon la règle, {first} seul suffit : ajouter d'autres cryptos n'a pas aidé. {figures}."
     if n == 2 and two is not None:
         return "Non", (f"pas au-delà de {' et '.join(two)} : selon la règle, ces deux-là suffisent ; en ajouter "
                        f"d'autres n'a pas aidé. {figures}.")
-    alone = f"{first} seul" + (f" ou {' et '.join(two)}" if two is not None else "")
-    return "Oui", f"selon la règle, {n} cryptos font mieux que {alone}. {figures}."
+    ref, ref_names = (2, " et ".join(two)) if two is not None else (1, first)
+    text = f"selon la règle, {n} cryptos font mieux que {first} seul" + (
+        f" ou {ref_names}" if two is not None else "") + f". {figures}."
+    bigger = [k for k in study.sizes if k > n]
+    if bigger and all(sharpe[k] < sharpe[n] for k in bigger):
+        lo, hi = min(sharpe[k] for k in bigger), max(sharpe[k] for k in bigger)
+        span = _fr(lo, 2) if abs(hi - lo) < 5e-3 else f"{_fr(lo, 2)} à {_fr(hi, 2)}"
+        text += (f" Au-delà de {n}, plus de cryptos n'ajoute rien (Sharpe médian de {span} avec "
+                 f"{bigger[0] if len(bigger) == 1 else f'{bigger[0]} à {bigger[-1]}'} cryptos).")
+    if agg[n]["worst_sharpe"] < agg[ref]["worst_sharpe"]:
+        text += (f" Gain fragile : au plus mauvais départ, Sharpe {_fr(agg[n]['worst_sharpe'], 2)} contre "
+                 f"{_fr(agg[ref]['worst_sharpe'], 2)} avec {ref_names}.")
+        return "Oui, de peu", text
+    return "Oui", text
 
 
 def size_text(study: SizeStudy, cfg: UniverseConfig) -> str:
@@ -776,8 +790,8 @@ def size_text(study: SizeStudy, cfg: UniverseConfig) -> str:
             lines.append(f"  {weighting_label(name, cfg)}, N = {n} : " + " · ".join(cells))
     c = study.choice
     lines.append(
-        f"Règle fixée d'avance (Sharpe médian à {SHARPE_TOLERANCE:.2f} près du meilleur, pire perte max au plus "
-        f"{DRAWDOWN_TOLERANCE * 100:.0f} points au-dessus ; le moins de cryptos, puis les parts égales) : "
+        f"Règle fixée d'avance (Sharpe médian à {_fr(SHARPE_TOLERANCE, 2)} près du meilleur, pire perte max "
+        f"au plus {DRAWDOWN_TOLERANCE * 100:.0f} points au-dessus ; le moins de cryptos, puis les parts égales) : "
         f"N = {c.size}, {weighting_label(c.weighting, cfg).lower()}. Meilleur Sharpe médian : "
         + ", ".join(f"N = {c.best[w]} en {weighting_label(w, cfg).lower()}" for w in WEIGHTINGS) + ".")
     answer, why = diversification(study)
@@ -787,7 +801,7 @@ def size_text(study: SizeStudy, cfg: UniverseConfig) -> str:
         lines.append(
             f"Taille des ordres : médiane {z.median_fraction * 100:.0f} % du capital du bot (petits ordres, "
             f"1er décile : {z.low_fraction * 100:.0f} %), sur {z.orders} ordres. Pour un ordre typique d'au "
-            f"moins {ORDER_MARGIN} × {z.min_order_value:.0f} (min_order_value) : au moins "
+            f"moins {ORDER_MARGIN} × {z.min_order_value:.0f} USD (min_order_value) : au moins "
             f"{z.capital_per_bot:.0f} USD par bot, soit {z.total:.0f} USD au total pour {c.size} "
             f"bot{'s' if c.size > 1 else ''}.")
     return "\n".join(lines)
