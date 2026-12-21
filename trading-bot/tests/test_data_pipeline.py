@@ -187,7 +187,7 @@ def test_download_warns_when_series_stops_early(monkeypatch, tmp_path, capsys):
     args = cli.build_parser().parse_args(["download", "--symbol", "BTCUSDT", "--start", "2026-10", "--end", "2026-11",
                                           "--cache", str(tmp_path / "raw"), "--out", str(tmp_path / "btc.csv")])
     assert cli.cmd_download(args) == 0
-    assert "Attention : 2 bougie(s) clôturée(s) manquent après la dernière" in capsys.readouterr().out
+    assert "Attention : il manque 2 bougie(s) clôturée(s) après la dernière" in capsys.readouterr().out
 
 
 def _archive_4h(last_daily: str) -> FakeArchive:
@@ -216,7 +216,7 @@ def test_intraday_download_expects_archives_up_to_yesterday(monkeypatch, tmp_pat
     # Le fichier d'hier n'est pas encore publié : ses 6 bougies sont signalées.
     _archive_4h("2026-12-03").install(monkeypatch)
     assert cli.cmd_download(args) == 0
-    assert "Attention : 6 bougie(s) clôturée(s) manquent après la dernière" in capsys.readouterr().out
+    assert "Attention : il manque 6 bougie(s) clôturée(s) après la dernière" in capsys.readouterr().out
 
 
 # --------------------------------------------------------------------------- #
@@ -481,4 +481,4 @@ def test_download_reports_missing_sessions_for_weekday_sources(monkeypatch, tmp_
     assert cli.cmd_download(args) == 0
     printed = capsys.readouterr().out
     assert "Attention : 1 trou(s) de plus de 2 jours ouvrés" in printed
-    assert "manquent après la dernière" not in printed  # contrôle réservé à la crypto
+    assert "bougie(s) clôturée(s) après la dernière" not in printed  # contrôle réservé à la crypto

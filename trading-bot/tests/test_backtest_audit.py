@@ -313,6 +313,36 @@ def test_grid_errors_name_the_unknown_parameter_or_the_reason():
         sweep(df, "trend", "1d", {"fast": [80, 90]}, base_params={"slow": 60})
 
 
+def test_walkforward_explains_invalid_fixed_parameters_before_computing():
+    """La référence à paramètres fixes, ce sont les réglages de base seuls :
+    invalides avec le défaut d'une clé de la grille, l'erreur le dit d'emblée
+    (et non « Il faut 1 < fast < slow » après tout l'apprentissage)."""
+    df = make_candles(1200, seed=4)
+    with pytest.raises(ValueError, match=r"référence à paramètres fixes.*fast < slow"):
+        walk_forward(df, "trend", "1d", {"slow": [200, 300]}, 400, 200, base_params={"fast": 150})
+    wf = walk_forward(df, "trend", "1d", {"slow": [200, 300]}, 400, 200, base_params={"fast": 150, "slow": 200})
+    assert len(wf.windows) and set(wf.windows["slow"]) <= {200, 300}
+
+
+def test_walkforward_and_grids_refuse_degenerate_settings_clearly(monkeypatch):
+    df = make_candles(400, seed=4)
+    with pytest.raises(ValueError, match="trop courtes"):
+        walk_forward(df, "donchian", "1d", {"exit": [10, 20]}, 1, 50)
+    with pytest.raises(ValueError, match="Objectif inconnu"):
+        walk_forward(df, "donchian", "1d", {"exit": [10, 20]}, 100, 50, objective="sharp")
+    # Une valeur du mauvais type est une erreur, pas une combinaison à sauter.
+    with pytest.raises(ValueError, match="grille entry doit être un nombre"):
+        param_grid({"entry": ["abc", 20]}, "donchian")
+    with pytest.raises(ValueError, match="réglage exit doit être un nombre"):
+        param_grid({"entry": [20]}, "donchian", {"exit": "vingt"})
+    assert param_grid({"entry": [20.0]}, "donchian") == [{"entry": 20}]
+    # Aucune mesure possible sur une fenêtre d'apprentissage : message clair.
+    import tradebot.walkforward as wfmod
+    monkeypatch.setattr(wfmod, "summarize", lambda *a, **k: {})
+    with pytest.raises(ValueError, match="aucun jeu de paramètres n'a de sharpe mesurable"):
+        walk_forward(df, "donchian", "1d", {"exit": [10, 20]}, 100, 50)
+
+
 # --------------------------------------------------------------------------- #
 # Plafond d'ordre (max_order_value), comme le bot réel
 # --------------------------------------------------------------------------- #

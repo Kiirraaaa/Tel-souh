@@ -21,6 +21,7 @@ from .data import download_binance, fetch_ccxt, load_csv, save_csv
 from .metrics import LABELS, comparison_table, summarize
 from .risk import RiskLimits
 from .strategies import REGISTRY, build_strategy
+from .walkforward import OBJECTIVES
 
 log = logging.getLogger("tradebot")
 
@@ -149,7 +150,7 @@ def cmd_download(args) -> int:
         # Archives Binance : fichiers quotidiens jusqu'à hier, jamais les bougies du jour.
         late = missing_at_end(df, tf, until, whole_days=args.source == "binance")
         if late:
-            print(f"Attention : {late} bougie(s) clôturée(s) manquent après la dernière (archive pas encore "
+            print(f"Attention : il manque {late} bougie(s) clôturée(s) après la dernière (archive pas encore "
                   "publiée, ou marché retiré de la cote ?)")
     return 0
 
@@ -592,7 +593,7 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--grid", action="append", help="ex. entry=20,55,100 (répétable)")
     w.add_argument("--train", type=int, default=1095, help="bougies d'apprentissage")
     w.add_argument("--test", type=int, default=365, help="bougies de test")
-    w.add_argument("--objective", default="sharpe", choices=["sharpe", "sortino", "calmar", "cagr"])
+    w.add_argument("--objective", default="sharpe", choices=OBJECTIVES)
     w.set_defaults(func=cmd_walkforward)
 
     lb = sub.add_parser("lab", help="labo virtuel : plusieurs bots, tournoi de stratégies, portefeuille")

@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from .backtest import Costs, run_backtest
+from .config import typed_params
 from .metrics import summarize
 from .risk import RiskLimits
 from .strategies import REGISTRY, build_strategy
@@ -34,15 +35,17 @@ def param_grid(grid: dict[str, list[Any]], strategy: str = "trend", base_params:
     """Toutes les combinaisons de la grille valides une fois complétées par
     `base_params` (les autres réglages, ceux qui serviront vraiment).
 
-    Une stratégie ou un nom de paramètre inconnus (faute de frappe dans la
-    grille ou dans les réglages de base) sont des erreurs, pas des
-    combinaisons à sauter."""
+    Une stratégie, un nom de paramètre inconnus ou une valeur du mauvais type
+    (faute de frappe dans la grille ou dans les réglages de base, « entry='abc' »)
+    sont des erreurs, pas des combinaisons à sauter."""
     base_params = base_params or {}
     if strategy not in REGISTRY:
         build_strategy(strategy, timeframe)  # lève « Stratégie inconnue »
     unknown = (set(grid) | set(base_params)) - set(REGISTRY[strategy].defaults)
     if unknown:
         raise ValueError(f"Paramètre(s) inconnu(s) pour {strategy} : {sorted(unknown)}")
+    base_params = typed_params(strategy, base_params, "réglage ")
+    grid = {k: [typed_params(strategy, {k: v}, "grille ")[k] for v in values] for k, values in grid.items()}
     keys = list(grid)
     combos = []
     for values in itertools.product(*(grid[k] for k in keys)):
@@ -163,6 +166,10 @@ class WalkForwardResult:
     windows: pd.DataFrame        # paramètres retenus et résultats par fenêtre
 
 
+# Mesures qu'on peut chercher à maximiser sur la période d'apprentissage.
+OBJECTIVES = ("sharpe", "sortino", "calmar", "cagr")
+
+
 def _objective(stats: dict[str, float], name: str) -> float:
     value = stats.get(name, float("nan"))
     if value is None or math.isnan(value):
@@ -194,7 +201,20 @@ def walk_forward(
     compte (`starting_cash`) : avec un plafond d'ordre, le résultat dépend de
     la taille du compte."""
     base_params = base_params or {}
+    if objective not in OBJECTIVES:
+        raise ValueError(f"Objectif inconnu : {objective!r} (au choix : {', '.join(OBJECTIVES)})")
+    if train_bars < 2 or test_bars < 1:
+        raise ValueError(f"Fenêtres trop courtes : il faut au moins 2 bougies d'apprentissage et 1 de test, "
+                         f"pas {train_bars} et {test_bars}")
     combos = _valid_combos(grid, strategy, base_params, timeframe)
+    # Référence à paramètres fixes : les réglages de base seuls, ceux qu'on
+    # garderait sans optimiser. Vérifiée avant les longs calculs.
+    try:
+        fixed_strategy = build_strategy(strategy, timeframe, base_params)
+    except ValueError as exc:
+        raise ValueError(f"Les réglages de base servent de référence à paramètres fixes, et ils sont invalides "
+                         f"({exc}) : complétez-les (--param ou config.yaml) ; la grille ne les remplace que "
+                         f"pendant l'optimisation") from None
     # Historique de chauffe nécessaire au plus exigeant des jeux de paramètres.
     warm = max(build_strategy(strategy, timeframe, {**base_params, **p}).warmup for p in combos) + 1
     if len(df) < warm + train_bars + test_bars:
@@ -214,6 +234,9 @@ def walk_forward(
             score = _objective(summarize(res.equity.iloc[warm:], timeframe), objective)
             if score > best_score:
                 best, best_score = params, score
+        if best is None:
+            raise ValueError(f"Apprentissage du {df.index[train_lo]:%Y-%m-%d} au {df.index[test_lo - 1]:%Y-%m-%d} : "
+                             f"aucun jeu de paramètres n'a de {objective} mesurable")
         picks.append((train_lo, test_lo, test_hi, best, best_score))
         start += test_bars
 
@@ -229,8 +252,7 @@ def walk_forward(
         timeframe,
     )
     oos = run_backtest(span, switch, costs, limits, starting_cash=starting_cash, start_at=t0)
-    fixed = run_backtest(span, build_strategy(strategy, timeframe, base_params), costs, limits,
-                         starting_cash=starting_cash, start_at=t0)
+    fixed = run_backtest(span, fixed_strategy, costs, limits, starting_cash=starting_cash, start_at=t0)
     # Achat-conservation : entrée (et frais) à l'ouverture de la première bougie de test.
     bench = oos.benchmark
 

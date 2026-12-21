@@ -163,8 +163,9 @@ def keep_last_listing(df: pd.DataFrame, timeframe: str, symbol: str = "", all_li
                     "s'agit bien du même actif avant de vous servir de la série", symbol)
         return df
     kept = segments[-1]
-    log.warning("%s : seule la dernière période de cotation est gardée (%d bougies depuis le %s) ; "
-                "--all-listings pour tout garder", symbol, len(kept), f"{kept.index[0]:%Y-%m-%d}")
+    log.warning("%s : seule la dernière période de cotation est gardée (%d bougie%s depuis le %s) ; "
+                "--all-listings pour tout garder", symbol, len(kept), "s" if len(kept) > 1 else "",
+                f"{kept.index[0]:%Y-%m-%d}")
     return kept
 
 
