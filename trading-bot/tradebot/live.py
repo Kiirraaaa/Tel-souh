@@ -251,9 +251,11 @@ class Trader:
 
         # 3. Données à jour, même si la bougie a déjà été traitée : un flux
         #    de bougies figé doit se voir.
-        age = pd.Timestamp(now) - (last_time + step)
-        if age > step * self.limits.stale_bars:
-            raise RuntimeError(f"Données périmées : dernière bougie clôturée il y a {age}")
+        closed = last_time + step
+        if pd.Timestamp(now) - closed > step * self.limits.stale_bars:
+            # Heure fixe plutôt que l'âge : le texte ne change pas d'un passage
+            # à l'autre, et l'erreur n'est donc signalée qu'une fois.
+            raise RuntimeError(f"Données périmées : dernière bougie clôturée le {closed:%Y-%m-%d %H:%M} UTC")
         if state.last_candle and pd.Timestamp(state.last_candle) >= last_time:
             if state.halted:
                 self._protect(state, price)

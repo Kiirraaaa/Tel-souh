@@ -173,6 +173,9 @@ class BotOutcome:
     equity: float | None = None
     error: str | None = None
     messages: list[str] = field(default_factory=list)
+    # Erreur déjà signalée par le bot lui-même (ordre incertain) : le
+    # portefeuille ne la renvoie pas.
+    notified: bool = False
 
     @property
     def new_candle(self) -> bool:
@@ -247,7 +250,7 @@ class Portfolio:
                     rep = trader.run_cycle(now)
                     out.action, out.candle, out.equity, out.messages = rep.action, rep.candle, rep.equity, rep.messages
                 except OrderUncertain as exc:  # déjà signalé par le bot ; ses sécurités restent actives
-                    out.action, out.error = "ordre en suspens", str(exc)
+                    out.action, out.error, out.notified = "ordre en suspens", str(exc), True
                 except Exception as exc:  # un bot en panne n'arrête pas les autres
                     out.action, out.error = "erreur", f"{type(exc).__name__}: {exc}"
                     log.exception("%s : erreur pendant le cycle", out.symbol)
@@ -283,9 +286,9 @@ class Portfolio:
         except (OSError, ValueError):
             previous = {}
         current = {o.symbol: o.error for o in report.outcomes if o.error}
-        for symbol, error in current.items():
-            if previous.get(symbol) != error and not error.startswith("ordre"):
-                self.notifier.send(f"{self.tag} {symbol} : erreur pendant le cycle : {error}", logging.ERROR)
+        for o in report.outcomes:
+            if o.error and previous.get(o.symbol) != o.error and not o.notified:
+                self.notifier.send(f"{self.tag} {o.symbol} : erreur pendant le cycle : {o.error}", logging.ERROR)
         for symbol in previous:
             if symbol not in current:
                 self.notifier.send(f"{self.tag} {symbol} : cycle rétabli")
