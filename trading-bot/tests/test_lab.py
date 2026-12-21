@@ -1,11 +1,15 @@
 """Labo : règles du tournoi et combinaison des bots."""
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 
+from tradebot.backtest import run_backtest
 from tradebot.data import save_csv
-from tradebot.lab import cap_weights, combine, load_lab, run_lab
+from tradebot.lab import cap_weights, combine, load_lab, period_stats, run_lab
+from tradebot.strategies import REGISTRY, Signal, Strategy, build_strategy
 
 from conftest import make_candles
 
@@ -41,7 +45,7 @@ def test_risk_parity_gives_less_capital_to_volatile_curves():
     assert w["calm"] > 3 * w["wild"]
 
 
-def _write_lab(tmp_path, min_sharpe=0.3, default=None, holdout="2020-06-01"):
+def _write_lab(tmp_path, min_sharpe=0.3, default=None, holdout="2020-06-01", extra=""):
     data = tmp_path / "data"
     data.mkdir(exist_ok=True)
     save_csv(make_candles(1500, seed=4, start="2017-01-01"), data / "AAA.csv")
@@ -58,7 +62,7 @@ candidates:
   crypto:
     - {{name: buy_hold}}
     - {{name: donchian, params: {{entry: 20, exit: 10}}}}
-    - {{name: sma_filter, params: {{sma: 50}}}}
+    - {{name: sma_filter, params: {{sma: 50}}}}{extra}
 bots:
   - {{name: A, symbol: A/USD, class: crypto, file: data/AAA.csv}}
   - {{name: B, symbol: B/USD, class: crypto, file: data/BBB.csv}}
@@ -72,6 +76,74 @@ simulate:
     return load_lab(tmp_path / "lab.yaml")
 
 
+def _assert_selection_never_peeks(res, lab):
+    """Le choix ne dépend que des données d'avant le test : chaque candidate,
+    rejouée sur l'historique coupé à la date de test, retrouve la même courbe
+    de capital, les mêmes ordres et les mêmes statistiques de sélection."""
+    hold = lab.holdout_start
+    checked = 0
+    for bot in res.bots:
+        cut = bot.data[bot.data.index < hold]
+        for e in bot.entries:
+            if not e.selection:
+                continue
+            again = run_backtest(cut, build_strategy(e.candidate.name, "1d", e.candidate.params),
+                                 lab.costs[bot.spec.asset_class], lab.limits, starting_cash=lab.starting_cash)
+            full = e.result
+            pd.testing.assert_series_equal(again.active_equity, full.active_equity[full.active_equity.index < hold],
+                                           check_freq=False)
+            pd.testing.assert_frame_equal(again.trades, full.trades[full.trades["time"] < hold].reset_index(drop=True))
+            sel = again.active_equity[again.active_equity.index >= bot.selection_start]
+            assert period_stats(again, sel) == pytest.approx(e.selection, nan_ok=True)
+            checked += 1
+    assert checked
+
+
+class _Leaky(Strategy):
+    """Stratégie fautive : son seuil est la moyenne de TOUT l'historique,
+    période de test comprise (elle regarde vers l'avant)."""
+
+    name = "fuite"
+    defaults: dict = {}
+
+    @property
+    def warmup(self) -> int:
+        return 5
+
+    def prepare(self, df: pd.DataFrame) -> pd.DataFrame:
+        out = df.copy()
+        out["seuil"] = df["close"].mean()
+        return out
+
+    def decide(self, row, ctx) -> Signal:
+        return Signal(1.0 if row["close"] > row["seuil"] else 0.0, None, "fuite")
+
+
+def test_never_peeks_check_catches_a_leaky_strategy(tmp_path, monkeypatch):
+    # La vérification n'est pas une tautologie : une candidate qui lit la
+    # période de test la fait échouer.
+    monkeypatch.setitem(REGISTRY, "fuite", _Leaky)
+    lab = _write_lab(tmp_path, extra="\n    - {name: fuite}")
+    res = run_lab(lab, simulate=False, progress=lambda *_: None)
+    with pytest.raises(AssertionError):
+        _assert_selection_never_peeks(res, lab)
+
+
+def test_indicators_never_look_ahead():
+    # Chaque candidate du labo : ses indicateurs sur un début d'historique
+    # sont ceux calculés sur tout l'historique, tronqués (aucun regard vers
+    # l'avant, même pendant la sélection).
+    shipped = load_lab(Path(__file__).resolve().parents[1] / "lab.yaml")
+    cands = [c for cs in shipped.candidates.values() for c in cs] + [b.default for b in shipped.bots if b.default]
+    df = make_candles(900, seed=5)
+    for c in {(c.name, repr(sorted(c.params.items()))): c for c in cands}.values():
+        strat = build_strategy(c.name, "1d", c.params)
+        full = strat.prepare(df)
+        for k in (420, 600, 899):
+            pd.testing.assert_frame_equal(strat.prepare(df.iloc[:k]), full.iloc[:k], check_exact=False, rtol=1e-12,
+                                          obj=f"{c.label} sur {k} bougies")
+
+
 def test_tournament_picks_best_selection_sharpe_and_never_peeks(tmp_path):
     lab = _write_lab(tmp_path)
     res = run_lab(lab, progress=lambda *_: None)
@@ -80,10 +152,7 @@ def test_tournament_picks_best_selection_sharpe_and_never_peeks(tmp_path):
         best = max(bot.entries, key=lambda e: e.selection["sharpe"])
         if best.selection["sharpe"] >= lab.min_sharpe:
             assert bot.chosen is best
-        # Le résultat du test ne dépend pas de ce qui a été choisi : les
-        # statistiques de sélection s'arrêtent avant la date de test.
-        for e in bot.entries:
-            assert e.result.active_equity[e.result.active_equity.index < lab.holdout_start].index[-1] < lab.holdout_start
+    _assert_selection_never_peeks(res, lab)
     # Trop peu d'historique et pas de choix a priori : liquidités.
     assert not new.active and "liquidités" in new.reason
     assert "A seul" in res.benchmarks and res.portfolio is not None
