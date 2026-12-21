@@ -39,7 +39,7 @@ une **plateforme virtuelle**, jour après jour, comme sur un compte réel.
 | Constat | Choix dans le bot |
 |---|---|
 | En crypto, l'effet le plus robuste relevé par les études est le *momentum en série temporelle* (ce qui monte tend à continuer). Il se concentre dans les phases haussières ; vendre à découvert y perd le plus souvent. | Suivi de tendance, **long uniquement**. |
-| Les frais et le glissement détruisent les stratégies qui tradent souvent. Au premier palier, Kraken facture de 0,25 % à 0,80 % par ordre selon la région et le type d'ordre. | **Bougies journalières** : environ 3 allers-retours par an. Le backtest compte 0,40 % de frais plus 0,05 % de glissement par ordre. |
+| Les frais et le glissement détruisent les stratégies qui tradent souvent. Depuis juillet 2026, au premier palier, Kraken facture 0,40 % pour un ordre qui attend dans le carnet et 0,80 % pour un ordre au marché, celui du bot. | **Bougies journalières** : environ 3 allers-retours par an. Le backtest compte 0,80 % de frais plus 0,05 % de glissement par ordre. |
 | Le sur-ajustement est le piège n° 1 : des paramètres optimisés sur le passé brillent en backtest puis déçoivent. | Peu de règles, **paramètres classiques choisis avant les tests** (55/20, le système « turtle »), validation *walk-forward*. |
 | Le biais d'anticipation (utiliser un prix pas encore connu) fausse beaucoup de backtests. | Décision à la clôture et exécution à l'ouverture suivante. Des tests automatiques vérifient que modifier l'avenir ne change rien au passé. |
 | Réduire l'exposition quand la volatilité monte améliore le rapport rendement/risque. | Taille de position par **volatilité cible**. |
@@ -217,6 +217,53 @@ rejoué chaque jour de 2019 à 2026, pour les sept bots acheteurs :
 
 Le tableau de bord (`reports/labo.html`) montre tout cela : courbes,
 tournoi détaillé, corrélations, répartition du portefeuille, simulation.
+
+## Au-delà du bitcoin : le test sans biais du survivant
+
+Le bot n'avait été jugé que sur le bitcoin et l'ether, les deux plus grands
+survivants. Juger une stratégie sur les gagnants que l'on connaît aujourd'hui
+gonfle les résultats : c'est le **biais du survivant**. `python -m tradebot
+universe` refait donc le test comme on aurait pu le faire à l'époque. Au
+1er janvier de chaque année de 2019 à 2024, il prend les 20 cryptos les plus
+échangées sur Binance le mois précédent (hors stablecoins), **perdantes
+comprises** : Terra (LUNA) effondrée, Bitcoin SV retirée de la cote, d'autres
+renommées ou abandonnées. Les réglages restent ceux du bot (55/20), sans aucun
+ajustement. Les coûts sont ceux de Kraken (0,85 % par ordre). Le capital est
+réparti à parts égales entre les cryptos encore cotées, revues chaque mois.
+
+| Départ le 1er janvier | Bot : rdt/an | Bot : perte max | Achat-conservation : rdt/an | Achat-conservation : perte max |
+|---|---:|---:|---:|---:|
+| 2019 (19 cryptos) | **+17,2 %** | **30,5 %** | +14,5 % | 87,0 % |
+| 2020 | +18,7 % | **32,8 %** | **+33,4 %** | 79,4 % |
+| 2021 | **+11,3 %** | **33,2 %** | +1,9 % | 85,4 % |
+| 2022 | **+12,1 %** | **22,3 %** | −27,5 % | 81,6 % |
+| 2023 | **+10,4 %** | **21,6 %** | −7,4 % | 82,1 % |
+| 2024 | **+4,4 %** | **19,7 %** | −34,0 % | 82,9 % |
+
+Données jusqu'au 30 novembre 2026. Détail crypto par crypto, courbes et
+autres stratégies : `reports/univers.html`.
+
+* **La perte maximale est le point fort du bot.** Sur les 119 cryptos
+  testées (6 départs), elle est plus faible qu'en achat-conservation **dans
+  tous les cas**. La médiane est de 32 à 47 % selon le départ, contre 80 à
+  95 %.
+* **Le bot ne bat pas un marché qui monte fort** (départ 2020). Il évite
+  surtout les effondrements : en partant de 2022 à 2024, l'achat-conservation
+  perd de 7 à 34 % par an, alors que le bot reste positif.
+* Son ratio de Sharpe est meilleur qu'en achat-conservation pour 72 cryptos
+  sur 119 seulement. Sur une crypto isolée, il se trompe souvent : c'est le
+  panier qui lisse.
+* Les autres stratégies du labo font moins bien sur ce test : momentum 12 mois
+  de −0,7 à +17,6 % par an, moyenne 200 jours avec des pertes maximales de 62
+  à 81 %, RSI(2) en perte à chaque départ.
+* Les rendements baissent avec les départs récents (+4,4 % par an depuis
+  2024). Le bot gagne peu quand aucune tendance ne dure, et ses frais restent
+  dus.
+* Limites : prix des paires en USDT de Binance, proches de ceux de Kraken en
+  dollars mais pas identiques. Une crypto qui disparaît est supposée vendue à
+  son dernier cours, ce qui est optimiste en cas d'arrêt brutal. Les réglages
+  55/20 ont été choisis avant ce test, mais en connaissant l'histoire du
+  bitcoin.
 
 ---
 
