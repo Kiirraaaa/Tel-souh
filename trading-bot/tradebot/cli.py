@@ -14,7 +14,8 @@ from typing import Any
 import pandas as pd
 import yaml
 
-from .backtest import COST_PRESETS, Costs, is_close_only, run_backtest
+from .backtest import (COST_PRESETS, LIMIT_MARGIN, MAKER_FEE, Costs, check_order_options, is_close_only,
+                       limit_order_summary, run_backtest)
 from .config import (Config, live_confirmed, load_config, load_dotenv, typed_params, validate_costs,
                      LIVE_CONFIRM_ENV)
 from .data import download_binance, fetch_ccxt, load_csv, save_csv
@@ -177,17 +178,65 @@ def cmd_download(args) -> int:
     return 0
 
 
+def _order_options(args) -> dict[str, Any]:
+    """Type d'ordre du backtest : au marché (par défaut, comme le bot réel) ou
+    ordres limites (--entry-orders limit), avec leurs réglages."""
+    given = {k: getattr(args, k) for k in ("maker_fee", "limit_margin", "unfilled")
+             if getattr(args, k) is not None}
+    if args.entry_orders != "limit":
+        if given:
+            raise ValueError("--maker-fee, --limit-margin et --unfilled ne servent qu'avec --entry-orders limit")
+        return {}
+    options = {"entry_orders": "limit", "maker_fee": MAKER_FEE, "limit_margin": LIMIT_MARGIN, "unfilled": "wait",
+               **given}
+    check_order_options(**options, labels={"maker_fee": "--maker-fee", "limit_margin": "--limit-margin",
+                                           "entry_orders": "--entry-orders", "unfilled": "--unfilled"})
+    return options
+
+
+def limit_order_lines(summary: dict[str, float], unfilled: str = "wait") -> list[str]:
+    """Bilan des ordres limites d'un backtest (voir `limit_order_summary`)."""
+    s = summary
+    lines = [f"Ordres limites : {s['wanted']} ordres voulus (entrées, ajustements, sorties hors stop)"]
+    if not s["wanted"]:
+        return lines
+    lines.append(f"  exécutés en ordre limite : {s['maker']} ({s['maker_share']:.0%}), dont {s['first_candle_share']:.0%} "
+                 f"des ordres voulus dès la première bougie ; attente moyenne {s['avg_candles']:.2f} bougie "
+                 "(1 = la bougie qui suit la décision)")
+    if unfilled == "market":
+        lines.append(f"  au marché après un ordre limite non exécuté : {s['market']}")
+    lines.append(f"  abandonnés, la stratégie ne les demandant plus : {s['missed']}, dont {s['missed_entries']} "
+                 f"entrée(s) sur {s['entries']}")
+    lines.append(f"  devenus inutiles, le stop s'étant déclenché avant : {s['stopped']}")
+    lines.append(f"  prix obtenu, comparé à un ordre au marché à la première bougie : {s['price_gap']:+.2%} (hors frais ; "
+                 "positif = moins bon)")
+    if s["open"]:
+        lines.append(f"  encore en attente à la fin des données : {s['open']}")
+    return lines
+
+
 def cmd_backtest(args) -> int:
     df, tf = _load_data(args)
     name, params, costs, limits, capital = _settings(args)
+    orders = _order_options(args)
     strategy = build_strategy(name, tf, params)
-    res = run_backtest(df, strategy, costs, limits, starting_cash=capital)
+    res = run_backtest(df, strategy, costs, limits, starting_cash=capital, **orders)
     stats = summarize(res.active_equity, tf, res.trades, res.exposure)
     bench = summarize(res.active_benchmark, tf)
     eq = res.active_equity
     print(f"{strategy.describe()} — {Path(args.data).name} {tf}, du {eq.index[0]:%Y-%m-%d} au {eq.index[-1]:%Y-%m-%d}")
-    print(f"Frais {costs.fee_rate:.2%} par ordre, glissement {costs.slippage:.2%}\n")
+    if orders:
+        retry = ("ordre au marché à l'ouverture suivante" if orders["unfilled"] == "market"
+                 else "la stratégie redécide à la clôture suivante")
+        print(f"Ordres limites au cours de clôture, valables une bougie : frais {orders['maker_fee']:.2%}, sans "
+              f"glissement, exécutés si la bougie passe {orders['limit_margin']:.2%} au-delà ; non exécutés : {retry}")
+        print(f"Stops au marché : frais {costs.fee_rate:.2%}, glissement {costs.slippage:.2%}\n")
+    else:
+        print(f"Frais {costs.fee_rate:.2%} par ordre, glissement {costs.slippage:.2%}\n")
     print(comparison_table({"stratégie": stats, "achat-conserv.": bench}))
+    if orders:
+        print()
+        print("\n".join(limit_order_lines(limit_order_summary(res.limit_orders), orders["unfilled"])))
     if args.trades:
         save_csv_trades = Path(args.trades)
         save_csv_trades.parent.mkdir(parents=True, exist_ok=True)
@@ -203,11 +252,20 @@ def cmd_backtest(args) -> int:
             "Résultats passés : ils ne garantissent rien pour l'avenir.",
             f"Décision à la clôture, exécution à l'ouverture suivante ; stops exécutés {fills}.",
         ]
+        order_costs = f"frais {pct(costs.fee_rate, digits=2)} et glissement {pct(costs.slippage, digits=2)} par ordre"
+        if orders:
+            retry = ("passés au marché à l'ouverture suivante" if orders["unfilled"] == "market"
+                     else "la stratégie redécide à la clôture suivante")
+            notes[1] = (f"Décision à la clôture, ordre limite à ce cours, valable pendant la bougie suivante et exécuté "
+                        f"si elle passe {pct(orders['limit_margin'], digits=2)} au-delà (frais "
+                        f"{pct(orders['maker_fee'], digits=2)}, sans glissement) ; non exécutés : {retry}. "
+                        f"Stops au marché, exécutés {fills}.")
+            order_costs = (f"ordres limites : frais {pct(orders['maker_fee'], digits=2)} · stops : {order_costs}")
         settings = ", ".join(f"{k}={v}" for k, v in strategy.params.items())
         page = render_report(
             f"Backtest : {strategy_title(name, strategy.params)}",
-            f"{Path(args.data).stem}, bougies {tf}, du {eq.index[0]:%d/%m/%Y} au {eq.index[-1]:%d/%m/%Y} · frais "
-            f"{pct(costs.fee_rate, digits=2)} et glissement {pct(costs.slippage, digits=2)} par ordre · réglages : {settings}",
+            f"{Path(args.data).stem}, bougies {tf}, du {eq.index[0]:%d/%m/%Y} au {eq.index[-1]:%d/%m/%Y} · "
+            f"{order_costs} · réglages : {settings}",
             eq, res.active_benchmark, {"Stratégie": stats, "Achat-conservation": bench}, res.trades, notes,
         )
         print(f"Rapport -> {write_report(args.report, page)}")
@@ -674,6 +732,17 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--capital", type=float, help="capital de départ (par défaut : celui de --config, sinon 10 000)")
     b.add_argument("--report", help="fichier HTML de rapport")
     b.add_argument("--trades", help="fichier CSV des ordres simulés")
+    b.add_argument("--entry-orders", choices=["market", "limit"], default="market",
+                   help="market : ordres au marché, comme le bot réel (par défaut) ; limit : étude d'ordres "
+                        "limites au cours de clôture, valables une bougie (les stops restent au marché)")
+    b.add_argument("--maker-fee", type=float,
+                   help=f"frais d'un ordre limite, ex. {MAKER_FEE} pour 0,40 %% (par défaut), avec --entry-orders limit")
+    b.add_argument("--limit-margin", type=float,
+                   help=f"marge que la bougie doit franchir pour exécuter l'ordre limite (par défaut {LIMIT_MARGIN}, "
+                        "soit 0,05 %%)")
+    b.add_argument("--unfilled", choices=["wait", "market"],
+                   help="ordre limite non exécuté : wait, la stratégie redécide à la clôture (par défaut) ; "
+                        "market, ordre au marché à l'ouverture suivante")
     b.set_defaults(func=cmd_backtest)
 
     s = sub.add_parser("sweep", help="sensibilité aux paramètres")
