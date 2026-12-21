@@ -1,7 +1,11 @@
 # Bot de trading : un passage toutes les 15 minutes (Linux, macOS).
 #
-# Installer : crontab -e, puis coller UNE des lignes ci-dessous en remplaçant
-# /chemin/vers/trading-bot par le dossier du projet.
+# Le plus simple : bash deploy/installer.sh installe tout et ajoute la bonne
+# ligne (marquée « # tradebot-installer », jamais en double ; retrait :
+# bash deploy/installer.sh --desinstaller).
+# À la main : crontab -e, puis coller UNE des lignes ci-dessous en remplaçant
+# /chemin/vers/trading-bot par le dossier du projet (entre apostrophes s'il
+# contient des espaces : cd '/chemin/avec espaces/trading-bot').
 #
 # Chaque passage est sans effet tant qu'aucune nouvelle bougie n'est clôturée :
 # le bot ne refait jamais un ordre déjà passé. Les passages rapprochés servent
