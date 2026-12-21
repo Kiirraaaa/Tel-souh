@@ -8,6 +8,7 @@ la vraie crontab, le réseau et pip ne sont jamais touchés.
 from __future__ import annotations
 
 import os
+import plistlib
 import re
 import shutil
 import stat
@@ -16,6 +17,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
@@ -338,6 +340,42 @@ def test_macos_refuse_documents_et_propose_launchd(tmp_path):
     assert res.returncode == 0, _sortie(res)
     assert "com.tradebot.plist" in res.stdout and "launchctl load" in res.stdout
     assert len(q.nos_lignes()) == 1
+
+
+def test_macos_commandes_launchd_affichees_fonctionnent(tmp_path):
+    p = Projet(tmp_path / "mon bot")
+    res = p.run("--oui", TRADEBOT_SYSTEME="Darwin")
+    commande = next(ligne.strip() for ligne in res.stdout.splitlines() if ligne.strip().startswith("sed "))
+    sortie = tmp_path / "com.tradebot.plist"
+    commande = commande.replace("~/Library/LaunchAgents/com.tradebot.plist", str(sortie))
+    subprocess.run(["/bin/sh", "-c", commande], check=True)
+    plist = plistlib.loads(sortie.read_bytes())
+    assert plist["WorkingDirectory"] == str(p.dir)
+    assert plist["ProgramArguments"][0] == str(p.dir / ".venv" / "bin" / "python")
+    assert plist["StandardOutPath"] == str(p.dir / "state" / "launchd.log")
+    assert f"mkdir -p '{p.dir}/state'" in res.stdout
+
+
+def test_modeles_deploy_concordants():
+    """cron, systemd, launchd et Windows lancent la même commande, et les
+    journaux vont dans les dossiers d'état des modèles de configuration."""
+    bot = "-m tradebot run --config config.yaml --once"
+    portefeuille = "-m tradebot portfolio run --config portefeuille.yaml --once"
+    cron = (DEPLOY / "cron.txt").read_text()
+    service = (DEPLOY / "tradebot.service").read_text()
+    tache = (DEPLOY / "windows-tache.ps1").read_text(encoding="utf-8-sig")
+    for texte in (cron, service, tache):
+        assert bot in texte and portefeuille in texte
+    plist = plistlib.loads((DEPLOY / "com.tradebot.plist").read_bytes())
+    assert " ".join(plist["ProgramArguments"][1:]) == bot
+    assert plist["ProgramArguments"][0] == "/chemin/vers/trading-bot/.venv/bin/python"
+
+    etat = yaml.safe_load((ROOT / "config.example.yaml").read_text())["state_dir"]
+    etat_pf = yaml.safe_load((ROOT / "portefeuille.example.yaml").read_text())["state_dir"]
+    assert _ligne_modele(False).endswith(f"mkdir -p {etat} && .venv/bin/python {bot} >> {etat}/cron.log 2>&1")
+    assert _ligne_modele(True).endswith(
+        f"mkdir -p {etat_pf} && .venv/bin/python {portefeuille} >> {etat_pf}/cron.log 2>&1")
+    assert plist["StandardOutPath"] == plist["StandardErrorPath"] == f"/chemin/vers/trading-bot/{etat}/launchd.log"
 
 
 # --------------------------------------------------------------------------- #
