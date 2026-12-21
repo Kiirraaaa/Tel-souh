@@ -73,6 +73,12 @@ def stop_level(state: BotState) -> float | None:
     return state.stop_price
 
 
+def loss(dd: float) -> str:
+    """Baisse depuis un sommet (fraction positive) : « −8,4 % », ou « 0,0 % »
+    sans signe quand il n'y en a pas."""
+    return fmt.pct(-dd) if round(dd * 100, 1) else fmt.pct(0.0, signed=False)
+
+
 def _lower_first(text: str) -> str:
     return text[:1].lower() + text[1:]
 
@@ -136,8 +142,8 @@ class BotView:
         now = self.recul()
         worst = max(self.state.max_drawdown or 0.0, now or 0.0)
         limit = self.cfg.risk.max_drawdown_halt
-        head = "Au sommet" if now == 0 else f"Recul depuis le sommet : {fmt.pct(-now) if now is not None else fmt.DASH}"
-        return f"{head} (pire : {fmt.pct(-worst)} ; coupe-circuit à {fmt.pct(-limit, 0)})"
+        head = "Au sommet" if now == 0 else f"Recul depuis le sommet : {loss(now) if now is not None else fmt.DASH}"
+        return f"{head} (pire : {loss(worst)} ; coupe-circuit à {fmt.pct(-limit, 0)})"
 
     def pending(self) -> str | None:
         p = self.state.pending
@@ -186,8 +192,8 @@ def bot_block(cfg, state: BotState, *, outlook: str | None, reset_command: str) 
     price = fmt.price(v.price, cfg.quote) if v.price is not None else "prix inconnu"
     now = v.recul()
     facts = " ; ".join(x for x in (v.stop(compact=True), v.capital(compact=True)) if x)
-    if now:
-        facts += f", recul {fmt.pct(-now)}"
+    if now and round(now * 100, 1):
+        facts += f", recul {loss(now)}"
     if state.pending:
         facts += " ; ORDRE EN SUSPENS"
     if state.halted:

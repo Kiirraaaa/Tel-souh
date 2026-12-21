@@ -52,6 +52,10 @@ def test_french_formats():
     assert plain(fmt.quantity(0.012340000)) == "0,01234" and plain(fmt.quantity(1523.4, "ADA")) == "1 523,4 ADA"
     assert plain(fmt.level(81300.0, 87250.0, "USD")) == "81 300,00 USD (-6,8 %)"
     assert fmt.money(float("nan")) == fmt.money(None) == "—"
+    # Jamais de « −0 » : une valeur arrondie à zéro n'a pas de signe moins.
+    assert plain(fmt.pct(-0.0)) == "+0,0 %" and plain(fmt.pct(-0.00001, signed=False)) == "0,0 %"
+    assert plain(fmt.money(-0.001, "USD", signed=True)) == "+0,00 USD" and plain(fmt.number(-0.004)) == "0,00"
+    assert plain(fmt.money(-0.006, "USD", signed=True)) == "-0,01 USD"
     assert fmt.date("2026-12-01T10:20:30+00:00") == "01/12/2026"
     assert fmt.date(pd.Timestamp("2026-12-31 23:00", tz="UTC").value // 10**6) == "31/12/2026"
     assert fmt.candle("2026-12-20T00:00:00+00:00", "1d") == "du 20/12/2026"
@@ -167,6 +171,14 @@ def check_levels(rep: Replay, t: int) -> int:
         return 0
     for value in o.levels.values():
         assert fmt.price(value, "USD") in o.text, (o.text, value)
+    # Le texte annonce le bon sens : sortie en position, achat hors marché.
+    words = o.text.lower()
+    if pos > 0:
+        assert any(w in words for w in ("sortie", "passage à la vente", "aucune vente")), o.text
+    elif pos < 0:
+        assert any(w in words for w in ("rachat", "passage à l'achat")), o.text
+    else:
+        assert "achat" in words and "sortie" not in words and "vente prévue" not in words, o.text
     checks = 0
 
     def after(c: float, **kw) -> tuple[int, bool]:
@@ -383,6 +395,9 @@ def test_bot_message_flat_and_where_the_stop_lives():
                           outlook="Achat si une clôture dépasse 95 400,00 USD (+9,3 %)"))
     assert "Position : hors marché (tout en liquidités)" in text and "Stop" not in text
     assert "Au sommet (pire : -8,4 %" in text
+    fresh = flat.__class__(**{**flat.__dict__, "max_drawdown": 0.0})
+    assert "Au sommet (pire : 0,0 % ; coupe-circuit à -45 %)" in plain(bot_text(
+        cfg_for(), fresh, price=87250.0, candle="2026-12-20T00:00:00+00:00"))
     assert text.endswith("Prochain signal : achat si une clôture dépasse 95 400,00 USD (+9,3 %)")
     soft = plain(bot_text(cfg_for(), held_state(stop_order_id=None, stop_order_price=None), price=87250.0,
                           candle="2026-12-20T00:00:00+00:00"))

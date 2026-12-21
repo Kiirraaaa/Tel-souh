@@ -34,6 +34,8 @@ def number(v: float | None, digits: int = 2, signed: bool = False) -> str:
     if not _finite(v):
         return DASH
     v = float(v)
+    if round(v, digits) == 0:
+        v = 0.0  # jamais « −0,00 » pour une valeur arrondie à zéro
     text = f"{v:+,.{digits}f}" if signed else f"{v:,.{digits}f}"
     return text.replace(",", THIN).replace(".", ",").replace("-", MINUS)
 
