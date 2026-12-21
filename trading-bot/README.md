@@ -14,9 +14,10 @@ une **plateforme virtuelle**, jour après jour, comme sur un compte réel.
   rejoué bougie par bougie, passe les mêmes ordres aux mêmes prix que le
   backtest.
 * **Prudent par construction** : spot uniquement, jamais de vente à découvert
-  ni d'effet de levier. Le stop reste posé chez la plateforme en permanence,
-  un coupe-circuit coupe tout en cas de perte anormale, et un ordre dont la
-  réponse s'est perdue est retrouvé par son identifiant, jamais renvoyé.
+  ni d'effet de levier. Sur Kraken, le stop reste posé chez la plateforme en
+  permanence ; un coupe-circuit coupe tout en cas de perte anormale, et un
+  ordre dont la réponse s'est perdue est retrouvé par son identifiant, jamais
+  renvoyé.
 * **Kraken testé de bout en bout**, stops compris. Les autres plateformes de
   ccxt (Coinbase, NDAX, Bitstamp…) fonctionnent avec un stop vérifié par le
   bot à chaque bougie (voir « Choisir une plateforme »).
@@ -116,7 +117,8 @@ leurs propres entrées et forment chacune un seul compte sur les cinq ans) :
 * Les paramètres voisins (entrée 20 à 150, sortie 20 à 60) donnent tous des
   Sharpe entre 0,71 et 0,94 sur BTC, mesurés sur la même période (depuis le
   14 janvier 2018). C'est un plateau, pas un pic isolé, ce qui est bon signe.
-  Une sortie plus rapide (10 jours) coûte cher en frais : Sharpe de 0,5 à 0,6.
+  Une sortie plus rapide (10 jours) fait nettement moins bien : Sharpe de 0,5
+  à 0,6.
 * Les frais comptent, mais modérément à ce rythme : le Sharpe BTC passe de
   1,17 avec 0,10 % de frais à 1,12 avec 0,40 % et 1,05 avec 0,80 %.
 * Mi-décembre 2026, la stratégie BTC est en recul d'environ 33 % depuis son
@@ -300,6 +302,15 @@ nécessaire, seulement des fichiers publics). Avec `--source ccxt --exchange
 kraken --symbol BTC/USD`, les bougies viennent directement d'une plateforme ;
 Kraken n'en renvoie que les 720 dernières.
 
+Seules les bougies clôturées sont enregistrées. Les premiers jours du mois,
+le mois précédent est repris des fichiers quotidiens de Binance (l'archive
+mensuelle n'est publiée qu'au bout de quelques jours). `download` signale
+les bougies manquantes, au milieu comme à la fin de la série (pour les ETF et
+le forex : plus de deux jours ouvrés d'affilée sans séance). Quand une crypto
+n'a aucune bougie pendant au moins 7 jours (retrait de la cote, ou symbole
+repris par un autre actif, comme LUNAUSDT en mai 2022), seule la dernière
+période de cotation est gardée ; `--all-listings` garde tout l'historique.
+
 ### 2. Backtester
 
 ```bash
@@ -340,7 +351,9 @@ python -m tradebot simulate --data data/QQQ-1d.csv --strategy tsmom --param targ
 
 Sans accès à Yahoo, `--source etf` utilise deux copies publiques de ses
 données hébergées sur GitHub, recousues et vérifiées l'une contre l'autre ;
-TLT et GLD s'y arrêtent fin 2025. `--costs crypto|etf|forex` choisit le
+TLT et GLD s'y arrêtent fin 2025 (le téléchargement le signale) :
+rafraîchissez-les avec `--source yahoo` avant de vous fier aux résultats.
+`--costs crypto|etf|forex` choisit le
 modèle de coûts d'une classe d'actifs pour `backtest`, `sweep`,
 `walkforward` et `simulate`. Les stratégies vendeuses (`allow_short: true`)
 ne servent qu'au labo : le bot papier ou réel les refuse.
@@ -379,7 +392,10 @@ peuvent pas tourner en même temps (verrou).
    date d'expiration. Une clé par bot ou par portefeuille, jamais partagée
    avec un autre logiciel.
 3. Mettez les clés dans `.env` (voir `.env.example`), jamais dans `config.yaml`
-   ni dans git.
+   ni dans git. Le bot lit le `.env` du dossier de `config.yaml`, puis celui
+   du dossier courant, sans écraser une variable déjà définie. Enregistrez-le
+   en UTF-8 : une ligne illisible est ignorée et signalée par son numéro,
+   jamais par son contenu.
 4. Dans `config.yaml` : `mode: live`, un `capital` modeste, et
    `state_dir: state-live` (le bot refuse de mélanger l'état papier et l'état
    réel).
@@ -392,7 +408,9 @@ peuvent pas tourner en même temps (verrou).
 
 Notifications Telegram (facultatif) : créez un bot avec @BotFather, mettez
 `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID` dans `.env`, puis `notify.telegram:
-true`.
+true`. Si une notification échoue (jeton ou identifiant faux, panne réseau),
+le journal (`bot.log`, ou `portefeuille.log` pour un portefeuille) le
+signale, sans jamais écrire le jeton.
 
 ### 7. Plusieurs cryptos : le portefeuille de bots
 
@@ -435,7 +453,10 @@ Règles dans `univers.yaml` ; résultats dans « Au-delà du bitcoin ».
   laissé en place entre deux passages. La position reste protégée si la
   machine s'éteint, plante ou perd le réseau. Le stop n'est retiré qu'au
   moment d'une vente voulue, et reposé si cette vente échoue. Sur les
-  plateformes non testées, le stop est vérifié par le bot à chaque bougie.
+  plateformes non testées (réglage `exchange_stops: auto | on | off`), le
+  stop est vérifié par le bot à chaque clôture de bougie, avec une vente au
+  marché : rien ne protège alors la position entre deux clôtures, ni quand
+  la machine est éteinte.
 * **Jamais d'ordre en double** : chaque ordre porte un identifiant client
   (« tb… ») enregistré **avant** l'envoi. Si la réponse se perd (coupure,
   plantage, maintenance), le passage suivant retrouve l'ordre par cet
@@ -459,7 +480,9 @@ Règles dans `univers.yaml` ; résultats dans « Au-delà du bitcoin ».
 * **Bougies manquées** pendant une panne : rejouées pour la mémoire de la
   stratégie (changement de mois, plus haut atteint), sans ordre rétroactif.
 * **Plafond d'ordre** optionnel (`max_order_value`), contre un bug qui
-  voudrait acheter cent fois trop.
+  voudrait acheter cent fois trop. Le bot entre alors en plusieurs fois, sur
+  plusieurs bougies ; le backtest fait de même (avec `--config`, il prend
+  aussi le capital du bot).
 * **Journal complet** des ordres dans `trades.csv` (voir « Impôts »).
 
 ## Faire tourner le bot tout seul
@@ -582,8 +605,11 @@ tests/             84 tests, sur la plateforme virtuelle
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir
 `strategies/donchian.py`), avec `prepare()` pour les indicateurs et
 `decide()` pour la décision à chaque clôture, puis l'enregistrer dans
-`strategies/__init__.py`. Les tests de non-anticipation s'appliquent à toute
-nouvelle stratégie qu'on y ajoute.
+`strategies/__init__.py`. Les tests de non-anticipation
+(`tests/test_lookahead.py`) s'appliquent d'office, avec ses réglages par
+défaut, à toute stratégie qu'on y enregistre : modifier les prix à partir
+d'une bougie ne doit changer ni le capital, ni les ordres, ni les décisions
+des bougies précédentes.
 
 ## Limites connues et pistes
 
