@@ -68,15 +68,18 @@ def parse_grid(items: list[str] | None) -> dict[str, list[Any]]:
 
 
 def _load_data(args) -> tuple[pd.DataFrame, str]:
+    from .data import gap_report
+
     df = load_csv(args.data)
     if args.start:
         df = df[df.index >= pd.Timestamp(args.start, tz="UTC")]
     if args.end:
         df = df[df.index <= pd.Timestamp(args.end, tz="UTC")]
     tf = args.timeframe or infer_timeframe(df)
-    gaps = check_gaps(df, tf)
-    if gaps and gaps < 0.05 * len(df):  # au-delà, marché fermé le week-end (actions, forex)
-        log.warning("%d bougie(s) manquante(s) dans les données", gaps)
+    # Crypto : toute bougie manquante, et les interruptions de cotation ;
+    # actions et forex : plus de deux jours ouvrés d'affilée sans séance.
+    for message in gap_report(df, tf):
+        log.warning("%s : %s", Path(args.data).name, message)
     return df, tf
 
 
@@ -99,24 +102,40 @@ def _settings(args) -> tuple[str, dict[str, Any], Costs, RiskLimits, float]:
 # --------------------------------------------------------------------------- #
 
 def cmd_download(args) -> int:
+    from .data import drop_incomplete, gap_report, keep_last_listing, missing_at_end
+
+    crypto = args.source in ("binance", "ccxt")  # marchés ouverts 7 j/7
+    # ETF et forex : fermés le week-end ; Yahoo : selon le symbole (déduit des données).
+    weekdays = False if crypto else (None if args.source == "yahoo" else True)
+    tf = args.timeframe if crypto else "1d"  # les autres sources sont journalières
     if args.source == "binance":
-        df = download_binance(args.symbol, args.timeframe, args.start, args.end, cache_dir=args.cache)
+        df = download_binance(args.symbol, tf, args.start, args.end, cache_dir=args.cache,
+                              all_listings=args.all_listings)
     elif args.source == "ccxt":
         from .broker import make_exchange
 
         exchange = make_exchange(args.exchange)
         since = pd.Timestamp(args.start + "-01", tz="UTC").to_pydatetime()
-        df = fetch_ccxt(exchange, args.symbol, args.timeframe, since=since)
+        # La plateforme renvoie aussi la bougie en cours : seules les clôturées sont gardées.
+        df = drop_incomplete(fetch_ccxt(exchange, args.symbol, tf, since=since), tf)
+        df = keep_last_listing(df, tf, args.symbol, args.all_listings)
     else:
         from .sources import download
 
         df = download(args.source, args.symbol, start=args.start + "-01" if len(args.start) == 7 else args.start)
+    if df.empty:
+        raise RuntimeError(f"Aucune bougie clôturée pour {args.symbol}")
     save_csv(df, args.out)
     print(f"{len(df)} bougies, du {df.index[0]:%Y-%m-%d} au {df.index[-1]:%Y-%m-%d} -> {args.out}")
-    if args.source in ("binance", "ccxt"):  # marchés ouverts 24 h/24 : pas de trou attendu
-        gaps = check_gaps(df, args.timeframe)
-        if gaps:
-            print(f"Attention : {gaps} bougie(s) manquante(s)")
+    for message in gap_report(df, tf, weekdays=weekdays):
+        print(f"Attention : {message}")
+    if crypto:  # la série doit aller jusqu'à la dernière bougie clôturée (ou la fin de --end)
+        until = pd.Timestamp(args.end + "-01", tz="UTC") + pd.offsets.MonthBegin() if args.end else None
+        # Archives Binance : fichiers quotidiens jusqu'à hier, jamais les bougies du jour.
+        late = missing_at_end(df, tf, until, whole_days=args.source == "binance")
+        if late:
+            print(f"Attention : {late} bougie(s) clôturée(s) manquent après la dernière (archive pas encore "
+                  "publiée, ou marché retiré de la cote ?)")
     return 0
 
 
@@ -420,6 +439,9 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--end", default=None, help="AAAA-MM")
     d.add_argument("--exchange", default="kraken", help="plateforme ccxt (source ccxt)")
     d.add_argument("--cache", default="data/raw")
+    d.add_argument("--all-listings", action="store_true",
+                   help="crypto : tout garder malgré une interruption de cotation d'au moins 7 jours "
+                        "(par défaut, seule la dernière période : le symbole a pu être repris par un autre actif)")
     d.add_argument("--out", required=True)
     d.set_defaults(func=cmd_download)
 
