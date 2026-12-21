@@ -582,7 +582,7 @@ def test_a_capital_edited_after_start_does_not_fake_a_gain_or_loss(tmp_path):
     rep = run(pf, ex, btc, WARMUP - 1, WARMUP + 30)[-1]
     before = status_lines(cfg)[-1]
     assert before.startswith("Total :") and "(départ 10,000.00," in before
-    summary = summary_text(cfg, rep).splitlines()[-1]
+    summary = next(line for line in summary_text(cfg, rep).splitlines() if line.startswith("Total :"))
     page = render_portfolio(cfg)
     # Seule modification : la part de BTC passe de 6 000 à 9 000 dans le fichier.
     path.write_text(path.read_text(encoding="utf-8").replace("capital: 6000", "capital: 9000"), encoding="utf-8")
@@ -591,7 +591,7 @@ def test_a_capital_edited_after_start_does_not_fake_a_gain_or_loss(tmp_path):
     assert lines[-1] == before  # même total, même départ, même performance
     assert ("  Attention : portefeuille.yaml indique 9,000.00 USD, mais le bot a démarré avec 6,000.00 : "
             "un capital modifié après le démarrage est ignoré.") in lines
-    assert summary_text(edited, rep).splitlines()[-1] == summary
+    assert summary in summary_text(edited, rep).splitlines()
     assert tiles(render_portfolio(edited)) == tiles(page)
     assert tiles(page)[0][1] == "départ 10\u202f000 USD"
     btc_state = pf.traders[0].store.load()

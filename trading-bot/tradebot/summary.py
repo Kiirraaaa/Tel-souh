@@ -203,17 +203,24 @@ def bot_block(cfg, state: BotState, *, outlook: str | None, reset_command: str) 
 
 
 def fit(head: list[str], blocks: list[tuple[list[str], str]], limit: int = LIMIT,
-        more: str = "python -m tradebot portfolio status") -> str:
-    """Le message complet s'il tient, sinon une ligne par bot, sinon les
-    premières lignes et le nombre de bots omis."""
+        more: str = "python -m tradebot portfolio status", keep: list[bool] | None = None) -> str:
+    """Le message complet s'il tient ; sinon le détail des seuls bots
+    signalés par `keep` (ordre, arrêt, erreur) et une ligne pour les autres ;
+    sinon une ligne par bot ; sinon les premières lignes et le nombre de
+    bots omis. Jamais une ligne coupée."""
     full = "\n".join(head + [line for lines, _ in blocks for line in lines])
     if len(full) <= limit:
         return full
-    shorts = [short for _, short in blocks]
     note = f"(détails : {more})"
-    compact = "\n".join(head + shorts + [note])
-    if len(compact) <= limit:
-        return compact
+    tries = []
+    if keep and any(keep) and not all(keep):
+        tries.append([line for (lines, short), k in zip(blocks, keep) for line in (lines if k else [short])])
+    tries.append([short for _, short in blocks])
+    for body in tries:
+        text = "\n".join(head + body + [note])
+        if len(text) <= limit:
+            return text
+    shorts = tries[-1]
     out = list(head)
     for i, line in enumerate(shorts):
         tail = f"… et {len(shorts) - i} autres bots : {more}"

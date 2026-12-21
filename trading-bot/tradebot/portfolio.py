@@ -532,6 +532,7 @@ def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
     # Un bot pas encore démarré compte pour sa part, au départ comme à l'arrivée.
     total, start, complete = 0.0, 0.0, True
     blocks: list[tuple[list[str], str]] = []
+    keep: list[bool] = []  # détail gardé dans un message trop long : ordre, arrêt, erreur
     for o in report.outcomes:
         b = bots[o.symbol]
         try:
@@ -540,7 +541,9 @@ def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
             state, complete = None, False
             blocks.append(([f"• {o.symbol} : état illisible — {o.error or b.state_dir}"],
                            f"• {o.symbol} : état illisible"))
+            keep.append(True)
             continue
+        keep.append(bool(o.events or o.error or (state is not None and (state.halted or state.pending))))
         if state is not None and o.equity is None:
             complete = False
         elif state is None:
@@ -561,7 +564,7 @@ def summary_text(cfg: PortfolioConfig, report: PortfolioReport) -> str:
     if complete and start > 0:
         lines.append(f"Total : {fmt.money(total, cfg.quote)}, {fmt.money(total - start, cfg.quote, signed=True)} "
                      f"({fmt.pct(total / start - 1)}) depuis le départ ({fmt.money(start, cfg.quote)})")
-    return fit(lines, blocks, more=f"python -m tradebot portfolio status --config {cfg.path.name}")
+    return fit(lines, blocks, more=f"python -m tradebot portfolio status --config {cfg.path.name}", keep=keep)
 
 
 def _brief(b: Config, state: BotState) -> str:

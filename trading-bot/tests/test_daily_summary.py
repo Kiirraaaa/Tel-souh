@@ -15,14 +15,17 @@ from tradebot import formats as fmt
 from tradebot.backtest import Costs, run_backtest
 from tradebot.config import Config, ExchangeConfig, NotifyConfig, StrategyConfig
 from tradebot.notify import NullNotifier
+from tradebot.portfolio import BotOutcome, PortfolioReport, load_portfolio, summary_text
 from tradebot.risk import RiskLimits
-from tradebot.state import BotState
+from tradebot.state import BotState, StateStore
 from tradebot.strategies import REGISTRY, build_strategy
 from tradebot.strategies.base import Context
 from tradebot.summary import LIMIT, bot_text, fit, worst_drawdown
 
 from conftest import close_time, make_candles
 from test_live import make_trader
+from test_portfolio_runtime import BOTS, SOL, WARMUP, market, portfolio, write
+from test_portfolio_runtime import run as run_portfolio
 
 EPS = 1e-6  # « juste au-dessus / juste en dessous » d'un niveau annoncé
 
@@ -544,3 +547,127 @@ def test_an_old_state_finds_its_worst_drawdown_in_equity_csv(tmp_path):
     trader.store.save(state)
     run_bot(trader, ex, candles, 200, 201)
     assert trader.store.load().max_drawdown >= worst - 1e-9
+
+
+# --------------------------------------------------------------------------- #
+# Portefeuille
+# --------------------------------------------------------------------------- #
+
+def with_heartbeat(path):
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("state_dir: etat", "state_dir: etat\nnotify: {heartbeat: true}"), encoding="utf-8")
+    return path
+
+
+def test_portfolio_summary_total_first_then_each_bot(tmp_path):
+    ex, btc = market()
+    notifier = Recorder()
+    cfg, pf = portfolio(with_heartbeat(write(tmp_path, mode="live", bots=BOTS + SOL)), ex, notifier)
+    reports = run_portfolio(pf, ex, btc, WARMUP - 1, WARMUP + 60)
+    summaries = notifier.texts("Portefeuille de 3 bots")
+    assert len(summaries) == len(reports)  # heartbeat : un résumé par bougie
+    for rep, text in zip(reports, summaries):
+        lines = plain(text).splitlines()
+        when = rep.outcomes[0].candle
+        assert lines[0] == f"[live] Portefeuille de 3 bots — clôture du {pd.Timestamp(when):%d/%m/%Y}"
+        events = [e for o in rep.outcomes for e in o.events]
+        assert len(lines[1:1 + len(events)]) == len(events)
+        assert all(re.match(r"(ACHAT|VENTE|STOP DÉCLENCHÉ) (BTC|ETH)/USD : ", e) for e in lines[1:1 + len(events)])
+        total = lines[1 + len(events)]
+        assert total.startswith("Total : ") and total.endswith("depuis le départ (10 300,00 USD)")
+        assert "• SOL/USD : non lancé — liquidités insuffisantes pour sa part de 300.00 USD" in lines
+        for symbol in ("BTC/USD", "ETH/USD"):
+            i = next(k for k, line in enumerate(lines) if line.startswith(f"• {symbol} : "))
+            assert lines[i + 1].startswith(("  Capital ", "  Stop ")) and lines[i + 2].startswith(
+                ("  Achat si", "  Sortie si"))
+    assert any(re.search(r"^(ACHAT|STOP DÉCLENCHÉ) ", t.splitlines()[1]) for t in summaries)
+    # Total : celui de status (parts de départ, bot non lancé compté pour sa part).
+    equity = sum(t.last_equity() for t in pf.traders[:2]) + 300.0
+    assert f"Total : {fmt.money(equity, 'USD')}," in summaries[-1]
+
+
+def test_portfolio_summary_marks_errors_and_halted_bots(tmp_path):
+    ex, btc = market()
+    notifier = Recorder()
+    cfg, pf = portfolio(write(tmp_path), ex, notifier)
+    k = WARMUP + 5
+    run_portfolio(pf, ex, btc, WARMUP - 1, k)
+    ex.free["BTC"] += 0.5  # achat à la main : le bot BTC s'arrête
+    eth = pf.traders[1]
+    real = eth.broker.fetch_candles
+
+    def broken(limit):
+        raise RuntimeError("panne de la plateforme")
+
+    eth.broker.fetch_candles = broken
+    rep = run_portfolio(pf, ex, btc, k, k + 1)[0]
+    eth.broker.fetch_candles = real
+    assert rep.outcomes[0].action == "arrêté" and rep.outcomes[1].error
+    text = plain(summary_text(cfg, rep))
+    lines = text.splitlines()
+    i = lines.index(next(line for line in lines if line.startswith("• BTC/USD : ARRÊTÉ : ")))
+    assert lines[i + 1] == ("  Pour reprendre : python -m tradebot portfolio reset-halt --config portefeuille.yaml "
+                            "--symbol BTC/USD")
+    assert "• ETH/USD : erreur — RuntimeError: panne de la plateforme" in lines
+    assert any(line.startswith("  Dernier état connu : ") for line in lines)
+    assert "Total : " in text  # dernier capital connu de chaque bot
+    # Le bot arrêté fait partie du résumé à chaque nouvelle bougie, une seule fois.
+    sent = len(notifier.texts("Portefeuille de 2 bots"))
+    run_portfolio(pf, ex, btc, k + 1, k + 2)
+    assert len(notifier.texts("Portefeuille de 2 bots")) == sent + 1
+    assert "ARRÊTÉ : " in notifier.texts("Portefeuille de 2 bots")[-1]
+
+
+def big_portfolio(tmp_path, n: int):
+    """n bots, chacun avec un grand livre en position et un stop."""
+    bots = "".join(f"  - {{symbol: C{i:02d}/USD, capital: 1000}}\n" for i in range(n))
+    cfg = load_portfolio(write(tmp_path, mode="paper", bots=bots))
+    outcomes = []
+    for b in cfg.bots:
+        store = StateStore(b.state_dir)
+        state = store.init("paper", b.exchange.symbol, 1000.0)
+        state.cash, state.qty, state.last_price, state.stop_price = 20.0, 9.8, 100.0, 92.5
+        state.stop_order_id, state.last_candle = "papier", "2026-12-20T00:00:00+00:00"
+        store.save(state)
+        outcomes.append(BotOutcome(b.exchange.symbol, action="aucune", candle=state.last_candle, equity=1000.0,
+                                   news=True, outlook="Sortie si le prix passe sous le stop 92,50 USD (−7,5 %)"))
+    outcomes[1].events = ["ACHAT : 9,8 C01 à 100,00 USD (980,00 USD) — entrée : cassure du canal"]
+    return cfg, PortfolioReport(outcomes)
+
+
+@pytest.mark.parametrize("n", [3, 30, 200])
+def test_a_big_portfolio_fits_in_one_telegram_message(tmp_path, n):
+    cfg, report = big_portfolio(tmp_path, n)
+    text = summary_text(cfg, report)
+    lines = plain(text).splitlines()
+    assert len(text) <= LIMIT < 4096
+    assert lines[0] == f"[paper] Portefeuille de {n} bots — clôture du 20/12/2026"
+    assert lines[1] == "ACHAT C01/USD : 9,8 C01 à 100,00 USD (980,00 USD) — entrée : cassure du canal"
+    assert lines[2] == f"Total : {plain(fmt.money(n * 1000.0, 'USD'))}, +0,00 USD (+0,0 %) depuis le départ " \
+                       f"({plain(fmt.money(n * 1000.0, 'USD'))})"
+    if n == 3:  # tout le détail
+        assert lines[3] == "• C00/USD : 100,00 USD ; 9,8 C00 = 980,00 USD (98 %)"
+        assert lines[4] == "  Stop 92,50 USD (-7,5 %, simulé en papier) ; capital 1 000,00 USD (+0,0 %)"
+        assert lines[5] == "  Sortie si le prix passe sous le stop 92,50 USD (-7,5 %)"
+    elif n == 30:  # une ligne par bot, sauf le détail de celui qui vient d'acheter
+        assert lines[3] == "• C00/USD : capital 1 000,00 USD (+0,0 %) ; en position"
+        assert lines[4] == "• C01/USD : 100,00 USD ; 9,8 C01 = 980,00 USD (98 %)"
+        assert lines[7] == "• C02/USD : capital 1 000,00 USD (+0,0 %) ; en position"
+        assert len(lines) == 3 + n + 2 + 1 and lines[-1].startswith("(détails : python -m tradebot portfolio status")
+    else:  # coupé : le nombre de bots omis et où tout voir
+        assert re.fullmatch(r"… et \d+ autres bots : python -m tradebot portfolio status --config portefeuille.yaml",
+                            lines[-1])
+        shown = sum(line.startswith("• ") for line in lines)
+        assert shown + int(lines[-1].split()[2]) == n
+
+
+def test_fit_keeps_whole_lines():
+    head = ["en-tête"]
+    blocks = [([f"• bot {i} " + "x" * 80, "  détail " + "y" * 80], f"• bot {i}") for i in range(100)]
+    text = fit(head, blocks, limit=500, more="status", keep=[i == 1 for i in range(100)])
+    assert len(text) <= 500 and text.splitlines()[0] == "en-tête"
+    assert all(line.startswith(("• bot ", "… et ")) for line in text.splitlines()[1:])
+    # Tout le détail tient : rien d'abrégé.
+    assert fit(head, blocks[:3], limit=600) == "\n".join(head + [line for lines, _ in blocks[:3] for line in lines])
+    few = fit(head, blocks[:5], limit=600, more="status", keep=[False, True, False, False, False])
+    assert few.splitlines()[1:5] == ["• bot 0", blocks[1][0][0], blocks[1][0][1], "• bot 2"]
