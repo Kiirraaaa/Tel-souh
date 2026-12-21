@@ -30,6 +30,11 @@ def _range(values: list[float], signed: bool = False) -> str:
     return f"{pct(lo, signed=signed)} à {pct(hi, signed=signed)}"
 
 
+def _count(n: int, word: str) -> str:
+    """« 1 départ », « 6 départs »."""
+    return f"{n} {word}{'s' if n > 1 else ''}"
+
+
 def _sizes(results: list[VintageResult]) -> str:
     """Nombre de cryptos par univers, tel qu'il est (« 19 à 20 ») : un
     départ peut en compter moins que `size`, faute de paires éligibles."""
@@ -65,14 +70,15 @@ def _tiles(results: list[VintageResult], cfg: UniverseConfig) -> str:
         "<div class='tiles'>"
         f"<div class='tile'><div class='k'>Panier du bot ({esc(main)}) : rendement par an</div>"
         f"<div class='v'>{_range([s[main]['cagr'] for s in stats], signed=True)}</div>"
-        f"<div class='d'>selon l'année de départ ({len(results)} départs) ; achat-conservation : "
+        f"<div class='d'>selon l'année de départ ({_count(len(results), 'départ')}) ; achat-conservation : "
         f"{_range([s[BUY_HOLD]['cagr'] for s in stats], signed=True)}</div></div>"
         f"<div class='tile'><div class='k'>Perte maximale du panier</div>"
         f"<div class='v'>{_range([s[main]['max_drawdown'] for s in stats])}</div>"
         f"<div class='d'>achat-conservation : {_range([s[BUY_HOLD]['max_drawdown'] for s in stats])}</div></div>"
         f"<div class='tile'><div class='k'>Cas crypto × départ où la perte maximale est plus faible qu'en "
-        f"achat-conservation</div><div class='v'>{smaller} sur {n}</div><div class='d'>{n} cas ({coins} cryptos, "
-        f"{len(results)} départs) ; meilleur ratio de Sharpe : {better} cas sur {n}</div></div>"
+        f"achat-conservation</div><div class='v'>{smaller} sur {n}</div><div class='d'>{n} cas "
+        f"({_count(coins, 'crypto')}, {_count(len(results), 'départ')}) ; meilleur ratio de Sharpe : "
+        f"{better} cas sur {n}</div></div>"
         f"<div class='tile'><div class='k'>Cryptos retirées de la cote ou interrompues</div>"
         f"<div class='v'>{len(delisted)}</div><div class='d'>tous départs confondus ; gardées dans le test "
         "jusqu'à leur dernier cours</div></div>"

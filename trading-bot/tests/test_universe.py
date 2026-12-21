@@ -233,6 +233,7 @@ def test_texts_follow_the_data_not_hard_coded_values(tmp_path):
     assert "janvier" not in page and "au premier jour de chaque mois de départ" in page
     page = render_universe([july], cfg)
     assert "1 univers de 2 cryptos" in page and "au 1<sup>er</sup> juillet de chaque année" in page
+    assert "(1 départ)" in page and "2 cas (2 cryptos, 1 départ)" in page and "1 départs" not in page
 
 
 def test_saved_universe_is_checked_against_the_rules(monkeypatch, tmp_path):
