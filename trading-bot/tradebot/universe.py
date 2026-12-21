@@ -458,8 +458,9 @@ def run_vintage(date: pd.Timestamp, chosen: list[dict[str, Any]], cfg: UniverseC
         raise ValueError(f"Départ {date:%Y-%m-%d} : aucune crypto testable")
     cost = cfg.costs.fee_rate + cfg.costs.slippage
     baskets: dict[str, Portfolio] = {}
-    # Chaque courbe (stratégie, ou achat-conservation frais compris) paie déjà
-    # son entrée : la première répartition des liquidités est gratuite.
+    # Chaque courbe (stratégie, ou achat-conservation frais compris) commence
+    # en liquidités et paie elle-même son entrée : la première répartition
+    # des liquidités est gratuite.
     for k, cand in enumerate(cfg.strategies):
         curves = {c.name: c.runs[k].equity for c in tested if c.runs[k] is not None}
         baskets[cand.label] = combine(curves, date, cfg.starting_cash, trade_cost={n: cost for n in curves},

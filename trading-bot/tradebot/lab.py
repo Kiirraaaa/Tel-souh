@@ -382,10 +382,12 @@ def combine(
     * `max_weight` : plafond par courbe ; ce que le plafond empêche de placer
       reste en liquidités ;
     * `trade_cost` : coût proportionnel des montants déplacés entre courbes ;
-    * `charge_initial` : faux quand les courbes paient déjà leurs propres
-      frais d'entrée (capital d'une stratégie, achat-conservation frais
-      compris) : la première répartition des liquidités est alors gratuite,
-      sinon ces frais seraient comptés deux fois.
+    * `charge_initial` : faux quand chaque courbe paie elle-même ses frais
+      d'entrée (capital d'une stratégie, achat-conservation frais compris) :
+      la première répartition des liquidités est alors gratuite pour les
+      courbes qui commencent ce jour-là, encore en liquidités (sinon ces
+      frais seraient comptés deux fois). Une courbe déjà en route a payé son
+      entrée avant la répartition : sa part paie le coût.
     """
     trade_cost = trade_cost or {}
     calendar = pd.DatetimeIndex(sorted(set().union(*(c.index for c in curves.values()))))
@@ -422,9 +424,8 @@ def combine(
             if len(raw):
                 w = cap_weights(raw, max_weight if fixed is None else 0.0)
                 target = (w * total).reindex(names, fill_value=0.0)
-                cost = float(sum(abs(target[k] - hold[k]) * trade_cost.get(k, 0.0) for k in names))
-                if not charge_initial and not weight_rows:
-                    cost = 0.0  # première répartition : les courbes paient leur entrée
+                cost = float(sum(abs(target[k] - hold[k]) * trade_cost.get(k, 0.0) for k in names
+                                 if charge_initial or weight_rows or first[k] < t))
                 paid += cost
                 total -= cost
                 hold = (w * total).reindex(names, fill_value=0.0)
@@ -493,7 +494,8 @@ def run_lab(lab: LabConfig, simulate: bool | None = None, progress=print) -> Lab
         curves = {b.spec.symbol: b.equity for b in active}
         tcost = {b.spec.symbol: (lab.costs[b.spec.asset_class].fee_rate + lab.costs[b.spec.asset_class].slippage)
                  if pcfg.get("rebalance_cost", True) else 0.0 for b in active}
-        # Les courbes des bots paient déjà leurs frais d'entrée.
+        # Un bot qui démarre le jour de la première répartition paie lui-même
+        # son entrée ; un bot déjà en route l'a payée avant : elle est due ici.
         portfolio = combine(curves, start, lab.starting_cash, tcost, vol_window=int(pcfg.get("vol_window", 126)),
                             max_weight=float(pcfg.get("max_weight", 0.25)), charge_initial=False)
         equal = combine(curves, start, lab.starting_cash, tcost, fixed={k: 1.0 for k in curves},

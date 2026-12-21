@@ -134,6 +134,21 @@ def test_baskets_do_not_pay_the_entry_fees_twice(tmp_path):
     assert new.costs_paid == pytest.approx((old.costs_paid - 1000.0 * 0.0085) / (1 - 0.0085))
 
 
+def test_first_allocation_is_free_only_for_curves_starting_that_day():
+    """Une courbe qui commence le jour de la première répartition paiera
+    elle-même son entrée ; une courbe déjà en route l'a payée avant : sa part
+    paie le coût (cas des bots du labo, lancés bien avant le portefeuille)."""
+    idx = pd.date_range("2021-01-01", periods=60, freq="D", tz="UTC")
+    running = pd.Series(1000.0, index=idx)  # en route depuis le 1er janvier
+    fresh = pd.Series(1000.0, index=idx[9:])  # commence le jour de la répartition
+    kw = dict(trade_cost={"running": 0.01, "fresh": 0.01}, fixed={"running": 1.0, "fresh": 1.0})
+    p = combine({"running": running, "fresh": fresh}, idx[9], 1000.0, charge_initial=False, **kw)
+    assert p.costs_paid == pytest.approx(500.0 * 0.01)
+    assert p.equity.iloc[0] == pytest.approx(1000.0 - 5.0)
+    p = combine({"running": running, "fresh": fresh}, idx[9], 1000.0, **kw)
+    assert p.costs_paid == pytest.approx(10.0)
+
+
 def test_each_strategy_is_compared_with_buy_and_hold_over_its_own_period(tmp_path):
     """Une stratégie à longue chauffe commence plus tard que celle du bot :
     elle est jugée face à l'achat-conservation de la même crypto à partir de
