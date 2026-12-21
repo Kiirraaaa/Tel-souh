@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from .lab import CLASS_LABELS, BotResult, LabResult, holdout_window
+from .lab import (CLASS_LABELS, EARLY_END, SIM_EQUITY_TOL, SIM_PRICE_TOL, SIM_SIZE_TOL, BotResult, LabResult,
+                  check_simulation, holdout_window)
 from .metrics import summarize
 
 SERIES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)", "var(--s6)"]
@@ -46,6 +47,22 @@ def esc(s: object) -> str:
     return html.escape(str(s))
 
 
+def script_json(data: object) -> str:
+    """JSON à placer dans un élément <script> : « < », « > » et « & » y sont
+    échappés (un nom contenant « </script> » ne peut pas fermer l'élément),
+    ainsi que les séparateurs U+2028 et U+2029. Ces caractères ne peuvent
+    figurer que dans des chaînes : le JSON reste identique une fois relu."""
+    text = json.dumps(data, ensure_ascii=False)
+    for ch, code in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
+        text = text.replace(ch, code)
+    return text
+
+
+def _and(names: list[str]) -> str:
+    """« a », « a et b », « a, b et c »."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " et " + names[-1]
+
+
 # --------------------------------------------------------------------------- #
 # Graphique en lignes, avec réticule au survol
 # --------------------------------------------------------------------------- #
@@ -74,6 +91,41 @@ def _nice_linear_ticks(lo: float, hi: float, n: int = 5) -> list[float]:
     return [start + k * step for k in range(int((hi - start) / step + 1e-9) + 1)]
 
 
+def _keep_rows(vals: np.ndarray, max_points: int) -> list[int]:
+    """Lignes gardées quand il y a trop de points : dans chaque tranche, le
+    plus bas et le plus haut de chaque série ; pour chaque série, son premier
+    et son dernier point, le sommet et le creux de sa perte maximale. Le
+    graphique montre ainsi les extrêmes des tableaux (un point sur n
+    sauterait le creux d'un krach d'un jour)."""
+    n, m = vals.shape
+    if n <= max_points:
+        return list(range(n))
+    must = {0, n - 1}
+    for j in range(m):
+        pos = np.flatnonzero(~np.isnan(vals[:, j]))
+        if not len(pos):
+            continue
+        must.update((int(pos[0]), int(pos[-1])))
+        s = vals[pos, j]
+        if (s > 0).all():
+            trough = int(np.argmin(s / np.maximum.accumulate(s)))
+            must.update((int(pos[trough]), int(pos[int(np.argmax(s[: trough + 1]))])))
+    # Autant de tranches que le budget de points le permet.
+    buckets = max(1, max_points // 2)
+    while True:
+        keep = set(must)
+        edges = np.linspace(0, n, buckets + 1).astype(int)
+        for a, b in zip(edges[:-1], edges[1:]):
+            block = vals[a:b]
+            for j in range(m):
+                if b > a and not np.isnan(block[:, j]).all():
+                    keep.add(a + int(np.nanargmin(block[:, j])))
+                    keep.add(a + int(np.nanargmax(block[:, j])))
+        if len(keep) <= max_points or buckets == 1:
+            return sorted(keep)
+        buckets = max(1, buckets * 4 // 5)
+
+
 def line_chart(
     series: dict[str, tuple[pd.Series, str]],
     title: str,
@@ -85,13 +137,15 @@ def line_chart(
 ) -> str:
     cid = f"c{next(_chart_ids)}"
     frame = pd.DataFrame({k: s for k, (s, _) in series.items()}).sort_index().ffill()
+    # Chaque série est prolongée entre ses propres dates (jours sans cotation
+    # de son marché), jamais au-delà de sa dernière donnée.
+    for k, (s, _) in series.items():
+        valid = s.dropna()
+        if len(valid):
+            frame.loc[frame.index > valid.index[-1], k] = np.nan
     frame = frame.dropna(how="all")
     if len(frame) > max_points:
-        step = math.ceil(len(frame) / max_points)
-        keep = list(range(0, len(frame), step))
-        if keep[-1] != len(frame) - 1:
-            keep.append(len(frame) - 1)
-        frame = frame.iloc[keep]
+        frame = frame.iloc[_keep_rows(frame.to_numpy(float), max_points)]
     width, left, right, top, bottom = 920, 64, 132, 16, 28
     w, h = width - left - right, height - top - bottom
     vals = frame.to_numpy(float)
@@ -143,19 +197,23 @@ def line_chart(
     p.append(f'<line x1="{left}" x2="{left + w}" y1="{top + h}" y2="{top + h}" class="axis"/>')
     ends = []
     for k, (name, (_, color)) in enumerate(series.items()):
-        col = frame[name]
-        pts = " ".join(f"{X(t.value):.1f},{Y(v):.1f}" for t, v in col.dropna().items())
+        col = frame[name].dropna()
+        if not len(col):
+            continue
+        pts = " ".join(f"{X(t.value):.1f},{Y(v):.1f}" for t, v in col.items())
         p.append(f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="2" '
                  f'stroke-linejoin="round" stroke-linecap="round"/>')
-        last_t, last_v = col.dropna().index[-1], col.dropna().iloc[-1]
+        last_t, last_v = col.index[-1], col.iloc[-1]
         ends.append((Y(last_v), X(last_t.value), last_v, name, color))
     for y, x, v, name, color in ends:
         p.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{color}" class="ring"/>')
-    # Étiquettes de fin : seulement si elles ne se chevauchent pas.
-    ends.sort()
+    # Étiquettes de fin, dans la marge de droite : seulement pour les séries
+    # qui vont jusqu'au bord droit, à quelques pixels près (une série arrêtée
+    # plus tôt se lit au survol), et si elles ne se chevauchent pas.
+    ends.sort(key=lambda e: e[0])
     placed: list[float] = []
     for y, x, v, name, color in ends:
-        if all(abs(y - q) >= 15 for q in placed):
+        if x >= left + w - 6 and all(abs(y - q) >= 15 for q in placed):
             placed.append(y)
             p.append(f'<text x="{left + w + 10}" y="{y + 4:.1f}" class="end">{esc(label(v) if kind != "money" else money(v))}</text>')
     p.append(f'<line class="xh" x1="0" x2="0" y1="{top}" y2="{top + h}" visibility="hidden"/>')
@@ -175,7 +233,7 @@ def line_chart(
         f'<figure class="card"><figcaption class="ct">{esc(title)}</figcaption>'
         f'<div class="legend">{legend}</div><div class="plot">{"".join(p)}'
         f'<div class="tip" id="{cid}tip" hidden></div></div>'
-        f'<script type="application/json" id="{cid}data">{json.dumps(data, ensure_ascii=False)}</script></figure>'
+        f'<script type="application/json" id="{cid}data">{script_json(data)}</script></figure>'
     )
 
 
@@ -221,7 +279,7 @@ def stacked_area(weights: pd.DataFrame, title: str, colors: dict[str, str], heig
     return (
         f'<figure class="card"><figcaption class="ct">{esc(title)}</figcaption><div class="legend">{legend}</div>'
         f'<div class="plot">{"".join(p)}<div class="tip" id="{cid}tip" hidden></div></div>'
-        f'<script type="application/json" id="{cid}data">{json.dumps(data, ensure_ascii=False)}</script></figure>'
+        f'<script type="application/json" id="{cid}data">{script_json(data)}</script></figure>'
     )
 
 
@@ -244,8 +302,10 @@ def _bot_rows(res: LabResult) -> str:
             e = b.chosen
             s, t = e.selection, e.test
             bh = summarize(holdout_window(b.buy_hold, hold), "1d") if cls != "forex" else {}
+            end = res.early_end(b.equity)
+            until = f"<span class='until'>jusqu'au {end:%d/%m/%Y}</span>" if end is not None else ""
             rows.append(
-                f"<tr><th scope='row'>{esc(b.spec.name)}</th><td class='l'>{esc(e.candidate.label)}</td>"
+                f"<tr><th scope='row'>{esc(b.spec.name)}{until}</th><td class='l'>{esc(e.candidate.label)}</td>"
                 f"<td>{num(s.get('sharpe'))}</td><td><strong>{num(t.get('sharpe'))}</strong></td>"
                 f"<td>{pct(t.get('cagr'), signed=True)}</td><td>{pct(t.get('max_drawdown'))}</td>"
                 f"<td>{pct(t.get('time_in_market'), digits=0)}</td>"
@@ -279,7 +339,9 @@ def _tournament(res: LabResult) -> str:
                     f"<td class='{'sel' if b.chosen is e else ''}'><span class='pair'><span class='a'>{num(e.selection.get('sharpe'))}</span>"
                     f"<span class='arrow'>→</span><strong>{num(e.test.get('sharpe'))}</strong></span>{''.join(marks)}</td>"
                 )
-            body.append(f"<tr><th scope='row'>{esc(b.spec.name)}</th>{''.join(cells)}</tr>")
+            since = (f"<span class='until'>sélection dès le {b.selection_start:%d/%m/%Y}</span>"
+                     if b.selection_start is not None and b.selection_start < res.config.holdout_start else "")
+            body.append(f"<tr><th scope='row'>{esc(b.spec.name)}{since}</th>{''.join(cells)}</tr>")
         out.append(
             f"<h3>{esc(CLASS_LABELS.get(cls, cls))}</h3><div class='scroll'><table class='tourn'>"
             f"<thead><tr><th></th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
@@ -292,7 +354,9 @@ def _correlation(res: LabResult) -> str:
     monthly = {}
     for b in res.active_bots():
         eq = holdout_window(b.equity, hold)
-        monthly[b.spec.name] = eq.resample("ME").last().pct_change().dropna()
+        rets = eq.resample("ME").last().pct_change().dropna()
+        if len(rets) >= 3:  # une corrélation sur moins de trois mois ne dit rien
+            monthly[b.spec.name] = rets
     if len(monthly) < 2:
         return ""
     corr = pd.DataFrame(monthly).corr()
@@ -323,22 +387,26 @@ def _correlation(res: LabResult) -> str:
     )
 
 
-def _simulation_rows(res: LabResult) -> str:
-    rows = []
+def _simulation_rows(res: LabResult) -> tuple[str, str]:
+    """Lignes du tableau de la simulation, et liste des cycles en erreur."""
+    rows, errors = [], []
     for b in res.bots:
         if not b.simulation:
             continue
         sim, twin = b.simulation
+        chk = check_simulation(sim, twin, b.data.index)
         a, t = summarize(sim.equity, "1d"), summarize(twin.active_equity, "1d")
-        same = sim.journal["side"].tolist() == twin.trades["side"].tolist()[: len(sim.journal)] if len(sim.journal) else True
-        verdict = "identiques" if same and not sim.halted else ("coupe-circuit" if sim.halted else "différents")
         rows.append(
-            f"<tr><th scope='row'>{esc(b.spec.name)}</th><td>{len(sim.journal)}</td><td>{len(twin.trades)}</td>"
-            f"<td>{sim.stops_placed}</td><td>{pct(a.get('cagr'), signed=True)}</td><td>{pct(t.get('cagr'), signed=True)}</td>"
-            f"<td>{pct(a.get('max_drawdown'))}</td><td class='l'>{esc(verdict)}"
-            f"{(' : ' + esc(sim.halted)) if sim.halted else ''}</td></tr>"
+            f"<tr><th scope='row'>{esc(b.spec.name)}</th><td>{chk.bot_orders}</td><td>{chk.backtest_orders}</td>"
+            f"<td>{chk.matching}</td><td>{sim.stops_placed}</td><td>{pct(a.get('cagr'), signed=True)}</td>"
+            f"<td>{pct(t.get('cagr'), signed=True)}</td><td>{pct(chk.equity_gap)}</td><td>{pct(a.get('max_drawdown'))}</td>"
+            f"<td>{len(chk.errors)}</td><td class='l'>{esc(chk.verdict())}</td></tr>"
         )
-    return "".join(rows)
+        shown = chk.errors[:5]
+        errors += [f"<li>{esc(b.spec.name)} : {esc(e)}</li>" for e in shown]
+        if len(chk.errors) > len(shown):
+            errors.append(f"<li>{esc(b.spec.name)} : et {len(chk.errors) - len(shown)} autre(s)</li>")
+    return "".join(rows), "".join(errors)
 
 
 def _class_charts(res: LabResult) -> str:
@@ -351,7 +419,13 @@ def _class_charts(res: LabResult) -> str:
         series = {}
         for k, b in enumerate(bots):
             eq = holdout_window(b.equity, hold)
-            series[b.spec.name] = (eq / eq.iloc[0] * 100, SERIES[k % len(SERIES)])
+            if len(eq) < 2:
+                continue  # données arrêtées avant le test : rien à montrer
+            end = res.early_end(b.equity)
+            name = b.spec.name + (f" (jusqu'au {end:%d/%m/%Y})" if end is not None else "")
+            series[name] = (eq / eq.iloc[0] * 100, SERIES[k % len(SERIES)])
+        if not series:
+            continue
         out.append(line_chart(series, f"{CLASS_LABELS.get(cls, cls)} : bots retenus, base 100 au début du test",
                               kind="index", log_scale=True, height=240,
                               desc="Capital de chaque bot pendant la période de test."))
@@ -401,6 +475,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;back
 th,td{padding:6px 8px;border-bottom:1px solid var(--grid);text-align:right;vertical-align:top}
 th[scope=row],thead th:first-child,td.l,th.l{text-align:left} thead th{color:var(--ink2);font-weight:600;font-size:12px}
 .note{color:var(--ink2);font-size:12px;min-width:170px}
+.until{display:block;color:var(--ink2);font-size:12px;font-weight:400;white-space:nowrap}
 td{white-space:nowrap} td.l,td.note{white-space:normal} tr.grp th{background:var(--plane);color:var(--ink);font-size:13px;text-align:left;padding-top:10px} tr.off td,tr.off th{color:var(--ink2)}
 .scroll{overflow-x:auto;border:1px solid var(--ring);border-radius:10px}
 .tourn td{white-space:nowrap} .tourn td.sel{background:color-mix(in oklab,var(--s1) 10%,var(--surface))}
@@ -463,6 +538,64 @@ JS = r"""
 """
 
 
+def _ended_notes(res: LabResult) -> str:
+    """Ce que deviennent les portefeuilles quand un marché n'a plus de données
+    bien avant les autres."""
+    notes = []
+    if res.portfolio is not None:
+        by_date: dict[pd.Timestamp, list[str]] = {}
+        for b in res.active_bots():
+            stop = res.early_end(b.equity)
+            if stop is not None:
+                by_date.setdefault(stop, []).append(b.spec.name)
+        revisions = res.portfolio.weights.index
+        for stop, names in sorted(by_date.items()):
+            after = revisions[revisions > stop]
+            when = f"à la révision du {after[0]:%d/%m/%Y}" if len(after) else "à la révision suivante"
+            notes.append(f"{_and(names)} : plus de données après le {stop:%d/%m/%Y}. Dans les deux portefeuilles de bots, "
+                         f"{'sa' if len(names) == 1 else 'leur'} part est ensuite répartie entre les autres bots {when}.")
+    by_symbol = {b.spec.symbol: b for b in res.bots}
+    for bench in res.config.benchmarks:
+        p = res.benchmarks.get(bench["name"])
+        stop = res.early_end(p.equity) if p is not None else None
+        if stop is None:
+            continue
+        cut = [by_symbol[s].spec.name for s in bench["weights"] if s in by_symbol and by_symbol[s].data.index[-1] == stop]
+        whose = (f", avec les données de sa composante {_and(cut)}" if len(cut) == 1
+                 else f", avec les données de ses composantes {_and(cut)}" if cut else "")
+        notes.append(f"« {bench['name']} » s'arrête le {stop:%d/%m/%Y}{whose} : une référence à poids fixes n'est "
+                     "pas recomposée avec ce qui reste.")
+    return "".join(f"<p class='method'>{esc(n)}</p>" for n in notes)
+
+
+def _data_ends(res: LabResult) -> str:
+    """Dernière donnée de chaque marché (élément de la liste « À savoir »)."""
+    ends: dict[pd.Timestamp, list[str]] = {}
+    for b in res.bots:
+        ends.setdefault(b.data.index[-1], []).append(b.spec.name)
+    early = {d: names for d, names in ends.items() if res.end - d > EARLY_END}
+    rest = sorted(d for d in ends if d not in early)
+    if len(rest) == 1:
+        text = f"Dernières données : le {rest[0]:%d/%m/%Y}"
+    else:
+        text = f"Dernières données : du {rest[0]:%d/%m/%Y} au {rest[-1]:%d/%m/%Y} selon les marchés"
+    if early:
+        text += (", sauf " + " ; ".join(f"le {d:%d/%m/%Y} pour {_and(names)}" for d, names in sorted(early.items()))
+                 + ". Les résultats de test d'un marché s'arrêtent à sa dernière donnée ; ceux qui s'arrêtent plus "
+                 "d'un mois avant les autres sont signalés dans les tableaux et les graphiques.")
+    else:
+        text += "."
+    return f"<li>{esc(text)}</li>"
+
+
+def _cap_text(lab) -> str:
+    cap = float(lab.portfolio.get("max_weight", 0.25))
+    if cap <= 0:
+        return "sans plafond"
+    return (f"au plus {pct(cap, digits=0)} par bot ; avec moins de {math.ceil(1 / cap - 1e-9)} bots à répartir, "
+            "ce que ce plafond empêche de placer reste en liquidités")
+
+
 def render_lab(res: LabResult) -> str:
     lab = res.config
     hold = lab.holdout_start
@@ -471,21 +604,26 @@ def render_lab(res: LabResult) -> str:
         pf_rows["Bots, parité de risque"] = (res.portfolio, SERIES[0])
         pf_rows["Bots, poids égaux"] = (res.equal_weight, SERIES[1])
     for k, (name, p) in enumerate(res.benchmarks.items()):
-        pf_rows[name] = (p, SERIES[2 + k])
+        pf_rows[name] = (p, SERIES[(2 + k) % len(SERIES)])
     test_curves = {}
     for n, (p, c) in pf_rows.items():
         s = holdout_window(p.equity, hold)
         test_curves[n] = (s / s.iloc[0] * lab.starting_cash, c)  # même capital de départ pour tous
     stats = {n: summarize(s, "1d") for n, (s, _) in test_curves.items()}
-    end = max(s.index[-1] for s, _ in test_curves.values()) if test_curves else hold
+    end = res.end
     active = res.active_bots()
+    # Nom affiché : avec sa date de fin si la série s'arrête avant les autres.
+    shown = {}
+    for n, (s, _) in test_curves.items():
+        stop = res.early_end(s)
+        shown[n] = n + (f" (jusqu'au {stop:%d/%m/%Y})" if stop is not None else "")
 
     tiles = ""
     if res.portfolio is not None:
         rp = stats["Bots, parité de risque"]
         ew = stats["Bots, poids égaux"]
         spy = next(iter(stats[n] for n in res.benchmarks), {})
-        spy_name = next(iter(res.benchmarks), "")
+        spy_name = shown.get(next(iter(res.benchmarks), ""), "")
         tiles = (
             "<div class='tiles'>"
             f"<div class='tile'><div class='k'>Bots retenus par le tournoi</div><div class='v'>{len(active)} sur {len(res.bots)}</div>"
@@ -500,19 +638,20 @@ def render_lab(res: LabResult) -> str:
         )
 
     pf_table = "".join(
-        f"<tr><th scope='row'><span class='lg'><i style='background:{c}'></i></span>{esc(n)}</th>"
+        f"<tr><th scope='row'><span class='lg'><i style='background:{c}'></i></span>{esc(shown[n])}</th>"
         f"<td>{pct(s.get('cagr'), signed=True)}</td><td>{pct(s.get('volatility'))}</td><td><strong>{num(s.get('sharpe'))}</strong></td>"
         f"<td>{pct(s.get('max_drawdown'))}</td><td>{money(test_curves[n][0].iloc[-1])}</td></tr>"
         for n, ((_, c), s) in zip(test_curves, zip(test_curves.values(), stats.values()))
     )
     charts = ""
     if test_curves:
-        charts += line_chart({n: (s, c) for n, (s, c) in test_curves.items()},
+        charts += line_chart({shown[n]: (s, c) for n, (s, c) in test_curves.items()},
                              f"Capital pendant la période de test ({money(lab.starting_cash)} au départ, échelle logarithmique)",
                              log_scale=True, desc="Portefeuilles de bots et références.")
-        charts += line_chart({n: (s / s.cummax() - 1, c) for n, (s, c) in test_curves.items()},
+        charts += line_chart({shown[n]: (s / s.cummax() - 1, c) for n, (s, c) in test_curves.items()},
                              "Recul depuis le dernier sommet", kind="pct", height=220,
                              desc="Perte en cours par rapport au plus haut précédent.")
+    pf_notes = _ended_notes(res)
 
     alloc = ""
     if res.portfolio is not None and len(res.portfolio.weights):
@@ -520,15 +659,18 @@ def render_lab(res: LabResult) -> str:
         w = w[w.index >= hold - pd.Timedelta(days=31)]
         cls_of = {b.spec.symbol: CLASS_LABELS.get(b.spec.asset_class, b.spec.asset_class) for b in res.bots}
         by_cls = w.T.groupby(lambda s: cls_of.get(s, s)).sum().T
-        order = [CLASS_LABELS[c] for c in ("crypto", "etf", "forex") if CLASS_LABELS[c] in by_cls]
-        by_cls = by_cls[order]
-        colors = {name: SERIES[k] for k, name in enumerate(order)}
+        known = [CLASS_LABELS[c] for c in ("crypto", "etf", "forex") if CLASS_LABELS[c] in by_cls]
+        by_cls = by_cls[known + [c for c in by_cls.columns if c not in known]]
+        idle = (1 - w.sum(axis=1)).clip(lower=0.0)
+        if (idle > 1e-6).any():  # plafond par bot : ce qu'il empêche de placer reste en liquidités
+            by_cls["Liquidités"] = idle
+        colors = {name: SERIES[k % len(SERIES)] for k, name in enumerate(by_cls.columns)}
         alloc = stacked_area(by_cls, "Parité de risque : part du capital par classe d'actifs (revue chaque mois)", colors)
         avg = by_cls.mean()
         alloc += "<p class='method'>Part moyenne pendant le test : " + ", ".join(
             f"{esc(k)} {pct(v, digits=0)}" for k, v in avg.items()) + ".</p>"
 
-    sim_rows = _simulation_rows(res)
+    sim_rows, sim_errors = _simulation_rows(res)
     sim_html = ""
     if sim_rows:
         sim_html = (
@@ -536,13 +678,23 @@ def render_lab(res: LabResult) -> str:
             "<p class='intro'>Pour les bots acheteurs (crypto et ETF), le programme qui passerait de vrais ordres "
             "(boucle <code>Trader</code> et courtier réel) a été rejoué jour après jour sur une plateforme simulée : "
             "soldes, ordres au marché, stops posés chez la plateforme, frais et glissement. Il démarre le "
-            f"{hold:%d/%m/%Y} avec {money(lab.starting_cash)} $ et doit retrouver les décisions du backtest.</p>"
+            f"{hold:%d/%m/%Y} avec {money(lab.starting_cash)} $. Ses ordres sont ensuite comparés un à un à ceux du "
+            "backtest : même sens, même jour d'exécution, même nature (stop ou ordre au marché), montant à "
+            f"{pct(SIM_SIZE_TOL, digits=0)} du capital près et prix à {pct(SIM_PRICE_TOL)} près. « Identiques » : "
+            "chaque ordre a son équivalent et les deux courbes de capital ne s'écartent jamais de plus de "
+            f"{pct(SIM_EQUITY_TOL, digits=0)}.</p>"
             "<div class='scroll'><table><thead><tr><th>Bot</th><th>Ordres (bot)</th><th>Ordres (backtest)</th>"
-            "<th>Stops posés</th><th>Rdt/an bot</th><th>Rdt/an backtest</th><th>Perte max bot</th><th class='l'>Décisions</th>"
+            "<th>Ordres identiques</th><th>Stops posés</th><th>Rdt/an bot</th><th>Rdt/an backtest</th>"
+            "<th>Écart de capital max</th><th>Perte max bot</th><th>Cycles en erreur</th><th class='l'>Verdict</th>"
             f"</tr></thead><tbody>{sim_rows}</tbody></table></div>"
-            "<p class='method'>Le stop suit le cours : il est annulé puis reposé à chaque clôture, d'où le grand nombre de "
-            "stops. Le coupe-circuit vend tout et arrête le bot quand le capital recule de "
-            f"{pct(lab.limits.max_drawdown_halt, digits=0)} depuis son sommet : il faut alors une intervention humaine.</p>"
+            + (f"<p class='method'>Cycles en erreur (le vrai bot réessaierait au cycle suivant) :</p>"
+               f"<ul class='facts method'>{sim_errors}</ul>" if sim_errors else "")
+            + "<p class='method'>Le vrai bot garde une petite marge pour les frais à l'achat : ses montants diffèrent "
+            "un peu de ceux du backtest, ce qui peut décaler de quelques jours un rééquilibrage. Le stop suit le "
+            "cours : à chaque clôture où son niveau change, il est déplacé chez la plateforme (modifié sur place, ou "
+            "annulé puis reposé) ; la colonne « Stops posés » compte ces poses et déplacements. Le coupe-circuit "
+            f"vend tout et arrête le bot quand le capital recule de {pct(lab.limits.max_drawdown_halt, digits=0)} "
+            "depuis son sommet : il faut alors une intervention humaine.</p>"
         )
 
     generated = datetime.now(timezone.utc).strftime("%d/%m/%Y")
@@ -561,6 +713,7 @@ que le choix n'a jamais vue. Une stratégie trop faible avant le test n'est pas 
 {charts}
 <div class="scroll"><table><thead><tr><th>Portefeuille</th><th>Rendement / an</th><th>Volatilité</th><th>Sharpe</th><th>Perte max</th><th>Capital final</th></tr></thead>
 <tbody>{pf_table}</tbody></table></div>
+{pf_notes}
 {alloc}
 <h2>Les bots</h2>
 <p class="intro">Résultats de la stratégie retenue pendant le test, comparés à l'achat-conservation du même marché
@@ -571,7 +724,9 @@ que le choix n'a jamais vue. Une stratégie trop faible avant le test n'est pas 
 {_class_charts(res)}
 <h2>Le tournoi en détail</h2>
 <p class="intro">Ratio de Sharpe de chaque candidate : <span class="pair"><span class="a">sélection</span><span class="arrow">→</span><strong>test</strong></span>.
-« Retenue » est le choix fait avant le test ; « meilleure en test » est celle qu'il aurait fallu choisir, ce qu'on ne pouvait pas savoir.</p>
+« Retenue » est le choix fait avant le test ; « meilleure en test » est celle qu'il aurait fallu choisir, ce qu'on ne pouvait pas savoir.
+Pour un même marché, toutes les candidates sont mesurées sur la même période de sélection : du jour où la plus lente à démarrer
+(la plus longue période de chauffe) peut agir jusqu'au test.</p>
 {_tournament(res)}
 <h2>Les bots se ressemblent-ils ?</h2>
 <p class="intro">Corrélation des rendements mensuels pendant le test. Plus elle est faible, plus combiner les bots réduit le risque.</p>
@@ -585,13 +740,15 @@ ETF {pct(lab.costs['etf'].fee_rate, digits=2)} et {pct(lab.costs['etf'].slippage
 plus {pct(lab.costs['forex'].long_rate, digits=0)} par an de portage (« swap ») dans les deux sens, une hypothèse prudente qui ignore le différentiel de taux réel.</li>
 <li>Les liquidités ne rapportent rien dans ces calculs. En réalité, l'argent hors marché rapporte un intérêt, ce qui avantagerait les stratégies souvent en liquidités.</li>
 <li>Forex : cours de clôture de la Réserve fédérale seulement. Les stops y sont vérifiés d'une clôture à l'autre, pas en séance, et le bot réel ne vend pas à découvert : ces bots n'existent que dans le labo.</li>
-<li>Bourse : ETF ajustés des dividendes. Les données d'obligations (TLT) et d'or (GLD) s'arrêtent fin 2025 ; leur capital est ensuite réparti entre les autres bots à la révision suivante.</li>
+<li>Bourse : ETF ajustés des dividendes.</li>
+{_data_ends(res)}
 <li>Crypto : moins de deux ans d'historique avant le test, trop peu pour un tournoi. Le canal de Donchian 55/20 y est donc un choix a priori : ce sont les réglages classiques des « Turtles », mais je connaissais déjà l'historique complet en les choisissant. Ce n'est donc pas un test parfaitement aveugle.</li>
 <li>Pas d'effet de levier : exposition maximale de 100 % du capital de chaque bot.</li>
 </ul>
-<p class="method">Méthode : décision à la clôture, exécution à l'ouverture suivante ; stops exécutés au prix du stop, ou à l'ouverture
-si le marché a sauté par-dessus. Portefeuille « parité de risque » : chaque bot reçoit une part inversement proportionnelle à sa
-volatilité des {lab.portfolio.get('vol_window', 126)} dernières séances (au plus {pct(float(lab.portfolio.get('max_weight', 0.25)), digits=0)}), revue chaque mois, coûts de transfert inclus.
+<p class="method">Méthode : décision à la clôture, exécution à l'ouverture suivante. Actions et crypto : un stop est exécuté à
+son prix, ou à l'ouverture si le cours a sauté par-dessus. Forex : les données n'ont qu'un cours par jour (le fixing) ; un stop
+franchi est exécuté au fixing, hypothèse prudente. Portefeuille « parité de risque » : chaque bot reçoit une part inversement
+proportionnelle à sa volatilité des {int(lab.portfolio.get('vol_window', 126))} dernières séances ({_cap_text(lab)}), revue chaque mois, coûts de transfert inclus.
 Ce mode de répartition a été fixé avant le test ; les poids égaux sont montrés pour comparaison, sans qu'on puisse
 choisir après coup le meilleur des deux. Défaut constaté en lisant les résultats : un bot en liquidités a une volatilité presque
 nulle et reçoit donc le poids maximal, du capital qui dort. Une version corrigée (volatilité du marché plutôt que du bot) serait à

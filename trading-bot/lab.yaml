@@ -76,7 +76,7 @@ bots:
 portfolio:
   start: "2006-01-01"
   vol_window: 126        # jours de bourse pour estimer la volatilité
-  max_weight: 0.25       # aucun bot ne pèse plus du quart
+  max_weight: 0.25       # aucun bot ne pèse plus du quart (moins de 4 bots : le reste en liquidités)
   rebalance_cost: true   # frais de la classe d'actifs sur les montants déplacés
 
 # Références pour juger le portefeuille.
