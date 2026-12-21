@@ -115,6 +115,11 @@ def test_order_missed_when_the_strategy_no_longer_asks_for_it():
     s = limit_order_summary(res.limit_orders)
     assert (s["wanted"], s["maker"], s["missed"], s["entries"], s["missed_entries"]) == (1, 0, 1, 1, 1)
     assert s["maker_share"] == 0 and math.isnan(s["avg_candles"])
+    # Rien d'exécuté : ni attente moyenne ni écart de prix (pas de « nan »).
+    lines = cli.limit_order_lines(s)
+    assert lines[0] == "Ordres limites : 1 ordre voulu (entrées, ajustements, sorties hors stop)"
+    assert lines[1] == "  exécutés en ordre limite : 0 (0%), dont 0% des ordres voulus dès la première bougie"
+    assert not any("nan" in line for line in lines) and not any("prix obtenu" in line for line in lines)
 
 
 @pytest.mark.parametrize("margin,low,filled", [
@@ -282,7 +287,7 @@ def test_order_still_waiting_at_the_end_is_not_counted_as_wanted():
     assert list(res.limit_orders["outcome"]) == ["open"] and res.limit_orders["candles"].iloc[0] == 2
     s = limit_order_summary(res.limit_orders)
     assert (s["wanted"], s["open"]) == (0, 1) and math.isnan(s["maker_share"])
-    assert cli.limit_order_lines(s) == ["Ordres limites : 0 ordres voulus (entrées, ajustements, sorties hors stop)",
+    assert cli.limit_order_lines(s) == ["Ordres limites : 0 ordre voulu (entrées, ajustements, sorties hors stop)",
                                         "  encore en attente à la fin des données : 1"]
 
 

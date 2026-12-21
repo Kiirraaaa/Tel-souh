@@ -197,20 +197,24 @@ def _order_options(args) -> dict[str, Any]:
 def limit_order_lines(summary: dict[str, float], unfilled: str = "wait") -> list[str]:
     """Bilan des ordres limites d'un backtest (voir `limit_order_summary`)."""
     s = summary
-    lines = [f"Ordres limites : {s['wanted']} ordres voulus (entrées, ajustements, sorties hors stop)"]
+    wanted = "ordre voulu" if s["wanted"] <= 1 else "ordres voulus"
+    lines = [f"Ordres limites : {s['wanted']} {wanted} (entrées, ajustements, sorties hors stop)"]
     waiting = [f"  encore en attente à la fin des données : {s['open']}"] if s["open"] else []
     if not s["wanted"]:
         return lines + waiting
+    # Attente moyenne et écart de prix : seulement s'il y a eu des exécutions.
+    wait = (f" ; attente moyenne {s['avg_candles']:.2f} bougie (1 = la bougie qui suit la décision)"
+            if s["maker"] else "")
     lines.append(f"  exécutés en ordre limite : {s['maker']} ({s['maker_share']:.0%}), dont {s['first_candle_share']:.0%} "
-                 f"des ordres voulus dès la première bougie ; attente moyenne {s['avg_candles']:.2f} bougie "
-                 "(1 = la bougie qui suit la décision)")
+                 f"des ordres voulus dès la première bougie{wait}")
     if unfilled == "market":
         lines.append(f"  au marché après un ordre limite non exécuté : {s['market']}")
     lines.append(f"  abandonnés, la stratégie ne les demandant plus : {s['missed']}, dont {s['missed_entries']} "
                  f"entrée(s) sur {s['entries']}")
     lines.append(f"  devenus inutiles, le stop s'étant déclenché avant : {s['stopped']}")
-    lines.append(f"  prix obtenu, comparé à un ordre au marché à la première bougie : {s['price_gap']:+.2%} (hors frais ; "
-                 "positif = moins bon)")
+    if s["maker"] or s["market"]:
+        lines.append(f"  prix obtenu, comparé à un ordre au marché à la première bougie : {s['price_gap']:+.2%} (hors frais ; "
+                     "positif = moins bon)")
     return lines + waiting
 
 
