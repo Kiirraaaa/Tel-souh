@@ -176,10 +176,15 @@ class BotOutcome:
     # Erreur déjà signalée par le bot lui-même (ordre incertain) : le
     # portefeuille ne la renvoie pas.
     notified: bool = False
+    # Du nouveau pour ce bot (voir CycleReport.news).
+    news: bool = False
 
     @property
     def new_candle(self) -> bool:
-        return self.error is None and self.action not in ("déjà traitée", "non lancé")
+        """Nouvelle bougie traitée ou événement (stop exécuté, ordre retrouvé) :
+        une ligne dans passages.csv, et un résumé s'il y a eu un ordre. Un bot
+        arrêté qui revoit la même bougie n'a rien de nouveau."""
+        return self.news and self.error is None
 
 
 @dataclass
@@ -249,6 +254,7 @@ class Portfolio:
                 try:
                     rep = trader.run_cycle(now)
                     out.action, out.candle, out.equity, out.messages = rep.action, rep.candle, rep.equity, rep.messages
+                    out.news = rep.news
                 except OrderUncertain as exc:  # déjà signalé par le bot ; ses sécurités restent actives
                     out.action, out.error, out.notified = "ordre en suspens", str(exc), True
                 except Exception as exc:  # un bot en panne n'arrête pas les autres
@@ -296,8 +302,7 @@ class Portfolio:
             self.errors_path.write_text(json.dumps(current, ensure_ascii=False), encoding="utf-8")
         except OSError as exc:
             log.warning("Écriture de %s impossible : %s", self.errors_path, exc)
-        trading = any(o.action not in ("aucune", "déjà traitée", "non lancé") and not o.error
-                      for o in report.outcomes)
+        trading = any(o.new_candle and o.action not in ("aucune", "déjà traitée") for o in report.outcomes)
         if report.new_candle and (self.cfg.notify.heartbeat or trading):
             self.notifier.send(summary_text(self.cfg, report))
 
