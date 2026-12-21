@@ -213,7 +213,7 @@ def _section(cls, data: dict[str, Any] | None, name: str):
 
 
 def load_config(path: str | Path) -> Config:
-    raw = yaml.safe_load(Path(path).read_text()) or {}
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     if not isinstance(raw, dict):
         raise ValueError("La configuration doit être une liste de paires « clé: valeur » (voir config.example.yaml)")
     top = set(Config.__dataclass_fields__)

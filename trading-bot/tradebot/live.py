@@ -303,8 +303,13 @@ class Trader:
             self._protect(state, price)
             state.last_candle = candle
             state.last_price = price
-            # La « pire » baisse se mesure aussi à l'arrêt, position encore ouverte.
-            self._track_drawdown(state, drawdown(state.equity(price), state.peak_equity))
+            # La « pire » baisse se mesure aussi à l'arrêt, tant que la crypto
+            # du bot est sur le compte : vendue ou retirée à la main, ce serait
+            # la baisse d'une position qui n'existe plus.
+            if self._position_present(state, price):
+                equity = state.equity(price)
+                state.halt_peak = max(state.halt_peak or state.peak_equity, equity)
+                self._track_drawdown(state, drawdown(equity, state.halt_peak))
             self.store.save(state)
             report.action = "arrêté"
             report.equity = state.equity(price)
@@ -332,6 +337,7 @@ class Trader:
             # Coupe-circuit.
             equity = state.equity(price)
             state.peak_equity = max(state.peak_equity, equity)
+            state.halt_peak = None
             dd = drawdown(equity, state.peak_equity)
             self._track_drawdown(state, dd)
             if dd >= self.limits.max_drawdown_halt:
@@ -384,6 +390,18 @@ class Trader:
         return report
 
     # -- résumé -----------------------------------------------------------
+
+    def _position_present(self, state: BotState, price: float) -> bool:
+        """Le compte détient-il encore la position du bot ? Même tolérance que
+        reconcile ; solde illisible : non, rien n'est mesuré pour cette bougie."""
+        if self.broker.paper or state.qty <= 0:
+            return True
+        try:
+            total = self.broker.base_total()
+        except Exception as exc:
+            log.warning("Solde illisible (%s) : pire baisse non mesurée pour cette bougie", exc)
+            return False
+        return total >= state.qty - max(state.qty * 0.005, self._dust_qty(price))
 
     def _track_drawdown(self, state: BotState, dd: float) -> None:
         """Plus forte baisse depuis un sommet, pour le résumé. Un état

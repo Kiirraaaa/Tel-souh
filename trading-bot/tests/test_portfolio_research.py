@@ -373,7 +373,7 @@ def test_rank_command_lists_the_coming_universe(monkeypatch, tmp_path, capsys):
     assert "date illisible" in capsys.readouterr().err
 
 
-def test_recommended_portfolio_file_is_a_valid_paper_portfolio():
+def test_recommended_portfolio_file_is_a_valid_paper_portfolio(tmp_path):
     """portefeuille.recommande.yaml : bitcoin et ether (parts jamais revues,
     comme le vrai portefeuille), en papier, lisible par « portfolio » ; le bot
     de l'étude (réglages, coûts) ; parts égales, au-dessus du minimum calculé."""
@@ -393,6 +393,10 @@ def test_recommended_portfolio_file_is_a_valid_paper_portfolio():
         assert b.capital * 0.83 >= U.ORDER_MARGIN * b.risk.min_order_value
         assert b.capital >= 40
     text = path.read_text(encoding="utf-8")
+    # README : « retirez le # devant la ligne SOL/USD », et rien d'autre.
+    assert text.count("  #- {symbol: SOL/USD") == 1
+    (tmp_path / "p.yaml").write_text(text.replace("  #- {symbol: SOL", "  - {symbol: SOL"), encoding="utf-8")
+    assert [b.exchange.symbol for b in load_portfolio(tmp_path / "p.yaml").bots] == ["BTC/USD", "ETH/USD", "SOL/USD"]
     assert "Revoir la liste chaque 1er janvier" in text and "universe --rank" in text
     assert "portfolio check" in text and "mode: paper" in text
     assert "coupe-circuit" in text and "reset-halt" in text  # arrêt du vrai bot, absent du test

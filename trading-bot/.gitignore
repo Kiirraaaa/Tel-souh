@@ -17,6 +17,7 @@ trades.csv.tmp
 equity.csv
 passages.csv
 erreurs.json
+.erreur-*.txt
 bot.lock
 portefeuille.lock
 *.log

@@ -327,6 +327,63 @@ def test_a_portfolio_that_cannot_start_is_logged_and_reported_once(tmp_path, mon
     assert not (state / "erreur-passage.txt").exists()
 
 
+@pytest.mark.parametrize("command", [["run"], ["portfolio", "run"]])
+def test_a_typo_in_the_settings_is_reported_once(tmp_path, monkeypatch, capsys, command):
+    """Une faute de frappe arrête le bot avant l'ouverture du journal : sans
+    cette alerte, personne ne le saurait."""
+    from tradebot.cli import main
+
+    sent = []
+
+    class Phone(Recorder):
+        def __init__(self, telegram=False):
+            super().__init__()
+            self.telegram = telegram
+
+        def send(self, text, level=logging.INFO):
+            sent.append((self.telegram, level, text))
+
+    monkeypatch.setattr("tradebot.notify.Notifier", Phone)
+    for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
+        monkeypatch.setenv(name, "x")
+    path = tmp_path / "reglages.yaml"
+    path.write_text("mode: paper\n   secret: [\n", encoding="utf-8")
+    args = [*command, "--config", str(path), "--once"]
+    assert main(args) == 1 and main(args) == 1  # deux passages de cron, une seule alerte
+    (telegram, level, text), = sent
+    assert telegram and level == logging.ERROR
+    assert "reglages.yaml est illisible (erreur de syntaxe ligne 2)" in text and "secret" not in text
+    assert f"python -m tradebot {'portfolio ' if len(command) == 2 else ''}check --config" in text
+    path.write_text("mode: reel\n", encoding="utf-8")  # autre erreur : signalée aussi
+    assert main(args) == 1 and len(sent) == 2 and "mode doit valoir" in sent[1][2]
+    # Lancé à la main sans --once, l'erreur s'affiche : pas d'alerte.
+    assert main(args[:-1]) == 1 and len(sent) == 2
+    assert "Erreur : " in capsys.readouterr().err
+
+
+def test_repaired_settings_are_reported_too(tmp_path, monkeypatch, cli_env):
+    from tradebot.cli import main
+
+    monkeypatch.setattr("tradebot.portfolio.connect", lambda cfg: market_until_today())
+    path = write(tmp_path, mode="paper")
+    good = path.read_text(encoding="utf-8")
+    args = ["portfolio", "run", "--config", str(path), "--once"]
+    path.write_text(good + "   x: [\n", encoding="utf-8")
+    assert main(args) == 1 and len(cli_env.texts("est illisible")) == 1
+    path.write_text(good, encoding="utf-8")
+    assert main(args) == 0 and main(args) == 0
+    assert len(cli_env.texts("portefeuille.yaml est à nouveau lisible")) == 1
+    assert not list(tmp_path.glob(".erreur-*"))
+
+
+def test_settings_are_always_read_as_utf8():
+    """Sous Windows, sans encodage, Python lirait les fichiers en cp1252."""
+    from pathlib import Path
+
+    for file in (Path(__file__).parent.parent / "tradebot").rglob("*.py"):
+        assert ".read_text()" not in file.read_text(encoding="utf-8"), file.name
+
+
 def test_a_redirected_windows_output_never_fails_a_command(tmp_path, monkeypatch, cli_env):
     """Sortie redirigée sous Windows (cp1252) : « ✓ », « − » et l'espace fine
     n'y existent pas. La commande réussit quand même : installer.ps1 prendrait

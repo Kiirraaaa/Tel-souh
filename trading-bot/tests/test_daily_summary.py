@@ -826,7 +826,7 @@ def test_the_worst_drawdown_of_a_halted_bot_never_improves(tmp_path):
     candles.loc[candles.index[105:110], prices] *= 0.6
     trader, ex, _ = make_trader(tmp_path, candles, mode="live", strategy="buy_hold")
     run_bot(trader, ex, candles, 100, 101)
-    ex.free["BTC"] = 0.0
+    ex.free["BTC"] += 1.0  # dépôt à la main : arrêt, position intacte
     worst = []
     for i in range(101, 115):
         run_bot(trader, ex, candles, i, i + 1)
@@ -835,10 +835,54 @@ def test_the_worst_drawdown_of_a_halted_bot_never_improves(tmp_path):
     assert worst[-1] == pytest.approx(worst_drawdown(trader.store.equity_curve(), 10_000.0), abs=2e-3)
 
 
+def test_a_position_sold_by_hand_adds_nothing_to_the_worst_drawdown(tmp_path):
+    """Arrêté parce que sa crypto n'est plus sur le compte : la baisse qui
+    suit n'est pas la sienne."""
+    candles = make_candles(300, seed=5)
+    candles.loc[candles.index[105:], ["open", "high", "low", "close"]] *= 0.6
+    trader, ex, _ = make_trader(tmp_path, candles, mode="live", strategy="buy_hold")
+    run_bot(trader, ex, candles, 100, 101)
+    ex.free["BTC"] = 0.0
+    run_bot(trader, ex, candles, 101, 102)
+    before = trader.store.load().max_drawdown
+    run_bot(trader, ex, candles, 102, 110)
+    state = trader.store.load()
+    assert state.halted and state.max_drawdown == before < 0.05
+
+
+def test_a_new_high_during_a_halt_counts_in_the_summary_not_in_the_circuit_breaker(tmp_path):
+    """Arrêté, position intacte : le prix double puis retombe. Le résumé
+    montre cette baisse ; le coupe-circuit garde son sommet, et ne vend pas
+    tout dès la reprise."""
+    candles = make_candles(300, seed=5)
+    prices = ["open", "high", "low", "close"]
+    candles.loc[candles.index[101:], prices] = float(candles["close"].iloc[100])
+    candles.loc[candles.index[103:106], prices] *= 2.0
+    trader, ex, _ = make_trader(tmp_path, candles, mode="live", strategy="buy_hold", max_drawdown_halt=0.45)
+    trader.notifier = Recorder()
+    run_bot(trader, ex, candles, 100, 101)
+    ex.free["BTC"] += 1.0
+    run_bot(trader, ex, candles, 101, 108)
+    state = trader.store.load()
+    assert state.halted and state.max_drawdown == pytest.approx(0.5, abs=0.01)
+    assert state.max_drawdown == pytest.approx(worst_drawdown(trader.store.equity_curve(), 10_000.0), abs=2e-3)
+    line = re.search(r"Recul depuis le sommet : (-[\d,]+ %) \(pire : (-[\d,]+ %)",
+                     plain(trader.notifier.texts("ARRÊTÉ : ")[-1]))
+    assert line and line[1] == line[2] and line[1][:3] in ("-49", "-50")
+    ex.free["BTC"] -= 1.0
+    state.halted, state.halt_reason, qty = False, None, state.qty
+    trader.store.save(state)
+    report, = run_bot(trader, ex, candles, 108, 109)
+    state = trader.store.load()
+    assert not state.halted and state.qty == pytest.approx(qty) and state.halt_peak is None
+
+
 def test_a_resize_is_not_called_a_hold():
     for side, head in (("sell", "VENTE : "), ("buy", "ACHAT : ")):
         text = event_line(side, 0.5, 100.0, 50.0, "maintien", "SOL", "USD")
         assert text.startswith(head) and text.endswith(" — ajustement de la taille de la position")
+        found = event_line(side, 0.5, 100.0, 50.0, "maintien (retrouvé après une coupure)", "SOL", "USD")
+        assert found.endswith(" — ajustement de la taille de la position (retrouvé après une coupure)")
 
 
 def test_the_order_alert_uses_the_same_numbers_as_the_summary(tmp_path):

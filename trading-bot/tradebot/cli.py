@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import math
+import os
 import re
 import shlex
 import sys
@@ -329,11 +330,42 @@ def _trader(cfg: Config, notifier):
 CYCLE_MARKER = "erreur-cycle.txt"
 
 
+def _config_or_alert(load, args):
+    """Réglages d'un passage programmé. Un fichier illisible (une faute de
+    frappe) arrête tout avant l'ouverture du journal, sans que personne ne le
+    voie : l'alerte part donc sur Telegram dès que .env contient ses
+    identifiants, une fois par erreur, puis au rétablissement."""
+    if not args.once:
+        return load(args.config)
+    from .notify import Notifier, notify_once
+
+    path = Path(args.config).resolve()
+    marker = path.parent / f".erreur-{path.name}.txt"
+    try:
+        cfg = load(args.config)
+    except Exception as exc:
+        text = str(exc)
+        if isinstance(exc, yaml.YAMLError):  # l'extrait du fichier reste hors du message
+            mark = getattr(exc, "problem_mark", None)
+            text = f"erreur de syntaxe{f' ligne {mark.line + 1}' if mark else ''}"
+        telegram = bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
+        command = "portfolio check" if args.command == "portfolio" else "check"
+        if path.parent.is_dir():
+            notify_once(Notifier(telegram), marker, f"{type(exc).__name__}: {text}",
+                        f"Bot à l'arrêt : {path.name} est illisible ({' '.join(text.split())[:300]}). Aucun ordre ne "
+                        "part et les stops ne montent plus ; ceux déjà posés chez la plateforme restent actifs. "
+                        f"Corrigez-le, puis : python -m tradebot {command} --config {shlex.quote(str(args.config))}")
+        raise
+    if marker.exists():
+        notify_once(Notifier(cfg.notify.telegram), marker, None, recovered=f"{path.name} est à nouveau lisible.")
+    return cfg
+
+
 def cmd_run(args) -> int:
     from .broker import OrderUncertain
     from .notify import Notifier, notify_once
 
-    cfg = load_config(args.config)
+    cfg = _config_or_alert(load_config, args)
     setup_logging(cfg.state_path / "bot.log", args.verbose)
     notifier = Notifier(cfg.notify.telegram)
     tag = f"[{cfg.mode}] {cfg.exchange.symbol}"
@@ -555,7 +587,7 @@ def _reset_halt_locked(cfg: Config, args, store) -> int:
 def cmd_portfolio(args) -> int:
     from .portfolio import load_portfolio
 
-    pcfg = load_portfolio(args.config)
+    pcfg = _config_or_alert(load_portfolio, args) if args.action == "run" else load_portfolio(args.config)
     if args.action == "status":
         from .portfolio import status_lines
 

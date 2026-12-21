@@ -369,8 +369,10 @@ Première mesure, parts égales remises à niveau chaque mois :
 **Comme le vrai portefeuille : 2 cryptos.** Le vrai portefeuille ne remet
 jamais les parts à niveau : chaque bot garde celle reçue à son lancement, et
 s'arrête s'il perd 45 % depuis son sommet (`max_drawdown_halt`). Deux
-mesures, ajoutées après la première, en tiennent compte ; la même règle
-retient alors 2 cryptos dans les deux :
+mesures ont été ajoutées après la première : l'une avec des parts jamais
+revues, mais sans simuler ce coupe-circuit ; l'autre avec le vrai code,
+coupe-circuit compris, mais rejoué seulement avec 1, 2 et 3 cryptos. La même
+règle retient alors 2 cryptos dans les deux :
 
 | Sharpe médian (pire départ) | Bitcoin seul | Bitcoin et ether | 3 cryptos | 3 mieux que 2 |
 |---|---:|---:|---:|---:|
@@ -411,18 +413,19 @@ dans `.venv`, crée `config.yaml` en papier, vérifie la connexion à Kraken,
 puis programme un passage toutes les 15 minutes si vous le confirmez.
 
 Installation à la main, pour le développement et les études (Python 3.10 ou
-plus récent). Sous macOS (zsh), tapez d'abord `setopt interactivecomments` :
-sinon les commentaires `# …` à la fin des commandes sont pris pour des
-arguments.
+plus récent). Sous Windows, `.venv\Scripts\activate` à la place de la ligne
+`source` :
 
 ```bash
 cd trading-bot
 python -m venv .venv
-source .venv/bin/activate          # Windows : .venv\Scripts\activate
+source .venv/bin/activate
 pip install -r requirements-dev.txt
-python -m pytest                   # 497 tests, sans accès réseau (quelques-uns
-                                   # demandent shellcheck, pwsh, dash ou root)
+python -m pytest
 ```
+
+La dernière commande lance les 503 tests, sans accès réseau (quelques-uns
+demandent shellcheck, pwsh, dash ou root).
 
 ## Utilisation
 
@@ -464,31 +467,46 @@ python -m tradebot backtest --data data/BTCUSDT-1d.csv --param entry=40 --param 
 
 ### 3. Vérifier la robustesse
 
+Sensibilité aux réglages : un plateau de bons résultats est rassurant, un pic
+isolé ne l'est pas.
+
 ```bash
-# Sensibilité : un plateau de bons résultats est rassurant, un pic isolé ne l'est pas.
 python -m tradebot sweep --data data/BTCUSDT-1d.csv --strategy donchian \
     --grid entry=20,40,55,80,100,150 --grid exit=10,20,30,40,60
+```
 
-# Walk-forward : apprentissage sur 3 ans, test sur l'année suivante, puis décalage.
+Walk-forward : apprentissage sur 3 ans, test sur l'année suivante, puis
+décalage.
+
+```bash
 python -m tradebot walkforward --data data/BTCUSDT-1d.csv --strategy donchian \
     --grid entry=20,40,55,80,100,150 --grid exit=10,20,30,40,60
 ```
 
 ### 4. Le labo virtuel
 
+Les données d'abord (la crypto est déjà téléchargée ci-dessus) :
+
 ```bash
-# Données (crypto déjà téléchargée ci-dessus)
 for s in SPY QQQ IWM TLT GLD; do
   python -m tradebot download --source yahoo --symbol $s --out data/$s-1d.csv
 done
 for p in EURUSD GBPUSD USDJPY AUDUSD USDCAD USDCHF; do
   python -m tradebot download --source fx --symbol $p --out data/$p-1d.csv
 done
+```
 
-python -m tradebot lab                     # tournoi, portefeuille, simulation -> reports/labo.html
-python -m tradebot lab --no-simulate       # plus rapide (quelques secondes)
+Puis le tournoi, le portefeuille et la simulation, dans `reports/labo.html`
+(`--no-simulate` : sans la simulation, en quelques secondes) :
 
-# Le vrai bot sur la plateforme virtuelle, pour un marché et une stratégie au choix
+```bash
+python -m tradebot lab
+```
+
+Le vrai bot sur la plateforme virtuelle, pour un marché et une stratégie au
+choix :
+
+```bash
 python -m tradebot simulate --data data/QQQ-1d.csv --strategy tsmom --param target_vol=0.15 \
     --costs etf --symbol QQQ/USD --from 2019-01-01
 ```
@@ -510,11 +528,14 @@ Installation et programmation automatiques : voir
 [DEMARRAGE.md](DEMARRAGE.md). À la main :
 
 ```bash
-cp config.example.yaml config.yaml        # puis ajustez symbol, capital, frais
+cp config.example.yaml config.yaml
 python -m tradebot check --config config.yaml
-python -m tradebot run --config config.yaml          # boucle : un cycle après chaque clôture
+python -m tradebot run --config config.yaml
 python -m tradebot status --config config.yaml
 ```
+
+Ajustez d'abord symbole, capital et frais dans `config.yaml`. Sans `--once`,
+`run` tourne en boucle : un cycle après chaque clôture.
 
 Le mode papier lit les vrais prix de la plateforme, sans clé API, et simule les
 ordres. Le journal des ordres est dans `state/trades.csv`, la courbe de
@@ -527,7 +548,10 @@ traitée ne fait rien : un double lancement est sans danger. Deux instances ne
 peuvent pas tourner en même temps (verrou). Une erreur qui dure, y compris au
 démarrage (clés, confirmation du mode réel, plateforme, paire), est écrite
 dans `bot.log` et signalée une seule fois, puis « Cycle rétabli » ; elle
-n'est signalée à nouveau que si son texte change. `run --once` renvoie 0, 2
+n'est signalée à nouveau que si son texte change. Un fichier de réglages
+illisible (une faute de frappe) arrête le bot avant l'ouverture du journal :
+avec `--once`, l'alerte part quand même sur Telegram si `.env` contient ses
+identifiants. Après toute modification, lancez `check`. `run --once` renvoie 0, 2
 en cas d'erreur pendant le cycle, 1 si le bot ne peut pas démarrer.
 
 #### Le résumé quotidien (Telegram, facultatif)
@@ -598,10 +622,13 @@ Total : 995,54 USD, −4,46 USD (−0,4 %) depuis le départ (1 000,00 USD)
    en UTF-8 : une ligne illisible est ignorée et signalée par son numéro,
    jamais par son contenu.
 4. **Retirez d'abord le passage papier programmé** (`bash deploy/installer.sh
-   --desinstaller` ; Windows : `deploy\installer.ps1 -Desinstaller`) : il
-   relit `config.yaml` toutes les 15 minutes, et passerait de vrais ordres
-   avant vos vérifications si `TRADEBOT_CONFIRM_LIVE=oui` est déjà dans
-   `.env`. Puis, dans `config.yaml` : `mode: live`, un `capital` modeste, et
+   --desinstaller` ; Windows : `powershell -ExecutionPolicy Bypass -File
+   deploy\installer.ps1 -Desinstaller` ; systemd, installé à la main :
+   `systemctl --user disable --now tradebot.timer` ; launchd : `launchctl
+   unload ~/Library/LaunchAgents/com.tradebot.plist`) : il relit
+   `config.yaml` toutes les 15 minutes, et passerait de vrais ordres avant
+   vos vérifications si `TRADEBOT_CONFIRM_LIVE=oui` est déjà dans `.env`.
+   Puis, dans `config.yaml` : `mode: live`, un `capital` modeste, et
    `state_dir: state-live` (le bot refuse de mélanger l'état papier et l'état
    réel).
 5. Lancez `python -m tradebot check --config config.yaml`.
@@ -611,8 +638,10 @@ Total : 995,54 USD, −4,46 USD (−0,4 %) depuis le départ (1 000,00 USD)
    PowerShell : `$env:TRADEBOT_CONFIRM_LIVE = "oui"` d'abord, puis la commande
    sans ce préfixe ; pour la tâche planifiée, voir l'en-tête de
    `deploy\windows-tache.ps1`.
-7. Le premier jour, vérifiez sur le site de la plateforme que l'ordre et le
-   stop apparaissent comme prévu (un ordre « stop-loss » ouvert chez Kraken).
+7. Au premier achat, qui peut se faire attendre des semaines, vérifiez sur le
+   site de la plateforme que l'ordre et le stop apparaissent comme prévu (un
+   ordre « stop-loss » ouvert chez Kraken). D'ici là, `status` doit montrer
+   « Mode live » et, chaque jour, la bougie de la veille.
 
 Portefeuille : mêmes étapes dans `portefeuille.yaml` (`mode: live`, un autre
 `state_dir`, par exemple `state-live`), avec `portfolio check` et `portfolio
@@ -621,13 +650,18 @@ run --config portefeuille.yaml --once`.
 ### 7. Plusieurs cryptos : le portefeuille de bots
 
 ```bash
-cp portefeuille.recommande.yaml portefeuille.yaml    # ou portefeuille.example.yaml, à adapter
+cp portefeuille.recommande.yaml portefeuille.yaml
 python -m tradebot portfolio check  --config portefeuille.yaml
 python -m tradebot portfolio run    --config portefeuille.yaml --once
 python -m tradebot portfolio status --config portefeuille.yaml
-python -m tradebot portfolio report --config portefeuille.yaml   # courbes -> reports/portefeuille.html
-python -m tradebot portfolio reset-halt --config portefeuille.yaml --symbol BTC/USD   # après un arrêt
+python -m tradebot portfolio report --config portefeuille.yaml
+python -m tradebot portfolio reset-halt --config portefeuille.yaml --symbol BTC/USD
 ```
+
+`portefeuille.example.yaml` est un autre modèle, à adapter. `report` écrit les
+courbes dans `reports/portefeuille.html` ; `reset-halt` relance un bot arrêté.
+Après toute modification du fichier, lancez `portfolio check` : une faute de
+frappe arrête tous les bots.
 
 Chaque bot du portefeuille est le bot habituel : sa crypto, sa part du
 capital, son stop, son journal, dans son propre sous-dossier. Les bots
@@ -675,11 +709,13 @@ status`), et donnez au nouveau ce qui reste à l'ancien.
 ### 8. Le test sans biais du survivant
 
 ```bash
-python -m tradebot universe --download    # la première fois : archive publique Binance
-python -m tradebot universe               # calcul et tableau de bord -> reports/univers.html
-python -m tradebot universe --rank 2027-01-01   # classement d'un départ à venir (liste du portefeuille)
+python -m tradebot universe --download
+python -m tradebot universe
+python -m tradebot universe --rank 2027-01-01
 ```
 
+`--download` sert la première fois (archive publique de Binance). Sans option :
+le calcul et le tableau de bord, dans `reports/univers.html`.
 `--rank` donne seulement le classement d'un départ à venir (mêmes règles,
 aucun calcul). Il refuse un mois que Binance n'a pas encore publié :
 réessayez quelques jours plus tard. `basket_sizes` et `inverse_vol_days`,
@@ -886,7 +922,7 @@ portefeuille.recommande.yaml   portefeuille de l'étude « Combien de cryptos ? 
 DEMARRAGE.md       démarrer en papier en 15 minutes (guide court)
 deploy/            installateurs (installer.sh, installer.ps1) et lancement
                    automatique : cron, systemd, launchd, Windows
-tests/             497 tests (pytest), dont la plateforme virtuelle
+tests/             503 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir

@@ -27,7 +27,10 @@ MAX_EVENTS = 10
 def plain_reason(reason: str) -> str:
     """Motif d'un ordre pour le téléphone. La stratégie dit « maintien » quand
     la position continue : l'ordre ne fait alors qu'en ajuster la taille."""
-    return "ajustement de la taille de la position" if reason.startswith("maintien") else reason
+    if not reason.startswith("maintien"):
+        return reason
+    # La suite du motif reste : « (retrouvé après une coupure) ».
+    return "ajustement de la taille de la position" + reason[len("maintien"):]
 
 
 def event_line(side: str, qty: float, price: float, value: float, reason: str, base: str, quote: str) -> str:
@@ -146,9 +149,11 @@ class BotView:
                 f"({fmt.pct(change)}) depuis le {fmt.date(self.state.created)}")
 
     def recul(self) -> float | None:
-        """Baisse depuis le sommet, celui du coupe-circuit."""
-        equity = self.equity
-        return None if equity is None else drawdown(equity, self.state.peak_equity)
+        """Baisse depuis le sommet : celui du coupe-circuit, ou celui atteint
+        pendant l'arrêt s'il est plus haut."""
+        equity, s = self.equity, self.state
+        peak = max(s.peak_equity, s.halt_peak or 0.0) if s.halted else s.peak_equity
+        return None if equity is None else drawdown(equity, peak)
 
     def drawdown_line(self) -> str:
         now = self.recul()

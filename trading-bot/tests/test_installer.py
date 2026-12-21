@@ -309,6 +309,10 @@ def test_refus_avec_sudo(projet):
     assert res.returncode == 1
     assert "sans sudo" not in res.stderr and "avec sudo" in res.stderr
     assert projet.appels() == []
+    # Les mêmes options : sinon le conseil installerait autre chose.
+    for options in ((), ("--portefeuille",), ("--desinstaller",)):
+        res = projet.run(*options, SUDO_USER="testeur")
+        assert res.stderr.strip().endswith(" ".join(("Relancez : bash deploy/installer.sh", *options)))
 
 
 def test_portefeuille(projet):
@@ -428,11 +432,15 @@ def test_guide_demarrage_a_jour():
     from tradebot.config import NotifyConfig
 
     guide = (ROOT / "DEMARRAGE.md").read_text()
-    assert len(guide.splitlines()) <= 170
+    assert len(guide.splitlines()) <= 185
     # Collé dans zsh (macOS), un commentaire en fin de commande devient des
-    # arguments ; dans PowerShell, « \\ » ne coupe pas une ligne.
-    for bloc in re.findall(r"```(?:bash|powershell)\n(.*?)```", guide, re.S):
+    # arguments (« -> fichier » le vide) ; dans PowerShell, « \\ » ne coupe
+    # pas une ligne.
+    blocs = r" *```(?:bash|powershell)\n(.*?)```"
+    for bloc in re.findall(blocs, guide, re.S):
         assert "#" not in bloc and "\\\n" not in bloc, bloc
+    for bloc in re.findall(blocs, (ROOT / "README.md").read_text(), re.S):
+        assert "#" not in bloc, bloc
     # Réglages et variables de notification réels.
     for champ in ("telegram", "heartbeat"):
         assert champ in NotifyConfig.__dataclass_fields__ and f"{champ}: true" in guide

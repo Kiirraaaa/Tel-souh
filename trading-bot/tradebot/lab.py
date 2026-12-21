@@ -193,7 +193,7 @@ def _weights(data: Any, where: str, symbols: list[str]) -> dict[str, float]:
 def load_lab(path: str | Path) -> LabConfig:
     path = Path(path)
     top = path.name
-    raw = _section(yaml.safe_load(path.read_text()), top, LAB_KEYS)
+    raw = _section(yaml.safe_load(path.read_text(encoding="utf-8")), top, LAB_KEYS)
     costs = {k: _costs(v, f"{top} › costs › {k}") for k, v in _mapping(raw.get("costs"), f"{top} › costs").items()}
     for k, v in COST_PRESETS.items():
         costs.setdefault(k, v)

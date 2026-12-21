@@ -56,4 +56,4 @@ defaults:
 bots:
   - {symbol: BTC/USD, capital: 600}
   - {symbol: ETH/USD, capital: 400}
-  # - {symbol: SOL/USD, capital: 300, strategy: {name: tsmom, params: {lookback: 365, vol_lookback: 60, target_vol: 0.5}}}
+  #- {symbol: SOL/USD, capital: 300, strategy: {name: tsmom, params: {lookback: 365, vol_lookback: 60, target_vol: 0.5}}}

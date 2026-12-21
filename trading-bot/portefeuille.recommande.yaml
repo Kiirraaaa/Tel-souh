@@ -21,11 +21,14 @@
 #     donne 0,68 avec 2 cryptos et 0,72 avec 3, meilleures à 2 départs sur 6
 #     seulement : la même règle retient 2 cryptos.
 #   - Le vrai code du portefeuille, coupe-circuit compris, rejoué jour par
-#     jour sur les 6 départs, le confirme : 0,67 avec 2 cryptos, 0,72 avec 3,
-#     meilleures à 2 départs sur 6. Au plus mauvais départ (2022) : +7,0 %
-#     par an avec 2 cryptos, +2,1 % avec 3.
-# * Ajouter l'ether au bitcoin a amélioré le Sharpe aux 6 départs, avec le
-#   test comme avec le vrai code.
+#     jour sur les 6 départs (avec 1, 2 et 3 cryptos seulement), le
+#     confirme : 0,67 avec 2 cryptos, 0,72 avec 3, meilleures à 2 départs
+#     sur 6. Au plus mauvais départ (2022) : +7,0 % par an avec 2 cryptos,
+#     +2,1 % avec 3.
+# * Ajouter l'ether au bitcoin a nettement amélioré le Sharpe à 5 départs sur
+#   6. Pour 2019, quasi-égalité avec des parts jamais revues comme avec le
+#   vrai code (1,02 à 1,03), et un rendement un peu plus faible (+27,5 % par
+#   an contre +30 %).
 # * Lesquelles : les plus échangées le mois précédent, comme dans l'étude
 #   (bitcoin et ether à chaque départ). En novembre 2026 sur Binance (paires
 #   en USDT, hors stablecoins) : bitcoin (41,2 milliards de dollars
@@ -108,4 +111,4 @@ defaults:
 bots:
   - {symbol: BTC/USD, capital: 500}
   - {symbol: ETH/USD, capital: 500}
-  # - {symbol: SOL/USD, capital: 500}   # 3e crypto : voir plus haut avant de l'ajouter
+  #- {symbol: SOL/USD, capital: 500}   # 3e crypto : voir plus haut avant de l'ajouter

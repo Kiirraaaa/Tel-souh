@@ -55,7 +55,8 @@ la connexion à Kraken. Puis il demande « Programmer un passage toutes les
 Options (sous Windows : `-Portefeuille`, `-Desinstaller`) :
 
 * `--portefeuille` : deux bots, bitcoin et ether (500 USD fictifs chacun),
-  au lieu du bitcoin seul ; dans les tests, l'ether a aidé à chaque départ.
+  au lieu du bitcoin seul ; dans les tests, l'ether a nettement aidé à
+  5 départs sur 6 (pour 2019 : à peu près égal).
   Fichier `portefeuille.yaml`, dossier `state-portefeuille`
   ([détails](README.md#7-plusieurs-cryptos--le-portefeuille-de-bots)).
 * `--desinstaller` : retirer le passage programmé.
@@ -117,24 +118,34 @@ normales : la stratégie attend une cassure (voir le
    ```yaml
    notify:
      telegram: true
-     heartbeat: true   # déjà réglé : un résumé par jour, même sans ordre
+     heartbeat: true
    ```
+   `heartbeat` est déjà réglé : un résumé par jour, même sans ordre. Après
+   toute modification du fichier, vérifiez-le : une faute de frappe arrête le
+   bot (vous recevrez alors une alerte Telegram).
+   ```bash
+   .venv/bin/python -m tradebot check --config config.yaml
+   ```
+   (Avec `--portefeuille` : `portfolio check --config portefeuille.yaml`.)
 
 Le résumé arrive juste après minuit UTC : position, stop, gain ou perte, et
 le prix qui déclencherait le prochain achat ou la sortie
 ([exemple](README.md#le-résumé-quotidien-telegram-facultatif)). Quand un
 message ou le README donne une commande `python -m tradebot …`, lancez-la
 depuis le dossier `trading-bot` avec `.venv/bin/python` à la place de
-`python`. Un message qui échoue est signalé dans `state/bot.log`.
+`python`. Un message qui échoue est signalé dans `state/bot.log` (avec
+`--portefeuille` : `state-portefeuille/portefeuille.log`).
 
 ## Pendant un à deux mois de papier
 
 * **Pas d'erreur** : `grep -E "WARNING|ERROR" state/bot.log` et
-  `state/cron.log` ne montrent rien d'inquiétant.
+  `state/cron.log` ne montrent rien d'inquiétant (avec `--portefeuille` :
+  `state-portefeuille/portefeuille.log` et `state-portefeuille/cron.log`).
 * **Le bot passe chaque jour** : `status` montre la bougie d'hier comme
   « Dernière bougie traitée ».
 * **Au moins un achat, et son stop** (`status` : ligne « Stop »). Avec le
-  bitcoin seul, un tiers des périodes de deux mois n'en ont pas : prolongez.
+  bitcoin seul, environ 4 périodes de deux mois sur 10 n'en ont pas :
+  prolongez.
 * **Les ordres sont ceux du backtest** : rejouez le vrai bot sur la même
   période et comparez `state-verif/trades.csv` à `state/trades.csv`,
   colonnes `candle` (même bougie) et `side` (même sens). Pour `--from`, la
@@ -151,16 +162,19 @@ depuis le dossier `trading-bot` avec `.venv/bin/python` à la place de
   .venv/bin/python -m tradebot simulate --config config.example.yaml --capital 500 --symbol ETH/USD --data data/kraken-ETHUSD-1d.csv --from AAAA-MM-JJ --state-dir state-verif-eth
   ```
 * Sous Windows, à la place de `grep` :
-  `Select-String -Path state\bot.log -Pattern "WARNING|ERROR"`.
+  `Select-String -Path state\bot.log -Pattern "WARNING|ERROR"` (avec
+  `-Portefeuille` : `state-portefeuille\portefeuille.log`).
 
 ## Et ensuite, le réel ?
 
 Seulement si tout cela est propre. Suivez pas à pas la section
 [« 6. Passage en réel »](README.md#6-passage-en-réel) du README : une **petite somme** que vous pouvez
-perdre, une clé API **sans droit de retrait**, `state_dir: state-live`, et
-un premier jour à vérifier sur le site de Kraken que l'ordre et le stop
-apparaissent.
+perdre, une clé API **sans droit de retrait**, `state_dir: state-live`, et,
+au premier achat (parfois des semaines après), une vérification sur le site
+de Kraken : l'ordre et le stop doivent y apparaître.
 
 **Avant d'écrire `mode: live`**, retirez le passage programmé par
-l'installateur (`--desinstaller`) : il relit la même configuration et
-pourrait passer de vrais ordres avant vos vérifications.
+l'installateur (`bash deploy/installer.sh --desinstaller` ; Windows :
+`powershell -ExecutionPolicy Bypass -File deploy\installer.ps1 -Desinstaller`) :
+il relit la même configuration et pourrait passer de vrais ordres avant vos
+vérifications.

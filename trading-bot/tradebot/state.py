@@ -70,6 +70,9 @@ class BotState:
     # Plus forte baisse depuis un sommet, mesurée à chaque bougie traitée
     # (None : état antérieur, recalculée une fois d'après equity.csv).
     max_drawdown: float | None = None
+    # Sommet atteint pendant un arrêt, pour le résumé seulement : le
+    # coupe-circuit garde peak_equity. Oublié à la reprise.
+    halt_peak: float | None = None
 
     def equity(self, price: float) -> float:
         return self.cash + self.qty * price
@@ -122,7 +125,7 @@ class StateStore:
         self.equity_path = self.dir / "equity.csv"
         marker = self.dir / SIMULATION_MARKER
         if simulation:
-            marker.write_text("Dossier d'une simulation : ne pas utiliser pour le bot papier ou réel.\n")
+            marker.write_text("Dossier d'une simulation : ne pas utiliser pour le bot papier ou réel.\n", encoding="utf-8")
         elif marker.exists():
             raise RuntimeError(
                 f"{self.dir} contient une simulation (fichier {SIMULATION_MARKER}) : "

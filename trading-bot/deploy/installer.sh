@@ -76,7 +76,7 @@ cd "$PROJET"
 
 # Avec sudo, .venv, config.yaml et la crontab seraient ceux de root.
 if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" = 0 ]; then
-  erreur "ne lancez pas ce script avec sudo : il s'installe pour votre compte. Relancez : bash deploy/installer.sh"
+  erreur "ne lancez pas ce script avec sudo : il s'installe pour votre compte. Relancez : bash deploy/installer.sh${*:+ $*}"
   exit 1
 fi
 
@@ -189,6 +189,8 @@ desinstaller() {
   fi
   if [ "$SYSTEME" = Darwin ]; then
     info "Si vous aviez installé launchd à la main : launchctl unload ~/Library/LaunchAgents/com.tradebot.plist"
+  else
+    info "Si vous aviez installé systemd à la main : systemctl --user disable --now tradebot.timer"
   fi
 }
 

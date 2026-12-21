@@ -104,7 +104,7 @@ class UniverseConfig:
 
 def load_universe_config(path: str | Path) -> UniverseConfig:
     path = Path(path)
-    raw = yaml.safe_load(path.read_text()) or {}
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     strategies = [_candidate(s) for s in raw.get("strategies") or []]
     if not strategies:
         raise ValueError("Aucune stratégie dans la configuration de l'univers")
@@ -370,7 +370,7 @@ def load_selection(cfg: UniverseConfig) -> dict[str, dict[str, Any]]:
     """Départ -> {"rules": règles du choix, "coins": cryptos choisies}."""
     if not cfg.selection_path.exists():
         return {}
-    raw = json.loads(cfg.selection_path.read_text())
+    raw = json.loads(cfg.selection_path.read_text(encoding="utf-8"))
     return {date: {"rules": LEGACY_RULES, "coins": entry} if isinstance(entry, list) else entry
             for date, entry in raw.items()}
 
