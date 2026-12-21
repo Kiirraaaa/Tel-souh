@@ -1,0 +1,201 @@
+"""« Combien de cryptos ? » : paniers des N premières du classement, règle de
+choix fixée d'avance, taille des ordres, et portefeuille recommandé (aucun
+accès réseau)."""
+
+import math
+import re
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tradebot import universe as U
+from tradebot.backtest import Costs
+from tradebot.data import save_csv
+from tradebot.lab import Candidate, combine
+from tradebot.risk import RiskLimits
+
+from conftest import make_candles
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def coin(n, seed, start, price=100.0, drift=0.0005, vol=0.03):
+    return make_candles(n, seed=seed, start=start, price=price, drift=drift, vol=vol)
+
+
+def vintages(tmp_path, sizes=(1, 2, 3)):
+    """Deux départs sur quatre cryptos : AAA en tête du classement, CCC déjà
+    retirée au départ, BBB retirée en cours de route, DDD plus agitée."""
+    data = {
+        "AAAUSDT": coin(900, 1, "2020-01-01"),
+        "CCCUSDT": coin(400, 3, "2020-01-01").loc[:"2020-10-31"],
+        "BBBUSDT": coin(900, 2, "2020-01-01", price=10.0).loc[:"2021-09-30"],
+        "DDDUSDT": coin(900, 4, "2020-01-01", vol=0.06),
+    }
+    for sym, df in data.items():
+        save_csv(df, tmp_path / f"{sym}-1d.csv")
+    cfg = U.UniverseConfig(
+        strategies=[Candidate("donchian", {"entry": 20, "exit": 10})],
+        costs=Costs(fee_rate=0.008, slippage=0.0005), limits=RiskLimits(min_order_value=10.0),
+        vintages=[pd.Timestamp("2021-01-01", tz="UTC"), pd.Timestamp("2021-03-01", tz="UTC")],
+        data_dir=tmp_path, basket_sizes=list(sizes), inverse_vol_days=30,
+    )
+    chosen = [{"symbol": s, "volume": float(100 - k)} for k, s in enumerate(data)]  # ordre du classement
+    end = data["AAAUSDT"].index[-1]
+    results = [U.run_vintage(v, chosen, cfg, end) for v in cfg.vintages]
+    return results, cfg, data
+
+
+def test_top_n_follows_the_vintage_ranking_without_replacing_unlisted_coins(tmp_path):
+    results, cfg, _ = vintages(tmp_path)
+    res = results[0]
+    assert [c.name for c in U.top_coins(res, 1)] == ["AAA"]
+    # CCC (2e du classement) n'est plus cotée au départ : pas remplacée par la 3e.
+    assert [c.name for c in U.top_coins(res, 2)] == ["AAA"]
+    assert [c.name for c in U.top_coins(res, 3)] == ["AAA", "BBB"]
+    assert [c.name for c in U.top_coins(res, 20)] == ["AAA", "BBB", "DDD"]
+
+
+def test_full_size_basket_is_the_existing_bot_basket(tmp_path):
+    """Avec toutes les cryptos, les parts égales et l'achat-conservation de
+    l'étude sont exactement les paniers déjà montrés (rien de recalculé
+    autrement)."""
+    results, cfg, _ = vintages(tmp_path)
+    for res in results:
+        baskets = U.size_baskets(res, cfg.size, cfg)
+        main = res.baskets[cfg.strategies[0].label]
+        pd.testing.assert_series_equal(baskets[U.EQUAL_SHARES].equity, main.equity)
+        pd.testing.assert_series_equal(baskets[U.BUY_HOLD].equity, res.baskets[U.BUY_HOLD].equity)
+        assert baskets[U.INVERSE_VOL].equity.iloc[0] == pytest.approx(cfg.starting_cash)
+        assert np.isfinite(baskets[U.INVERSE_VOL].equity).all()
+
+
+def test_inverse_volatility_uses_the_coin_price_known_at_each_review():
+    """Parts inversement proportionnelles à la volatilité du cours (pas à
+    celle de la courbe du bot, nulle quand il est en liquidités), sur la
+    fenêtre précédant la révision : changer les cours suivants n'y change
+    rien."""
+    idx = pd.date_range("2021-01-01", periods=120, freq="D", tz="UTC")
+    flat = {"A": pd.Series(1000.0, index=idx), "B": pd.Series(1000.0, index=idx)}  # bots en liquidités
+    rng = np.random.default_rng(0)
+    calm = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.01, 120))), index=idx)
+    wild = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.02, 120))), index=idx)
+    start = idx[60]  # 1er mars : 59 rendements connus
+    own = combine(flat, start, 1000.0, vol_window=30)
+    assert own.weights.iloc[0].to_dict() == pytest.approx({"A": 0.5, "B": 0.5})  # plancher pour les deux
+    p = combine(flat, start, 1000.0, vol_window=30, vol_source={"A": calm, "B": wild})
+    w = p.weights.iloc[0]
+    va = calm.pct_change().iloc[31:61].std()
+    vb = wild.pct_change().iloc[31:61].std()
+    assert w["A"] / w["B"] == pytest.approx(vb / va)
+    later = wild.copy()
+    later.iloc[61:] *= 3.0  # cours postérieurs à la révision
+    again = combine(flat, start, 1000.0, vol_window=30, vol_source={"A": calm, "B": later})
+    assert again.weights.iloc[0]["B"] == pytest.approx(w["B"])
+
+
+def summaries(rows):
+    """{(pondération, N): {...}} à partir de (pondération, N, Sharpe médian, pire perte max)."""
+    return {(w, n): {"median_sharpe": s, "worst_dd": dd} for w, n, s, dd in rows}
+
+
+def test_choice_rule_smallest_size_close_to_the_best():
+    eq, iv = U.EQUAL_SHARES, U.INVERSE_VOL
+    rows = [(eq, 1, 0.80, 0.30), (eq, 2, 0.96, 0.32), (eq, 3, 1.00, 0.31), (eq, 5, 0.98, 0.25),
+            (iv, 1, 0.80, 0.30), (iv, 2, 0.90, 0.30), (iv, 3, 0.97, 0.30), (iv, 5, 1.01, 0.29)]
+    c = U.choose_size(summaries(rows), [1, 2, 3, 5])
+    assert c.best == {eq: 3, iv: 5}
+    assert c.retained == {eq: 2, iv: 3}  # 0,96 >= 1,00 - 0,05 ; 0,97 >= 1,01 - 0,05
+    # Entre pondérations : parts égales (0,96) à 0,05 près de l'inverse (0,97).
+    assert (c.weighting, c.size) == (eq, 2)
+
+
+def test_choice_rule_checks_the_worst_drawdown_and_prefers_equal_shares_only_when_close():
+    eq, iv = U.EQUAL_SHARES, U.INVERSE_VOL
+    rows = [(eq, 1, 0.99, 0.31), (eq, 2, 1.00, 0.20), (iv, 1, 0.99, 0.31), (iv, 2, 1.10, 0.25)]
+    c = U.choose_size(summaries(rows), [1, 2])
+    # N = 1 : Sharpe assez proche, mais pire perte max 11 points au-dessus du meilleur.
+    assert c.retained == {eq: 2, iv: 2}
+    assert (c.weighting, c.size) == (iv, 2)  # 1,00 < 1,10 - 0,05
+    rows = [(eq, 1, 1.00, 0.30), (iv, 1, 1.04, 0.26)]
+    assert U.choose_size(summaries(rows), [1]).weighting == eq  # 1,00 >= 0,99 et 30 % <= 26 % + 5
+    rows = [(eq, 1, 1.00, 0.30), (iv, 1, 1.04, 0.24)]
+    assert U.choose_size(summaries(rows), [1]).weighting == iv  # perte max 6 points au-dessus
+
+
+def test_order_sizing_sets_the_minimum_share_of_a_bot(tmp_path):
+    results, cfg, _ = vintages(tmp_path)
+    f = U.order_fractions(results, 3, cfg)
+    assert len(f) and (f > 0).all() and (f <= 1.0 + 1e-9).all()  # au comptant : jamais plus que le capital
+    choice = U.SizeChoice(U.EQUAL_SHARES, 3, {}, {})
+    z = U.order_sizing(results, choice, pd.Series({"AAA": 0.5, "BBB": 0.5}), cfg)
+    expected = math.ceil(3 * 10.0 / float(np.median(f)) / 10) * 10
+    assert z.capital_per_bot == expected and z.total == 3 * expected
+    assert z.orders == len(f) and z.low_fraction <= z.median_fraction
+    # Parts inégales : la plus petite part doit couvrir le minimum d'un bot.
+    inv = U.order_sizing(results, U.SizeChoice(U.INVERSE_VOL, 3, {}, {}), pd.Series({"A": 0.2, "B": 0.8}), cfg)
+    assert inv.total == math.ceil(expected / 0.2 / 10) * 10
+
+
+def test_study_section_in_text_and_dashboard(tmp_path):
+    from tradebot.universe_report import render_universe
+
+    results, cfg, _ = vintages(tmp_path)
+    study = U.size_study(results, cfg)
+    assert study.sizes == [1, 2, 3] and [len(v) for v in study.stats.values()] == [2] * 9
+    assert study.leaders(1) == ["AAA"] and study.leaders(2) is None  # CCC absente : un seul cours pour N = 2
+    assert study.choice.size in (1, 2, 3) and study.choice.weighting in U.WEIGHTINGS
+    text = U.text_summary(results, cfg, study)
+    assert "Combien de cryptos ?" in text and "Règle fixée d'avance" in text
+    assert "Diversifier a-t-il aidé ?" in text and "Inverse de la volatilité (30 jours)" in text
+    assert "2021 " in text and "USD par bot" in text
+    page = render_universe(results, cfg, study)
+    assert "<h2>Combien de cryptos ?</h2>" in page and "class='pick'" in page
+    assert "Départ par départ : rendement, perte maximale, Sharpe" in page
+    assert not re.search(r"\bnan\b", page, re.IGNORECASE)
+    # Sans basket_sizes, rien ne change.
+    assert "Combien de cryptos" not in U.text_summary(results, cfg)
+    assert "Combien de cryptos" not in render_universe(results, cfg)
+
+
+def test_diversification_verdict_names_the_leaders():
+    eq = U.EQUAL_SHARES
+
+    def study(size, best):
+        stats = {(w, n): [{"cagr": 0.1, "sharpe": 0.5 + n / 100, "max_drawdown": 0.3}]
+                 for w in (*U.WEIGHTINGS, U.BUY_HOLD) for n in (1, 2, 5)}
+        names = {1: [["BTC"]], 2: [["BTC", "ETH"]], 5: [["BTC", "ETH", "XRP", "BNB", "SOL"]]}
+        return U.SizeStudy([1, 2, 5], [pd.Timestamp("2021-01-01", tz="UTC")], stats, names,
+                           U.SizeChoice(eq, size, {w: best for w in U.WEIGHTINGS}, {}), None)
+
+    answer, why = U.diversification(study(2, 5))
+    assert answer == "Non" and "BTC et ETH" in why and "0.55 au mieux (5 cryptos)" in why
+    answer, why = U.diversification(study(1, 1))
+    assert answer == "Non" and "BTC seul suffit" in why
+    answer, why = U.diversification(study(5, 5))
+    assert answer == "Oui" and "font mieux que BTC seul ou BTC et ETH" in why
+
+
+def test_basket_sizes_config(tmp_path):
+    path = tmp_path / "u.yaml"
+    head = "vintages: ['2021-01-01']\nstrategies: [{name: donchian}]\nsize: 10\n"
+    path.write_text(head, encoding="utf-8")
+    cfg = U.load_universe_config(path)
+    assert cfg.basket_sizes == [] and cfg.inverse_vol_days == 90  # sans la clé : pas d'étude
+    path.write_text(head + "basket_sizes: [5, 1, 2, 2]\ninverse_vol_days: 60\n", encoding="utf-8")
+    cfg = U.load_universe_config(path)
+    assert cfg.basket_sizes == [1, 2, 5] and cfg.inverse_vol_days == 60
+    for bad, match in (("basket_sizes: [0, 2]", "basket_sizes"), ("basket_sizes: [1, 20]", r"au plus size \(10\)"),
+                       ("basket_sizes: 3", "basket_sizes"), ("basket_sizes: [1.5]", "basket_sizes"),
+                       ("inverse_vol_days: 5", "inverse_vol_days")):
+        path.write_text(head + bad + "\n", encoding="utf-8")
+        with pytest.raises(ValueError, match=match):
+            U.load_universe_config(path)
+
+
+def test_univers_yaml_declares_the_study():
+    cfg = U.load_universe_config(ROOT / "univers.yaml")
+    assert cfg.basket_sizes == [1, 2, 3, 5, 10, 20] and cfg.inverse_vol_days == 90
+    assert cfg.strategies[0].name == "donchian" and cfg.limits.min_order_value == 10

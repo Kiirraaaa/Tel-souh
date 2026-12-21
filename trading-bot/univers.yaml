@@ -22,6 +22,25 @@
 # Paires en USDT : c'est l'historique le plus long et le plus complet. Le test
 # juge la stratégie, pas la plateforme (l'USDT n'est pas proposé partout,
 # au Canada notamment).
+#
+# « Combien de cryptos ? » (section du tableau de bord), règles fixées AVANT
+# de mesurer :
+# 5. Pour chaque départ et chaque N de basket_sizes : les N premières
+#    cryptos du classement du départ (règle 1, donc sans le recul), chacune
+#    tradée par le bot (première stratégie). Une crypto du classement déjà
+#    retirée au départ n'est pas remplacée ; celles retirées ensuite sont
+#    traitées comme en 2.
+# 6. Deux façons de partager le capital, revues chaque mois, frais inclus :
+#    parts égales, ou inverse de la volatilité du cours de chaque crypto sur
+#    les inverse_vol_days jours précédant la révision. Repère :
+#    l'achat-conservation des mêmes N cryptos.
+# 7. N retenu : le plus petit dont le Sharpe médian sur les départs est à
+#    0,05 au plus du meilleur N, et dont la pire perte maximale ne dépasse
+#    pas celle du meilleur N de plus de 5 points. Même règle entre les deux
+#    façons de partager (chacune à son N retenu), parts égales préférées.
+# 8. Capital minimal d'un bot : l'ordre médian du bot (en part de son
+#    capital, sur les cryptos du panier retenu) doit valoir au moins 3 fois
+#    min_order_value.
 
 vintages: ["2019-01-01", "2020-01-01", "2021-01-01", "2022-01-01", "2023-01-01", "2024-01-01"]
 size: 20
@@ -31,6 +50,8 @@ end: "2026-11-30"
 starting_cash: 10000
 data_dir: data/univers
 report: reports/univers.html
+basket_sizes: [1, 2, 3, 5, 10, 20]
+inverse_vol_days: 90
 
 # Frais d'un ordre au marché chez Kraken, niveau d'entrée (0,80 %), plus
 # 0,05 % de glissement.

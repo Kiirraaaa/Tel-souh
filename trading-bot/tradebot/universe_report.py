@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 import numpy as np
 
 from .lab_report import CSS, JS, SERIES, esc, line_chart, money, num, pct
-from .universe import BUY_HOLD, EQUAL_WEIGHT, MONTHS, UniverseConfig, VintageResult, basket_stats, scoreboard
+from .universe import (BUY_HOLD, DRAWDOWN_TOLERANCE, EQUAL_SHARES, EQUAL_WEIGHT, MONTHS, ORDER_MARGIN,
+                       SHARPE_TOLERANCE, WEIGHTINGS, SizeStudy, UniverseConfig, VintageResult, basket_stats,
+                       diversification, scoreboard, weighting_label)
 
 # Paniers sans stratégie, montrés comme repères après ceux des stratégies.
 REFERENCES = (BUY_HOLD, EQUAL_WEIGHT)
@@ -17,6 +19,7 @@ EXTRA_CSS = """
 details{background:var(--surface);border:1px solid var(--ring);border-radius:10px;margin:10px 0;padding:0 14px}
 details[open]{padding-bottom:10px} summary{cursor:pointer;font-weight:600;padding:10px 0}
 details .scroll{border:0;border-radius:0}
+tr.pick th,tr.pick td{background:color-mix(in oklab,var(--s1) 10%,var(--surface))}
 """
 
 
@@ -184,7 +187,112 @@ def _strategy_table(results: list[VintageResult], cfg: UniverseConfig, colors: d
     )
 
 
-def render_universe(results: list[VintageResult], cfg: UniverseConfig) -> str:
+def _tested(study: SizeStudy, n: int) -> str:
+    """Cryptos réellement testées pour N (« 19 à 20 » : moins au départ 2019)."""
+    counts = [len(x) for x in study.names[n]]
+    lo, hi = min(counts), max(counts)
+    return str(lo) if lo == hi else f"{lo} à {hi}"
+
+
+def _size_summary(study: SizeStudy, cfg: UniverseConfig) -> str:
+    rows = []
+    c = study.choice
+    for name in (*WEIGHTINGS, BUY_HOLD):
+        title = f"Le bot, {weighting_label(name, cfg).lower()}" if name in WEIGHTINGS else f"{name} (repère)"
+        rows.append(f"<tr class='grp'><th colspan='9'>{esc(title)}</th></tr>")
+        for n in study.sizes:
+            a = study.summary(name, n)
+            pick = name == c.weighting and n == c.size
+            mark = (" ✓" if pick else "") + (" ★" if name in WEIGHTINGS and n == c.best[name] else "")
+            cls = " class='pick'" if pick else ""
+            rows.append(
+                f"<tr{cls}><th scope='row'>N = {n}{mark}</th><td>{_tested(study, n)}</td>"
+                f"<td>{pct(a['median_cagr'], signed=True)}</td><td>{pct(a['worst_cagr'], signed=True)}</td>"
+                f"<td><strong>{num(a['median_sharpe'])}</strong></td><td>{num(a['worst_sharpe'])}</td>"
+                f"<td>{pct(a['median_dd'])}</td><td><strong>{pct(a['worst_dd'])}</strong></td></tr>"
+            )
+    return (
+        "<div class='scroll'><table><thead><tr><th>Panier</th><th>Cryptos testées</th><th>Rdt/an médian</th>"
+        "<th>Pire rdt/an</th><th>Sharpe médian</th><th>Pire Sharpe</th><th>Perte max médiane</th>"
+        f"<th>Pire perte max</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+    )
+
+
+def _size_detail(study: SizeStudy, cfg: UniverseConfig) -> str:
+    """Départ par départ : rendement par an, perte maximale, Sharpe."""
+    years = [f"{d:%Y}" for d in study.dates]
+    out = []
+    for key, title, fmt, worst in (
+        ("cagr", "Rendement par an", lambda v: pct(v, signed=True), min),
+        ("max_drawdown", "Perte maximale", pct, max),
+        ("sharpe", "Ratio de Sharpe", num, min),
+    ):
+        rows = []
+        for name in (*WEIGHTINGS, BUY_HOLD):
+            label = weighting_label(name, cfg) if name in WEIGHTINGS else name
+            rows.append(f"<tr class='grp'><th colspan='{len(years) + 3}'>{esc(label)}</th></tr>")
+            for n in study.sizes:
+                vals = [s[key] for s in study.stats[(name, n)]]
+                cells = "".join(f"<td>{fmt(v)}</td>" for v in vals)
+                rows.append(f"<tr><th scope='row'>N = {n}</th>{cells}<td><strong>{fmt(float(np.median(vals)))}</strong>"
+                            f"</td><td>{fmt(worst(vals))}</td></tr>")
+        head = "".join(f"<th>{y}</th>" for y in years)
+        out.append(f"<h3>{title}</h3><div class='scroll'><table><thead><tr><th>Panier</th>{head}<th>Médiane</th>"
+                   f"<th>Pire</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
+    return ("<details><summary>Départ par départ : rendement, perte maximale, Sharpe</summary>"
+            f"{''.join(out)}</details>")
+
+
+def _size_section(study: SizeStudy, cfg: UniverseConfig) -> str:
+    c, z = study.choice, study.sizing
+    chosen = study.summary(c.weighting, c.size)
+    answer, why = diversification(study)
+    one, two = (study.leaders(k) if k in study.sizes else None for k in (1, 2))
+    leaders = ""
+    if one and two:
+        leaders = (f" À chaque départ, N = 1 est {esc(one[0])} seul et N = 2, {esc(' et '.join(two))} : ce sont les "
+                   "deux plus échangées.")
+    weights = "parts égales" if c.weighting == EQUAL_SHARES else "parts inversement proportionnelles à la volatilité"
+    capital = ""
+    if z.orders:
+        capital = (
+            f"<div class='tile'><div class='k'>Capital minimal par bot</div><div class='v'>{money(z.capital_per_bot)} USD"
+            f"</div><div class='d'>soit {money(z.total)} USD pour {c.size} bot{'s' if c.size > 1 else ''} "
+            f"({weights}) : l'ordre médian du bot vaut {pct(z.median_fraction, digits=0)} de son capital, et doit "
+            f"rester au moins {ORDER_MARGIN} fois au-dessus de l'ordre minimal ({money(z.min_order_value)} USD)</div></div>"
+        )
+    return f"""
+<h2>Combien de cryptos ?</h2>
+<p class="intro">Même bot, mêmes départs, mêmes coûts ; mais le panier ne garde que les N premières cryptos du
+classement de chaque départ (les plus échangées le mois précédent), choisies <em>à la date du départ</em>.{leaders}
+Deux façons de partager le capital, revues chaque mois, frais des montants déplacés compris : à parts égales, ou
+à l'inverse de la volatilité du cours de chaque crypto sur les {cfg.inverse_vol_days} jours précédents (une crypto
+deux fois plus agitée reçoit une part deux fois plus petite). Repère : l'achat-conservation des mêmes N cryptos.</p>
+<div class="tiles">
+<div class="tile"><div class="k">Nombre de cryptos retenu (règle fixée d'avance)</div><div class="v">{c.size}</div>
+<div class="d">{esc(weighting_label(c.weighting, cfg).lower())} ; Sharpe médian {num(chosen['median_sharpe'])}, pire perte
+maximale {pct(chosen['worst_dd'])}, pire rendement {pct(chosen['worst_cagr'], signed=True)} par an</div></div>
+<div class="tile"><div class="k">Diversifier au-delà du bitcoin et de l'ether a-t-il aidé ?</div>
+<div class="v">{answer}</div><div class="d">{esc(why)}</div></div>
+{capital}
+</div>
+{_size_summary(study, cfg)}
+<p class="method">Règle fixée avant de mesurer : pour chaque façon de partager, le nombre retenu est le plus petit
+dont le Sharpe médian (sur les {len(study.dates)} départs) est à {num(SHARPE_TOLERANCE)} au plus du meilleur, et dont
+la pire perte maximale ne dépasse pas celle du meilleur de plus de {DRAWDOWN_TOLERANCE * 100:.0f} points ; même règle
+entre les deux façons de partager, parts égales préférées. ✓ : retenu ; ★ : meilleur Sharpe médian.</p>
+{_size_detail(study, cfg)}
+<ul class="facts">
+<li>Le test remet les parts à niveau chaque mois. Dans le portefeuille de bots réel, chaque bot garde la part reçue
+à son lancement : sans révision, les parts dérivent avec les gains et les pertes de chaque bot.</li>
+<li>À l'inverse de la volatilité, les parts suivent l'agitation du cours de chaque crypto, pas celle du bot : un bot
+souvent en liquidités paraît peu risqué, et recevrait trop de capital (constat du labo).</li>
+<li>Médianes et pires cas sur {len(study.dates)} départs seulement, qui se chevauchent (le départ 2019 contient les
+années 2020 à 2026) : des écarts de quelques centièmes de Sharpe ne prouvent rien.</li>
+</ul>"""
+
+
+def render_universe(results: list[VintageResult], cfg: UniverseConfig, study: SizeStudy | None = None) -> str:
     colors = _colors(cfg)
     main = cfg.strategies[0].label
     first, last = results[0].date, results[-1].date
@@ -220,6 +328,7 @@ gagnantes.</p>
 comptent les cas crypto × départ, chacun comparé à l'achat-conservation de la même crypto sur la même période (celle de
 la stratégie, après sa période de chauffe).</p>
 {_strategy_table(results, cfg, colors)}
+{_size_section(study, cfg) if study is not None else ''}
 <h2>Crypto par crypto</h2>
 {coins}
 <h2>À savoir</h2>

@@ -92,6 +92,10 @@ class UniverseConfig:
     data_dir: Path = Path("data/univers")
     report: str = "reports/univers.html"
     base_dir: Path = Path(".")
+    # « Combien de cryptos ? » : tailles de panier à comparer (vide : pas
+    # d'étude), et fenêtre de la volatilité de la pondération inverse.
+    basket_sizes: list[int] = field(default_factory=list)
+    inverse_vol_days: int = 90
 
     @property
     def selection_path(self) -> Path:
@@ -115,6 +119,15 @@ def load_universe_config(path: str | Path) -> UniverseConfig:
     size = int(raw.get("size", 20))
     if size < 2:
         raise ValueError("size : au moins 2 cryptos par univers")
+    sizes = raw.get("basket_sizes") or []
+    if not isinstance(sizes, list) or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in sizes):
+        raise ValueError("basket_sizes : une liste de nombres de cryptos (entiers, 1 ou plus), "
+                         "par exemple [1, 2, 3, 5, 10, 20]")
+    if any(n > size for n in sizes):
+        raise ValueError(f"basket_sizes : au plus size ({size}) cryptos par panier")
+    inverse_vol_days = raw.get("inverse_vol_days", 90)
+    if isinstance(inverse_vol_days, bool) or not isinstance(inverse_vol_days, int) or inverse_vol_days < 10:
+        raise ValueError("inverse_vol_days : un nombre entier de jours, 10 ou plus (90 par exemple)")
     costs = COST_PRESETS["crypto"]
     if raw.get("costs"):
         # Vérifiés comme dans config.yaml : clés connues, nombres, et frais
@@ -135,6 +148,8 @@ def load_universe_config(path: str | Path) -> UniverseConfig:
         data_dir=base / raw.get("data_dir", "data/univers"),
         report=raw.get("report", "reports/univers.html"),
         base_dir=base,
+        basket_sizes=sorted(set(sizes)),
+        inverse_vol_days=inverse_vol_days,
     )
 
 
@@ -530,7 +545,255 @@ def basket_stats(res: VintageResult) -> dict[str, dict[str, float]]:
     return {name: summarize(p.equity, "1d") for name, p in res.baskets.items()}
 
 
-def text_summary(results: list[VintageResult], cfg: UniverseConfig) -> str:
+# --------------------------------------------------------------------------- #
+# Combien de cryptos ?
+# --------------------------------------------------------------------------- #
+#
+# Règles fixées avant de mesurer (voir univers.yaml) :
+# * pour chaque départ et chaque taille N de `basket_sizes` : les N premières
+#   cryptos du classement du départ (volume du mois précédent, donc choisies
+#   sans le recul), chacune tradée par le bot (première stratégie). Une crypto
+#   du classement qui n'est plus cotée au départ n'est pas remplacée ; une
+#   crypto retirée de la cote ensuite est traitée comme dans le panier complet ;
+# * deux pondérations, revues chaque mois comme le panier complet, frais des
+#   montants déplacés compris : parts égales, ou parts inversement
+#   proportionnelles à la volatilité du cours de chaque crypto sur les
+#   `inverse_vol_days` jours précédant la révision (rien d'ultérieur) ;
+# * repère : l'achat-conservation des mêmes N cryptos (parts égales au
+#   départ, jamais rééquilibrées) ;
+# * N retenu, pour chaque pondération : le plus petit N dont le Sharpe médian
+#   (sur les départs) est à SHARPE_TOLERANCE au plus de celui du meilleur N,
+#   et dont la pire perte maximale ne dépasse pas celle du meilleur N de plus
+#   de DRAWDOWN_TOLERANCE. Même règle entre les deux pondérations (chacune à
+#   son N retenu), parts égales préférées.
+
+EQUAL_SHARES = "Parts égales"
+INVERSE_VOL = "Inverse de la volatilité"
+WEIGHTINGS = (EQUAL_SHARES, INVERSE_VOL)
+SHARPE_TOLERANCE = 0.05
+DRAWDOWN_TOLERANCE = 0.05
+# Un ordre typique du bot doit valoir au moins ORDER_MARGIN fois l'ordre minimal.
+ORDER_MARGIN = 3
+
+
+def weighting_label(name: str, cfg: UniverseConfig) -> str:
+    """« Inverse de la volatilité (90 jours) », « Parts égales »."""
+    return f"{name} ({cfg.inverse_vol_days} jours)" if name == INVERSE_VOL else name
+
+
+def top_coins(res: VintageResult, n: int) -> list[CoinResult]:
+    """Les cryptos testées parmi les `n` premières du classement du départ."""
+    return [c for c in res.coins[:n] if not c.skipped]
+
+
+def size_baskets(res: VintageResult, n: int, cfg: UniverseConfig) -> dict[str, Portfolio]:
+    """Les paniers des `n` premières cryptos du départ : le bot à parts
+    égales, le bot à l'inverse de la volatilité, l'achat-conservation."""
+    coins = top_coins(res, n)
+    cost = cfg.costs.fee_rate + cfg.costs.slippage
+    curves = {c.name: c.runs[0].equity for c in coins}
+    common = dict(trade_cost={k: cost for k in curves}, charge_initial=False)
+    return {
+        EQUAL_SHARES: combine(curves, res.date, cfg.starting_cash, fixed={k: 1.0 for k in curves}, **common),
+        INVERSE_VOL: combine(curves, res.date, cfg.starting_cash, vol_window=cfg.inverse_vol_days,
+                             vol_source={c.name: c.data["close"] for c in coins}, **common),
+        BUY_HOLD: hold_basket({c.name: c.buy_hold for c in coins}, res.date, cfg.starting_cash,
+                              {c.name: cost for c in coins if c.delisted}),
+    }
+
+
+def spread(stats: list[dict[str, float]]) -> dict[str, float]:
+    """Médiane et pire cas, sur les départs, d'un même panier."""
+    cagr = [s["cagr"] for s in stats]
+    sharpe = [s["sharpe"] for s in stats]
+    dd = [s["max_drawdown"] for s in stats]
+    return {"median_cagr": float(np.median(cagr)), "worst_cagr": float(min(cagr)),
+            "median_sharpe": float(np.median(sharpe)), "worst_sharpe": float(min(sharpe)),
+            "median_dd": float(np.median(dd)), "worst_dd": float(max(dd))}
+
+
+def pick(options: list[tuple[Any, dict[str, float]]]) -> tuple[Any, Any]:
+    """Règle de choix : (meilleur, retenu). `options` va du choix préféré
+    (moins de cryptos, parts égales) au moins préféré ; le retenu est le
+    premier dont le Sharpe médian est à SHARPE_TOLERANCE du meilleur et la
+    pire perte maximale au plus DRAWDOWN_TOLERANCE au-dessus de la sienne."""
+    best_key, best = max(options, key=lambda o: o[1]["median_sharpe"])  # le premier en cas d'égalité
+    for key, s in options:
+        if (s["median_sharpe"] >= best["median_sharpe"] - SHARPE_TOLERANCE - 1e-9
+                and s["worst_dd"] <= best["worst_dd"] + DRAWDOWN_TOLERANCE + 1e-9):
+            return best_key, key
+    return best_key, best_key  # inatteignable : le meilleur remplit toujours la règle
+
+
+@dataclass
+class SizeChoice:
+    weighting: str
+    size: int
+    best: dict[str, int]      # pondération -> N au meilleur Sharpe médian
+    retained: dict[str, int]  # pondération -> N retenu par la règle
+
+
+def choose_size(summaries: dict[tuple[str, int], dict[str, float]], sizes: list[int]) -> SizeChoice:
+    best, retained = {}, {}
+    for w in WEIGHTINGS:
+        best[w], retained[w] = pick([(n, summaries[(w, n)]) for n in sizes])
+    _, weighting = pick([(w, summaries[(w, retained[w])]) for w in WEIGHTINGS])
+    return SizeChoice(weighting, retained[weighting], best, retained)
+
+
+@dataclass
+class OrderSizing:
+    """Ordres du bot en part de son capital (avant l'ordre), sur les cryptos
+    d'un panier, tous départs confondus : de quoi fixer la part minimale d'un
+    bot pour que l'ordre médian vaille au moins ORDER_MARGIN fois l'ordre
+    minimal."""
+    orders: int
+    median_fraction: float
+    low_fraction: float  # premier décile : les petits ordres (ajustements)
+    min_order_value: float
+    capital_per_bot: float  # arrondi à la dizaine au-dessus
+    total: float  # pour le panier retenu
+
+
+def order_fractions(results: list[VintageResult], n: int, cfg: UniverseConfig) -> np.ndarray:
+    out: list[float] = []
+    for res in results:
+        for c in top_coins(res, n):
+            r = c.runs[0].result
+            if r.trades.empty:
+                continue
+            before = r.equity.shift(1).fillna(cfg.starting_cash)
+            equity = before.reindex(pd.DatetimeIndex(r.trades["time"])).to_numpy(float)
+            out += list(r.trades["value"].to_numpy(float) / equity)
+    return np.array(out)
+
+
+def order_sizing(results: list[VintageResult], choice: SizeChoice, weights: pd.Series,
+                 cfg: UniverseConfig) -> OrderSizing:
+    """`weights` : parts du panier retenu à sa dernière révision (la plus
+    petite fixe le capital total quand elles ne sont pas égales)."""
+    f = order_fractions(results, choice.size, cfg)
+    if not len(f):
+        return OrderSizing(0, math.nan, math.nan, cfg.limits.min_order_value, math.nan, math.nan)
+    median = float(np.median(f))
+    per_bot = math.ceil(ORDER_MARGIN * cfg.limits.min_order_value / median / 10 - 1e-9) * 10
+    weights = weights[weights > 0]
+    if choice.weighting == EQUAL_SHARES or not len(weights):
+        total = per_bot * choice.size
+    else:
+        total = math.ceil(per_bot / float(weights.min()) / 10 - 1e-9) * 10
+    return OrderSizing(len(f), median, float(np.quantile(f, 0.1)), cfg.limits.min_order_value, per_bot, total)
+
+
+@dataclass
+class SizeStudy:
+    sizes: list[int]
+    dates: list[pd.Timestamp]
+    stats: dict[tuple[str, int], list[dict[str, float]]]  # (panier, N) -> un résumé par départ
+    names: dict[int, list[list[str]]]  # N -> cryptos testées, départ par départ
+    choice: SizeChoice
+    sizing: OrderSizing
+
+    def summary(self, name: str, n: int) -> dict[str, float]:
+        return spread(self.stats[(name, n)])
+
+    def leaders(self, n: int) -> list[str] | None:
+        """Les `n` premières cryptos si elles sont les mêmes à chaque départ
+        (BTC, puis BTC et ETH...), sinon None."""
+        first = self.names[n][0]
+        return first if all(x == first for x in self.names[n]) and len(first) == n else None
+
+
+def size_study(results: list[VintageResult], cfg: UniverseConfig) -> SizeStudy:
+    """« Combien de cryptos ? » : les paniers de chaque taille de
+    `basket_sizes`, à chaque départ, puis le choix selon la règle fixée."""
+    sizes = list(cfg.basket_sizes)
+    stats: dict[tuple[str, int], list[dict[str, float]]] = {}
+    names: dict[int, list[list[str]]] = {}
+    last: dict[tuple[str, int], Portfolio] = {}
+    for n in sizes:
+        names[n] = [[c.name for c in top_coins(r, n)] for r in results]
+        for res in results:
+            for name, p in size_baskets(res, n, cfg).items():
+                stats.setdefault((name, n), []).append(summarize(p.equity, "1d"))
+                last[(name, n)] = p  # départ le plus récent, à la fin de la boucle
+    summaries = {key: spread(v) for key, v in stats.items()}
+    choice = choose_size(summaries, sizes)
+    w = last[(choice.weighting, choice.size)].weights
+    weights = w.iloc[-1] if len(w) else pd.Series(dtype=float)
+    return SizeStudy(sizes, [r.date for r in results], stats, names, choice,
+                     order_sizing(results, choice, weights, cfg))
+
+
+def diversification(study: SizeStudy) -> tuple[str, str]:
+    """A-t-il servi de diversifier au-delà du bitcoin et de l'ether ? Réponse
+    courte (« Oui », « Non »), puis explication chiffrée, selon la règle."""
+    n, w = study.choice.size, study.choice.weighting
+    sharpe = {k: study.summary(w, k)["median_sharpe"] for k in study.sizes}
+    best = study.choice.best[w]
+    one = study.leaders(1) if 1 in study.sizes else None
+    two = study.leaders(2) if 2 in study.sizes else None
+    if one is None:
+        return "—", f"Selon la règle : {n} crypto{'s' if n > 1 else ''} (pas de comparaison avec une seule crypto)."
+    first = one[0]
+    figures = f"Sharpe médian ({w.lower()}) : {sharpe[1]:.2f} avec {first} seul"
+    if two is not None:
+        figures += f", {sharpe[2]:.2f} avec {' et '.join(two)}"
+    if best not in (1, 2):
+        figures += f", {sharpe[best]:.2f} au mieux ({best} cryptos)"
+    if n == 1:
+        return "Non", f"selon la règle, {first} seul suffit : ajouter d'autres cryptos n'a pas aidé. {figures}."
+    if n == 2 and two is not None:
+        return "Non", (f"pas au-delà de {' et '.join(two)} : selon la règle, ces deux-là suffisent ; en ajouter "
+                       f"d'autres n'a pas aidé. {figures}.")
+    alone = f"{first} seul" + (f" ou {' et '.join(two)}" if two is not None else "")
+    return "Oui", f"selon la règle, {n} cryptos font mieux que {alone}. {figures}."
+
+
+def size_text(study: SizeStudy, cfg: UniverseConfig) -> str:
+    """« Combien de cryptos ? » dans le résumé de la commande."""
+    years = [f"{d:%Y}" for d in study.dates]
+    lines = [f"\nCombien de cryptos ? Le bot sur les N premières du classement de chaque départ "
+             f"({len(study.dates)} départs, paniers revus chaque mois)"]
+    width = max(len(weighting_label(w, cfg)) for w in (*WEIGHTINGS, BUY_HOLD)) + 2
+    head = (f"{'Panier':<{width}}{'N':>3}{'Testées':>9}{'Rdt/an méd.':>13}{'Pire rdt/an':>13}"
+            f"{'Sharpe méd.':>13}{'Pire Sharpe':>13}{'Perte max méd.':>16}{'Pire perte max':>16}")
+    lines += [head, "-" * len(head)]
+    for name in (*WEIGHTINGS, BUY_HOLD):
+        for n in study.sizes:
+            a = study.summary(name, n)
+            counts = [len(x) for x in study.names[n]]
+            tested = str(min(counts)) if min(counts) == max(counts) else f"{min(counts)}-{max(counts)}"
+            lines.append(f"{weighting_label(name, cfg):<{width}}{n:>3}{tested:>9}"
+                         f"{a['median_cagr'] * 100:>12.1f}%{a['worst_cagr'] * 100:>12.1f}%"
+                         f"{a['median_sharpe']:>13.2f}{a['worst_sharpe']:>13.2f}"
+                         f"{a['median_dd'] * 100:>15.1f}%{a['worst_dd'] * 100:>15.1f}%")
+    lines.append("Départ par départ (rendement par an / perte max / Sharpe) :")
+    for name in (*WEIGHTINGS, BUY_HOLD):
+        for n in study.sizes:
+            cells = [f"{y} {s['cagr'] * 100:+.1f}% / {s['max_drawdown'] * 100:.1f}% / {s['sharpe']:.2f}"
+                     for y, s in zip(years, study.stats[(name, n)])]
+            lines.append(f"  {weighting_label(name, cfg)}, N = {n} : " + " · ".join(cells))
+    c = study.choice
+    lines.append(
+        f"Règle fixée d'avance (Sharpe médian à {SHARPE_TOLERANCE:.2f} près du meilleur, pire perte max au plus "
+        f"{DRAWDOWN_TOLERANCE * 100:.0f} points au-dessus ; le moins de cryptos, puis les parts égales) : "
+        f"N = {c.size}, {weighting_label(c.weighting, cfg).lower()}. Meilleur Sharpe médian : "
+        + ", ".join(f"N = {c.best[w]} en {weighting_label(w, cfg).lower()}" for w in WEIGHTINGS) + ".")
+    answer, why = diversification(study)
+    lines.append(f"Diversifier a-t-il aidé ? {answer} : {why}")
+    z = study.sizing
+    if z.orders:
+        lines.append(
+            f"Taille des ordres : médiane {z.median_fraction * 100:.0f} % du capital du bot (petits ordres, "
+            f"1er décile : {z.low_fraction * 100:.0f} %), sur {z.orders} ordres. Pour un ordre typique d'au "
+            f"moins {ORDER_MARGIN} × {z.min_order_value:.0f} (min_order_value) : au moins "
+            f"{z.capital_per_bot:.0f} USD par bot, soit {z.total:.0f} USD au total pour {c.size} "
+            f"bot{'s' if c.size > 1 else ''}.")
+    return "\n".join(lines)
+
+
+def text_summary(results: list[VintageResult], cfg: UniverseConfig, study: SizeStudy | None = None) -> str:
     main = cfg.strategies[0].label
     lines = []
     for res in results:
@@ -564,4 +827,6 @@ def text_summary(results: list[VintageResult], cfg: UniverseConfig) -> str:
         for name, s in stats.items():
             lines.append(f"{name:<{width}}{s['cagr'] * 100:>8.1f}%{s['volatility'] * 100:>11.1f}%"
                          f"{s['sharpe']:>9.2f}{s['max_drawdown'] * 100:>10.1f}%")
+    if study is not None:
+        lines.append(size_text(study, cfg))
     return "\n".join(lines)

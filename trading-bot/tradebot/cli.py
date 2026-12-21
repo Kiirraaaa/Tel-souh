@@ -614,7 +614,7 @@ def cmd_portfolio(args) -> int:
 
 def cmd_universe(args) -> int:
     from .report import write_report
-    from .universe import load_universe_config, prepare_data, run_universes, text_summary
+    from .universe import load_universe_config, prepare_data, run_universes, size_study, text_summary
     from .universe_report import render_universe
 
     cfg = load_universe_config(args.config)
@@ -624,8 +624,10 @@ def cmd_universe(args) -> int:
           f"jusqu'à {cfg.size} cryptos chacun, "
           f"{len(cfg.strategies)} stratégies, coûts {cfg.costs.fee_rate + cfg.costs.slippage:.2%} par ordre")
     results = run_universes(cfg)
-    print(text_summary(results, cfg))
-    path = write_report(args.report or cfg.base_dir / cfg.report, render_universe(results, cfg))
+    # « Combien de cryptos ? » : seulement si univers.yaml donne basket_sizes.
+    study = size_study(results, cfg) if cfg.basket_sizes else None
+    print(text_summary(results, cfg, study))
+    path = write_report(args.report or cfg.base_dir / cfg.report, render_universe(results, cfg, study))
     print(f"\nTableau de bord -> {path}")
     return 0
 
