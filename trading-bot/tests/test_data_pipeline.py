@@ -239,6 +239,19 @@ def test_error_page_is_never_cached(monkeypatch, tmp_path):
     assert (tmp_path / "BTCUSDT-1d-2020-01.zip").read_bytes() == _GOOD_ZIP
 
 
+def test_error_page_from_main_host_falls_back_to_mirror(monkeypatch, tmp_path):
+    # Portail captif devant data.binance.vision, mais le miroir S3 répond : l'archive vient du miroir.
+    def fake_get(session, url, **kw):
+        if url.startswith(data.BINANCE_BASE_URLS[0] + "/"):
+            return _Resp(200, b"<html>Portail captif</html>")
+        return _Resp(200, _GOOD_ZIP)
+
+    monkeypatch.setattr(requests.Session, "get", fake_get)
+    assert len(data.download_binance("BTCUSDT", "1d", "2020-01", "2020-01", cache_dir=tmp_path)) == 31
+    assert [p.name for p in tmp_path.iterdir()] == ["BTCUSDT-1d-2020-01.zip"]
+    assert (tmp_path / "BTCUSDT-1d-2020-01.zip").read_bytes() == _GOOD_ZIP
+
+
 def test_unreadable_cached_archive_is_downloaded_again(monkeypatch, tmp_path, caplog):
     (tmp_path / "BTCUSDT-1d-2020-01.zip").write_bytes(b"<html>Access denied</html>")
     monkeypatch.setattr(requests.Session, "get", lambda session, url, **kw: _Resp(200, _GOOD_ZIP))
@@ -338,6 +351,19 @@ def test_yahoo_bars_keep_their_exchange_trading_date(monkeypatch, dates, local_t
     assert [f"{d:%Y-%m-%d}" for d in df.index] == dates
     assert (df.index.day_of_week < 5).all()
     assert (df.index == df.index.normalize()).all()
+
+
+@pytest.mark.parametrize("meta", [
+    {"exchangeTimezoneName": "UTC+11", "gmtoffset": 39_600},  # nom de fuseau inconnu
+    {"gmtoffset": 39_600},                                     # pas de nom de fuseau
+])
+def test_yahoo_dates_fall_back_on_exchange_offset(monkeypatch, meta):
+    # Bourse de Sydney en janvier (UTC+11) : séances à 10 h, la veille en UTC.
+    payload = _chart(["2024-01-02", "2024-01-03", "2024-01-04"], "10:00", "Australia/Sydney")
+    payload["chart"]["result"][0]["meta"] = meta
+    monkeypatch.setattr(sources.requests, "get", lambda *a, **k: _Json(payload))
+    df = sources.download_yahoo("BHP.AX", "2024-01-01")
+    assert [f"{d:%Y-%m-%d}" for d in df.index] == ["2024-01-02", "2024-01-03", "2024-01-04"]
 
 
 # --------------------------------------------------------------------------- #
