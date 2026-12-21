@@ -21,6 +21,12 @@ def periods_per_year(timeframe: str) -> float:
     return YEAR_MS / timeframe_ms(timeframe)
 
 
+def weekdays_only(index) -> bool:
+    """Marché fermé le week-end (actions, forex) : moins de 1 % des bougies un
+    samedi ou un dimanche ; la crypto, ouverte tous les jours, en a 2 sur 7."""
+    return len(index) > 0 and float((index.day_of_week >= 5).mean()) < 0.01
+
+
 def infer_periods_per_year(index, timeframe: str = "1d") -> float:
     """Bougies par an d'après les données : 252 pour des bougies journalières
     sans week-end (actions, forex), 365 pour la crypto ouverte tous les jours.
@@ -29,8 +35,6 @@ def infer_periods_per_year(index, timeframe: str = "1d") -> float:
     ne change pas quand on tronque l'historique (pas de regard vers l'avant).
     """
     base = periods_per_year(timeframe)
-    if timeframe_ms(timeframe) == 86_400_000 and len(index) > 10:
-        weekend_share = float((index.day_of_week >= 5).mean())
-        if weekend_share < 0.01:
-            return 252.0
+    if timeframe_ms(timeframe) == 86_400_000 and len(index) > 10 and weekdays_only(index):
+        return 252.0
     return base
