@@ -212,6 +212,16 @@ def test_simulate_refuses_an_empty_replay_before_writing(tmp_path, candles_csv, 
     assert not sim_dir.exists()
 
 
+def test_simulate_refuses_a_short_strategy_before_writing(tmp_path, candles_csv, restore_logging, capsys):
+    # Le vrai bot n'achète qu'au comptant ; avant : refus, mais un dossier vide restait.
+    sim_dir = tmp_path / "sim"
+    argv = ["simulate", "--data", str(candles_csv), "--strategy", "tsmom", "--param", "lookback=20",
+            "--param", "allow_short=true", "--state-dir", str(sim_dir)]
+    assert cli.main(argv) == 1
+    assert "allow_short : la vente à découvert n'existe que dans le labo" in capsys.readouterr().err
+    assert not sim_dir.exists()
+
+
 def test_simulate_runs_with_two_candles_to_replay(tmp_path, candles_csv, restore_logging, capsys):
     argv = ["simulate", "--data", str(candles_csv), "--strategy", "donchian", "--state-dir", str(tmp_path / "sim"),
             "--from", "2021-11-28"]

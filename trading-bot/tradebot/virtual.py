@@ -451,8 +451,6 @@ def simulate(
             f"Trop peu de bougies à simuler ({max(len(index) - 1 - first, 0)}) : il en faut au moins 2 après la "
             f"période de chauffe ({strat.warmup} bougies){since} ; {data}"
         )
-    state_dir = prepare_simulation_dir(state_dir)
-    base, quote = symbol.split("/")
     cfg = Config(
         mode="live",
         capital=capital,
@@ -460,9 +458,11 @@ def simulate(
         strategy=StrategyConfig(name=strategy, params=dict(params or {})),
         risk=limits,
         costs=costs,
-        state_dir=str(state_dir),
+        state_dir=str(Path(state_dir)),
     )
-    cfg.validate()
+    cfg.validate()  # ex. allow_short refusé au vrai bot : avant de créer le dossier
+    state_dir = prepare_simulation_dir(state_dir)
+    base, quote = symbol.split("/")
     ex = VirtualExchange(candles, timeframe, cash=capital, fee_rate=costs.fee_rate, slippage=costs.slippage,
                          base=base, quote=quote, min_cost=max(limits.min_order_value, 1.0),
                          amount_decimals=amount_decimals, kraken_like=kraken_like)
