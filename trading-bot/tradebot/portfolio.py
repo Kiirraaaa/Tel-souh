@@ -245,7 +245,7 @@ class Portfolio:
         with file_lock(self.dir / "portefeuille.lock", f"le portefeuille {self.dir}"):
             yield
 
-    def start_refused(self, trader: Trader, outcomes: dict[str, BotOutcome]) -> tuple[str, str] | None:
+    def _start_refused(self, trader: Trader, outcomes: dict[str, BotOutcome]) -> tuple[str, str] | None:
         """En réel, un nouveau bot démarre-t-il ? Il lui faut sa part entière
         parmi les liquidités libres du compte qui n'appartiennent à aucun bot
         déjà lancé, et des grands livres sûrs : aucun ordre en suspens, aucun
@@ -300,9 +300,9 @@ class Portfolio:
 
     def _run_bot(self, trader: Trader, out: BotOutcome, now: datetime,
                  outcomes: dict[str, BotOutcome] | None = None) -> None:
-        """Un bot ; `outcomes` : nouveau bot, qui ne démarre que si start_refused le permet."""
+        """Un bot ; `outcomes` : nouveau bot, qui ne démarre que si _start_refused le permet."""
         try:
-            refused = self.start_refused(trader, outcomes) if outcomes is not None else None
+            refused = self._start_refused(trader, outcomes) if outcomes is not None else None
             if refused:
                 out.action, out.note = NOT_STARTED, refused[0]
                 out.messages = [refused[1]] if refused[1] else []
@@ -365,9 +365,9 @@ class Portfolio:
     def run_scheduled(self, now: datetime | None = None) -> PortfolioReport | None:
         """Un passage lancé par le planificateur (cron, systemd, launchd...).
 
-        Une erreur qui empêche tout le passage (verrou pris, liquidités
-        insuffisantes...) n'est signalée qu'une fois, pas tous les quarts
-        d'heure, puis le retour à la normale. None : passage en échec."""
+        Une erreur qui empêche tout le passage (passage précédent pas encore
+        fini...) n'est signalée qu'une fois, pas tous les quarts d'heure,
+        puis le retour à la normale. None : passage en échec."""
         try:
             report = self.run_once(now)
         except Exception as exc:
@@ -392,7 +392,7 @@ class Portfolio:
                 if failing:
                     self.notifier.send(f"{self.tag} Passage rétabli")
                 failing = False
-            except Exception as exc:  # verrou pris, liquidités insuffisantes...
+            except Exception as exc:  # verrou pris...
                 retry = True
                 log.exception("Erreur pendant le passage du portefeuille")
                 if not failing:
