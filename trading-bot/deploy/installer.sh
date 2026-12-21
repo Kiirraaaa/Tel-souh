@@ -270,7 +270,10 @@ else
   cp "$MODELE" "$CONFIG"
   info "    $CONFIG créé à partir de $MODELE (mode papier)."
 fi
-if grep -Eq "^mode:[[:space:]]*[\"']?live" "$CONFIG"; then
+# Le mode tel que le bot le lira (PyYAML du .venv : « mode : live »,
+# « "mode": live », BOM...), et à défaut la ligne de texte.
+mode_lu=$("$VENV_PY" -c 'import sys, yaml; d = yaml.safe_load(open(sys.argv[1], encoding="utf-8-sig")); print(d.get("mode") if isinstance(d, dict) else None)' "$CONFIG" 2>/dev/null) || mode_lu=""
+if [ "$mode_lu" = live ] || grep -Eq "^mode:[[:space:]]*[\"']?live" "$CONFIG"; then
   erreur "$CONFIG est en mode réel (mode: live) : ce script n'installe que le mode papier."
   info "  Remettez mode: paper, ou suivez la section « Passage en réel » du README."
   exit 1

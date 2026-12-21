@@ -28,8 +28,10 @@ pytestmark = pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None,
                                 reason="installateur bash : Linux et macOS")
 
 # « python » du faux .venv : note ses arguments ; « check » échoue si FAKE_CHECK_EXIT le dit.
+# Le code passé par -c (version, lecture du mode) tourne sur le vrai Python des tests.
 FAUX_VENV_PY = """#!/bin/sh
 printf '%s|%s\\n' "$(pwd)" "$*" >> "$FAKE_LOG"
+[ "$1" != "-c" ] || exec "$REAL_PYTHON" "$@"
 case "$*" in
   *" check "*) echo "Configuration valide : mode paper (faux)"; exit "${FAKE_CHECK_EXIT:-0}" ;;
 esac
@@ -97,6 +99,7 @@ class Projet:
             "FAKE_LOG": str(self.log),
             "FAKE_CRONTAB_FILE": str(self.crontab),
             "FAKE_VENV_PY": str(venv_py),
+            "REAL_PYTHON": sys.executable,
         }
 
     def run(self, *args: str, entree: str = "", **env: str) -> subprocess.CompletedProcess:
@@ -258,14 +261,28 @@ def test_config_existante_jamais_ecrasee(projet):
     assert "config.yaml existe déjà : gardé tel quel." in res.stdout
 
 
-@pytest.mark.parametrize("texte", ["mode: live\n", "mode:  'live'  # réel\n", 'mode: "live"\n'])
+# Toutes les façons d'écrire le mode réel que lit le bot (PyYAML), pas
+# seulement « mode: live » en début de ligne.
+MODES_REELS = ["mode: live\n", "mode:  'live'  # réel\n", 'mode: "live"\n', "mode : live\n",
+               '"mode": live\n', "\ufeffmode: live\n", "{mode: live, capital: 100}\n", "  mode: live\n"]
+
+
+@pytest.mark.parametrize("texte", MODES_REELS)
 def test_refus_du_mode_reel(projet, texte):
-    (projet.dir / "config.yaml").write_text(texte)
+    assert yaml.safe_load(texte.encode("utf-8"))["mode"] == "live"
+    (projet.dir / "config.yaml").write_text(texte, encoding="utf-8")
     res = projet.run("--oui")
     assert res.returncode == 1
     assert "mode réel" in res.stderr
     assert not any("tradebot check" in a for a in projet.appels())
     assert not any(a.startswith("crontab|") for a in projet.appels())
+
+
+def test_mode_papier_avec_live_en_commentaire(projet):
+    (projet.dir / "config.yaml").write_text("# mode: live plus tard\nmode: paper   # live : voir le README\n")
+    res = projet.run("--oui")
+    assert res.returncode == 0, _sortie(res)
+    assert len(projet.nos_lignes()) == 1
 
 
 def test_python_trop_ancien(projet):
@@ -537,11 +554,12 @@ def test_ps1_refus(projet):
     assert "la vérification a échoué" in res.stdout and "Rien n'a été programmé." in res.stdout
     assert _taches(projet) == []
 
-    (projet.dir / "config.yaml").write_text("mode: live\n")
-    res = _ps1(projet, "-Oui")
-    assert res.returncode == 1 and "mode réel" in res.stdout
-    assert (projet.dir / "config.yaml").read_text() == "mode: live\n"
-    assert _taches(projet) == []
+    for texte in ("mode: live\n", "mode : live\n", '"mode": live\n', "{mode: live}\n"):
+        (projet.dir / "config.yaml").write_text(texte)
+        res = _ps1(projet, "-Oui")
+        assert res.returncode == 1 and "mode réel" in res.stdout, texte
+        assert (projet.dir / "config.yaml").read_text() == texte
+        assert _taches(projet) == []
 
     res = _ps1(projet, "-Oui", FAKE_PY_TROP_ANCIEN="1", FAKE_PY_VERSION="3.9.6")
     assert res.returncode == 1

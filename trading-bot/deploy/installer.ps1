@@ -46,7 +46,11 @@ function Stop-Installation([string]$Texte, [string[]]$Details = @()) {
 
 # Lance une commande sans rien afficher : $true si elle réussit. Sous
 # PowerShell 5.1, la sortie d'erreur d'un programme redirigée deviendrait
-# sinon une erreur qui arrête le script.
+# sinon une erreur qui arrête le script. Pour la même raison, les programmes
+# dont la sortie s'affiche (venv, pip, check) tournent avec
+# $ErrorActionPreference = "Continue" : quand la sortie de PowerShell est
+# elle-même redirigée (script lancé par un autre programme, Claude compris),
+# chaque ligne d'erreur deviendrait une erreur ; seul le code de sortie compte.
 function Test-Commande([scriptblock]$Bloc) {
     $ancien = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -163,14 +167,18 @@ if ((Test-Path -LiteralPath $VenvPy) -and (Test-Commande { & $VenvPy -m pip --ve
 } else {
     Write-Host "    Création de .venv..."
     $debut = $Python.Debut
+    $ErrorActionPreference = "Continue"
     & $Python.Exe @debut -m venv .venv
+    $ErrorActionPreference = "Stop"
     if ($LASTEXITCODE -ne 0) { Stop-Installation "création de .venv impossible (voir le message ci-dessus)." }
 }
 if (-not (Test-Commande { & $VenvPy -c "import sys; sys.exit(sys.version_info < (3, 10))" })) {
     Stop-Installation "le dossier .venv existant utilise un Python trop ancien : supprimez-le, puis relancez ce script."
 }
 Write-Host "    Installation des bibliothèques (requirements.txt) : quelques minutes la première fois."
+$ErrorActionPreference = "Continue"
 & $VenvPy -m pip install --disable-pip-version-check -r requirements.txt
+$ErrorActionPreference = "Stop"
 if ($LASTEXITCODE -ne 0) {
     Stop-Installation "installation des bibliothèques impossible (voir le message ci-dessus) : vérifiez l'accès à internet, puis relancez ce script."
 }
@@ -182,18 +190,33 @@ if (Test-Path -LiteralPath $Config) {
     Copy-Item -LiteralPath $Modele -Destination $Config
     Write-Host "    $Config créé à partir de $Modele (mode papier)."
 }
-if (Select-String -LiteralPath $Config -Pattern "^mode:\s*[""']?live" -CaseSensitive -Quiet) {
+# Le mode tel que le bot le lira (PyYAML du .venv : « mode : live »,
+# « "mode": live »...), et à défaut la ligne de texte.
+$lecture = 'import sys, yaml; d = yaml.safe_load(open(sys.argv[1], encoding=''utf-8-sig'')); print(d.get(''mode'') if isinstance(d, dict) else None)'
+$ModeLu = ""
+$ancien = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+    $ModeLu = "$(& $VenvPy -c $lecture $Config 2> $null | Select-Object -First 1)".Trim()
+} catch {
+    $ModeLu = ""
+} finally {
+    $ErrorActionPreference = $ancien
+}
+if ($ModeLu -eq "live" -or (Select-String -LiteralPath $Config -Pattern "^mode:\s*[""']?live" -CaseSensitive -Quiet)) {
     Stop-Installation "$Config est en mode réel (mode: live) : ce script n'installe que le mode papier." @(
         "Remettez mode: paper, ou suivez la section « Passage en réel » du README."
     )
 }
 
 Write-Etape 4 "Vérification en lecture seule (données publiques de Kraken, sans clé API)"
+$ErrorActionPreference = "Continue"
 if ($Portefeuille) {
     & $VenvPy -m tradebot portfolio check --config $Config
 } else {
     & $VenvPy -m tradebot check --config $Config
 }
+$ErrorActionPreference = "Stop"
 if ($LASTEXITCODE -ne 0) {
     Stop-Installation "la vérification a échoué (voir le message ci-dessus)." @(
         "Le plus souvent : pas d'accès à internet, ou l'API publique de Kraken injoignable",
