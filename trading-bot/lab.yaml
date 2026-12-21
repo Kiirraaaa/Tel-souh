@@ -23,7 +23,7 @@ report: reports/labo.html
 # Coûts par classe d'actifs : modèles prudents de tradebot/backtest.py
 # (COST_PRESETS), ajustables ici.
 costs:
-  crypto: {fee_rate: 0.004, slippage: 0.0005}
+  crypto: {fee_rate: 0.008, slippage: 0.0005}
   etf: {fee_rate: 0.0002, slippage: 0.0003, short_rate: 0.01}
   forex: {fee_rate: 0.00005, slippage: 0.0001, short_rate: 0.01, long_rate: 0.01}
 

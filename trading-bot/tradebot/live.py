@@ -298,7 +298,9 @@ class Trader:
                 if state.qty > 0:
                     self._sell(state, state.qty, "coupe-circuit", candle, price, now)
                 desired = state.stop_price if state.qty > 0 else None
-                self._halt(state, f"perte de {dd:.1%} depuis le sommet (limite {self.limits.max_drawdown_halt:.0%})")
+                loss = f"{dd * 100:.1f}".replace(".", ",")
+                limit = f"{self.limits.max_drawdown_halt * 100:.0f}"
+                self._halt(state, f"perte de {loss} % depuis le sommet (limite {limit} %)")
                 report.action = "arrêté"
                 report.equity = state.equity(price)
                 return report

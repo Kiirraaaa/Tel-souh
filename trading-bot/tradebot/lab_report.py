@@ -8,6 +8,7 @@ aussi dans un tableau.
 from __future__ import annotations
 
 import html
+import itertools
 import json
 import math
 from datetime import datetime, timezone
@@ -67,7 +68,7 @@ def _and(names: list[str]) -> str:
 # Graphique en lignes, avec réticule au survol
 # --------------------------------------------------------------------------- #
 
-_chart_ids = iter(range(1, 10_000))
+_chart_ids = itertools.count(1)
 
 
 def _nice_log_ticks(lo: float, hi: float) -> list[float]:
@@ -306,7 +307,7 @@ def _bot_rows(res: LabResult) -> str:
             until = f"<span class='until'>jusqu'au {end:%d/%m/%Y}</span>" if end is not None else ""
             rows.append(
                 f"<tr><th scope='row'>{esc(b.spec.name)}{until}</th><td class='l'>{esc(e.candidate.label)}</td>"
-                f"<td>{num(s.get('sharpe'))}</td><td><strong>{num(t.get('sharpe'))}</strong></td>"
+                f"<td>{'—' if b.a_priori else num(s.get('sharpe'))}</td><td><strong>{num(t.get('sharpe'))}</strong></td>"
                 f"<td>{pct(t.get('cagr'), signed=True)}</td><td>{pct(t.get('max_drawdown'))}</td>"
                 f"<td>{pct(t.get('time_in_market'), digits=0)}</td>"
                 f"<td>{pct(bh.get('cagr'), signed=True) if bh else '—'}</td><td>{pct(bh.get('max_drawdown')) if bh else '—'}</td>"

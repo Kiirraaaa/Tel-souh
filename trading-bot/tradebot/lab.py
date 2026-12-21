@@ -260,6 +260,9 @@ class BotResult:
     simulation: Any = None
     # Début de la fenêtre de sélection, commune à toutes les candidates.
     selection_start: pd.Timestamp | None = None
+    # Stratégie fixée d'avance (trop peu d'historique pour un tournoi) : son
+    # Sharpe de sélection n'a rien décidé.
+    a_priori: bool = False
 
     @property
     def active(self) -> bool:
@@ -299,7 +302,7 @@ def run_bot(spec: BotSpec, lab: LabConfig) -> BotResult:
     # Chaque candidate doit avoir assez d'historique actif avant le test.
     sel_years = min((e.selection.get("years", 0.0) for e in entries), default=0.0)
     data_years = max(0.0, (lab.holdout_start - df.index[0]).total_seconds() / (365.25 * 86400))
-    chosen, reason = None, ""
+    chosen, reason, a_priori = None, "", False
     if sel_years < lab.min_selection_years:
         if spec.default is None:
             reason = f"seulement {_fr(data_years, 1)} an de données avant le test et pas de choix a priori : liquidités"
@@ -311,6 +314,7 @@ def run_bot(spec: BotSpec, lab: LabConfig) -> BotResult:
                 chosen = _entry(spec.default, res, max(sel_start, res.active_equity.index[0]), lab.holdout_start)
                 entries.append(chosen)
             reason = f"choix a priori : seulement {_fr(data_years, 1)} an de données avant le test, trop peu pour un tournoi"
+            a_priori = True
     else:
         best = max(entries, key=lambda e: e.selection.get("sharpe", -math.inf))
         if best.selection.get("sharpe", -math.inf) < lab.min_sharpe:
@@ -321,7 +325,7 @@ def run_bot(spec: BotSpec, lab: LabConfig) -> BotResult:
             reason = f"meilleur Sharpe en sélection ({_fr(best.selection['sharpe'], 2)})"
     close = df["close"]
     return BotResult(spec, df, entries, chosen, reason, close / close.iloc[0] * lab.starting_cash,
-                     selection_start=sel_start)
+                     selection_start=sel_start, a_priori=a_priori)
 
 
 # --------------------------------------------------------------------------- #
@@ -666,8 +670,9 @@ def text_summary(res: LabResult) -> str:
             continue
         e = b.chosen
         end = res.early_end(b.equity)
+        sel = "—" if b.a_priori else f"{e.selection.get('sharpe', float('nan')):.2f}"
         lines.append(
-            f"{name:<32}{e.candidate.label:<38}{e.selection.get('sharpe', float('nan')):>12.2f}"
+            f"{name:<32}{e.candidate.label + (' (a priori)' if b.a_priori else ''):<38}{sel:>12}"
             f"{e.test.get('sharpe', float('nan')):>12.2f}{e.test.get('cagr', float('nan')) * 100:>11.1f}%"
             f"{e.test.get('max_drawdown', float('nan')) * 100:>10.1f}%"
             + (f"   test jusqu'au {end:%Y-%m-%d} (fin des données)" if end is not None else "")

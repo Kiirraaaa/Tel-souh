@@ -140,7 +140,7 @@ Pour reproduire ces chiffres, voir « Utilisation ». La commande `backtest
 
 | Classe | Marchés | Données | Coûts par ordre |
 |---|---|---|---|
-| Crypto | bitcoin, ether | Binance, depuis août 2017 | 0,40 % de frais + 0,05 % de glissement |
+| Crypto | bitcoin, ether | Binance, depuis août 2017 | 0,80 % de frais (Kraken, ordre au marché) + 0,05 % de glissement |
 | Actions et ETF | S&P 500 (SPY), Nasdaq 100 (QQQ), petites capitalisations (IWM), obligations américaines 20 ans (TLT), or (GLD) | Yahoo Finance, ajustés des dividendes, depuis 2005 | 0,02 % + 0,03 % |
 | Forex | EUR/USD, GBP/USD, USD/JPY, AUD/USD, USD/CAD, USD/CHF | Réserve fédérale (H.10), depuis 1990 | 0,005 % + 0,01 %, plus 1 % par an de portage |
 
@@ -151,43 +151,50 @@ Pour reproduire ces chiffres, voir « Utilisation ». La commande `backtest
    200 jours (Faber), RSI(2) de Connors, achat-conservation. Sur le forex,
    les stratégies sont acheteuses **et** vendeuses.
 2. Il garde celle qui a le meilleur ratio de Sharpe **avant le 1er janvier
-   2019**, s'il a au moins trois ans d'historique ; sinon, un choix a priori.
+   2019**, toutes mesurées sur la même période (à partir du jour où la plus
+   lente à démarrer peut agir), s'il a au moins trois ans d'historique ;
+   sinon, un choix a priori.
 3. Si même la meilleure fait moins de 0,3 de Sharpe, le bot reste en
    liquidités.
 4. On juge sur **2019 → décembre 2026**, une période que le choix n'a
-   jamais vue.
+   jamais vue (jusqu'au 30 décembre 2025 seulement pour les obligations
+   20 ans et l'or, dont les données s'arrêtent là).
 
 ### Résultats sur la période de test (2019 → 2026)
 
 | Bot | Stratégie retenue | Sharpe sélection | Sharpe test | Rendement/an | Perte max | Achat-conserv. : rdt/an, perte max |
 |---|---|---:|---:|---:|---:|---:|
-| Bitcoin | Donchian 55/20 (a priori) | 1,25 | **1,10** | +33,0 % | 31,0 % | +36,8 %, 76,6 % |
-| Ether | Donchian 55/20 (a priori) | 1,25 | **0,90** | +26,7 % | 35,3 % | +35,0 %, 79,3 % |
-| S&P 500 | Moyenne 200 jours | 0,72 | 0,45 | +6,2 % | 33,7 % | +16,0 %, 33,7 % |
+| Bitcoin | Donchian 55/20 (a priori) | — | **1,02** | +30,1 % | 33,6 % | +36,8 %, 76,6 % |
+| Ether | Donchian 55/20 (a priori) | — | **0,83** | +24,3 % | 38,0 % | +35,0 %, 79,3 % |
+| S&P 500 | Moyenne 200 jours | 0,70 | 0,45 | +6,2 % | 33,7 % | +16,0 %, 33,7 % |
 | Nasdaq 100 | Momentum 12 mois | 0,73 | 0,79 | +11,5 % | 19,1 % | +21,1 %, 35,1 % |
-| Petites capitalisations | Moyenne 200 jours | 0,46 | 0,21 | +2,1 % | 35,9 % | +10,4 %, 41,1 % |
-| Obligations 20 ans | Achat-conservation | 0,49 | −0,03 | −1,8 % | 48,4 % | (identique) |
-| Or | Achat-conservation | 0,49 | **1,16** | +18,6 % | 22,0 % | (identique) |
-| EUR/USD | Donchian (achat/vente) | 0,55 | −0,16 | −1,0 % | 14,8 % | — |
-| USD/JPY | Donchian (achat/vente) | 0,36 | 0,14 | +0,7 % | 13,2 % | — |
-| USD/CHF | Donchian (achat/vente) | 0,34 | −0,13 | −0,9 % | 17,8 % | — |
-| GBP/USD, AUD/USD, USD/CAD | liquidités (Sharpe 0,04 à 0,19 avant 2019) | | | | | |
+| Petites capitalisations | Momentum 12 mois | 0,46 | 0,21 | +1,8 % | 24,1 % | +10,4 %, 41,1 % |
+| Obligations 20 ans (jusqu'au 30/12/2025) | Achat-conservation | 0,47 | −0,03 | −1,8 % | 48,4 % | (identique) |
+| Or (jusqu'au 30/12/2025) | Momentum 12 mois | 0,45 | **1,09** | +14,0 % | 20,7 % | +18,6 %, 22,0 % |
+| EUR/USD | Donchian (achat/vente) | 0,38 | −0,52 | −2,9 % | 24,4 % | — |
+| USD/JPY | Momentum 12 mois (achat/vente) | 0,32 | 0,35 | +2,5 % | 14,7 % | — |
+| GBP/USD, AUD/USD, USD/CAD, USD/CHF | liquidités (Sharpe −0,17 à 0,19 avant 2019) | | | | | |
 
 Les bots retenus forment un portefeuille revu chaque mois, comparé à deux
 références :
 
 | Pendant le test | Rendement/an | Volatilité | Sharpe | Perte max |
 |---|---:|---:|---:|---:|
-| Bots, parité de risque (méthode fixée à l'avance) | +4,8 % | 6,1 % | 0,80 | **11,9 %** |
-| Bots, poids égaux (pour comparaison) | +10,2 % | 8,3 % | **1,21** | 15,4 % |
+| Bots, parité de risque (méthode fixée à l'avance) | +5,4 % | 6,7 % | 0,81 | **12,4 %** |
+| Bots, poids égaux (pour comparaison) | +10,3 % | 8,8 % | **1,17** | 16,0 % |
 | S&P 500, achat-conservation | **+16,0 %** | 19,4 % | 0,87 | 33,7 % |
-| 60/40 actions/obligations | +9,6 % | 13,0 % | 0,77 | 27,5 % |
+| 60/40 actions/obligations (jusqu'au 30/12/2025) | +9,9 % | 12,5 % | 0,82 | 27,5 % |
+
+Le 60/40 s'arrête avec les données d'obligations : une référence à poids
+fixes n'est pas recomposée avec ce qui reste. Dans les portefeuilles de bots,
+la part des obligations et de l'or va aux autres bots à la révision suivante.
 
 ### Ce qu'on en retient
 
 * **Crypto : le suivi de tendance est la meilleure stratégie testée.** Sur
-  bitcoin, Donchian garde presque tout le rendement de l'achat-conservation
-  (33 % contre 37 % par an) avec une perte maximale de 31 % au lieu de 77 %.
+  bitcoin, Donchian garde l'essentiel du rendement de l'achat-conservation
+  (30 % contre 37 % par an, frais Kraken compris) avec une perte maximale de
+  34 % au lieu de 77 %.
   Réserve : ce choix a été fait a priori, mais en connaissant déjà
   l'historique ; ce n'est pas un test parfaitement aveugle.
 * **Actions : dans le marché haussier de 2019-2026, rien n'a battu
@@ -196,18 +203,27 @@ références :
   filtre mensuel n'a pas évité le krach éclair de mars 2020 sur le S&P 500 :
   trop rapide pour une revue mensuelle.
 * **Choisir sur le passé, c'est fragile.** Sur les cinq ETF, la stratégie
-  retenue n'a été la meilleure en test qu'une fois (l'or). D'où l'intérêt de
-  règles simples et d'attentes modestes.
-* **Forex : à éviter avec ces stratégies.** Les trois bots retenus ont fini
-  autour de zéro ou en perte, comme l'annonçaient les études récentes ; les
-  trois paires écartées n'auraient rien rapporté non plus.
-* **RSI(2) de Connors** : jamais retenu. Pertes faibles, mais rendement de
-  0 à 4 % par an : peu convaincant après coûts.
+  retenue n'a jamais été la meilleure en test (pour l'or, le momentum
+  12 mois retenu fait 1,09 de Sharpe en test, l'achat-conservation 1,16).
+  D'où l'intérêt de règles simples et d'attentes modestes.
+* **Forex : à éviter avec ces stratégies.** Les données n'ont qu'un cours
+  par jour : un stop franchi est exécuté à ce cours, pas à son niveau
+  (hypothèse prudente). Deux bots seulement passent alors la sélection.
+  EUR/USD a perdu (−2,9 % par an) et USD/JPY a peu gagné (+2,5 % par an,
+  Sharpe 0,35), comme l'annonçaient les études récentes ; les quatre paires
+  écartées n'auraient rien rapporté non plus.
+* **RSI(2) de Connors** : jamais retenu. Sur les ETF, pertes faibles (6,5 à
+  11,8 % au plus) pour un rendement de 0 à 4 % par an : peu convaincant après
+  coûts. Sur la crypto, il fait environ trois fois plus d'allers-retours que
+  Donchian, et les frais Kraken au marché le mettent en perte : de −5 à −6 %
+  par an, jusqu'à 47 % de perte maximale sur bitcoin et 61 % sur ether (sur
+  bitcoin, +0,5 % par an avec 0,40 % de frais).
 * **Diversifier aide** : les bots crypto, actions, or et forex sont peu
-  corrélés. Les poids égaux donnent le meilleur Sharpe (1,21) avec 15 % de
+  corrélés. Les poids égaux donnent le meilleur Sharpe (1,17) avec 16 % de
   perte maximale ; mais on ne peut pas choisir la méthode après coup. La
-  parité de risque, fixée à l'avance, a donné trop de place au forex (53 % en
-  moyenne) et au capital qui dort dans les bots en liquidités.
+  parité de risque, fixée à l'avance, a donné trop de place au forex (37 % en
+  moyenne) et aux bots souvent hors du marché, peu volatils mais dont le
+  capital dort.
 
 ### Le vrai bot sur la plateforme virtuelle
 
@@ -217,9 +233,14 @@ temps, soldes libres et réservés, ordres au marché avec frais et glissement,
 et pannes simulées. Le programme réel (`Trader` et courtier réel) y a été
 rejoué chaque jour de 2019 à 2026, pour les sept bots acheteurs :
 
-* bitcoin, ether, S&P 500, Nasdaq, petites capitalisations, or : **mêmes
-  ordres que le backtest**, au même nombre (57 pour bitcoin, 1 052 stops posés
-  puis remontés) ;
+* ordres comparés un à un à ceux du backtest (même sens, même jour
+  d'exécution, même nature, montant à 1 % du capital près, prix à 0,1 % près) :
+  ether (60 ordres) et S&P 500 (15) **identiques** ; bitcoin 56 sur 57,
+  Nasdaq 22 sur 24, petites capitalisations 17 sur 20, or 13 sur 15 (jusqu'au
+  30/12/2025). Les autres ordres sont décalés de quelques jours ou d'un
+  montant un peu différent, surtout des rééquilibrages : le vrai bot garde
+  une petite marge pour les frais à l'achat. Son capital reste à moins de 1 %
+  de celui du backtest (423 stops posés ou déplacés pour bitcoin) ;
 * obligations 20 ans : le **coupe-circuit** a tout vendu à −45,7 % en octobre 2023,
   puis arrêté le bot comme prévu. Ce garde-fou, réglé pour la crypto, a ici
   figé la perte avant le rebond (−3,5 % par an au lieu de −1,9 %).
@@ -285,7 +306,7 @@ cd trading-bot
 python -m venv .venv
 source .venv/bin/activate          # Windows : .venv\Scripts\activate
 pip install -r requirements-dev.txt
-python -m pytest                   # 84 tests, sans accès réseau
+python -m pytest                   # 277 tests, sans accès réseau
 ```
 
 ## Utilisation
@@ -599,7 +620,7 @@ lab.yaml           définition du labo (bots, candidates, coûts, règles)
 univers.yaml       définition du test sans biais du survivant
 config.example.yaml, portefeuille.example.yaml   modèles de configuration
 deploy/            lancement automatique : cron, systemd, launchd, Windows
-tests/             84 tests, sur la plateforme virtuelle
+tests/             277 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir

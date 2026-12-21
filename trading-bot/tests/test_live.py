@@ -1,5 +1,7 @@
 """Boucle de trading : papier fidèle au backtest, réel prudent face aux erreurs."""
 
+import re
+
 import ccxt
 import pandas as pd
 import pytest
@@ -173,6 +175,7 @@ def test_drawdown_circuit_breaker_sells_and_stops(tmp_path):
     run_until(trader, ex, crash, 100, 160)
     state = trader.store.load()
     assert state.halted and state.qty == 0
+    assert re.fullmatch(r"perte de \d+,\d % depuis le sommet \(limite 30 %\)", state.halt_reason)
     journal = pd.read_csv(trader.store.journal_path)
     assert journal["reason"].iloc[-1] == "coupe-circuit"
 

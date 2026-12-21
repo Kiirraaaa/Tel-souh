@@ -1,5 +1,6 @@
 """Labo : règles du tournoi et combinaison des bots."""
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -8,7 +9,8 @@ import pytest
 
 from tradebot.backtest import run_backtest
 from tradebot.data import save_csv
-from tradebot.lab import cap_weights, combine, load_lab, period_stats, run_lab
+from tradebot.lab import cap_weights, combine, load_lab, period_stats, run_lab, text_summary
+from tradebot.lab_report import render_lab
 from tradebot.strategies import REGISTRY, Signal, Strategy, build_strategy
 
 from conftest import make_candles
@@ -166,3 +168,8 @@ def test_tournament_respects_minimum_and_a_priori_choice(tmp_path):
     a, b, new = res.bots
     assert not a.active and not b.active
     assert new.active and new.chosen.candidate.name == "buy_hold" and "a priori" in new.reason
+    # Son Sharpe de sélection n'a rien décidé : « — », pas un chiffre trompeur.
+    assert new.a_priori and not a.a_priori
+    line = next(x for x in text_summary(res).splitlines() if x.startswith("Neuf"))
+    assert "(a priori)" in line and line.split()[-4] == "—"
+    assert re.search(r"<th scope='row'>Neuf</th><td class='l'>[^<]+</td><td>—</td>", render_lab(res))
