@@ -1,0 +1,366 @@
+"""Installateurs deploy/installer.sh et deploy/installer.ps1.
+
+Ils tournent dans une copie du projet, avec un faux Python (qui crée un faux
+.venv dont le « python » note ses arguments) et une fausse commande crontab :
+la vraie crontab, le réseau et pip ne sont jamais touchés.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPLOY = ROOT / "deploy"
+MARQUE = "# tradebot-installer"
+
+pytestmark = pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None,
+                                reason="installateur bash : Linux et macOS")
+
+# « python » du faux .venv : note ses arguments ; « check » échoue si FAKE_CHECK_EXIT le dit.
+FAUX_VENV_PY = """#!/bin/sh
+printf '%s|%s\\n' "$(pwd)" "$*" >> "$FAKE_LOG"
+case "$*" in
+  *" check "*) echo "Configuration valide : mode paper (faux)"; exit "${FAKE_CHECK_EXIT:-0}" ;;
+esac
+exit 0
+"""
+
+# Python « du système » : sa version (FAKE_PY_VERSION), et « -m venv » crée le faux .venv.
+FAUX_PYTHON = """#!/bin/sh
+printf 'systeme|%s\\n' "$*" >> "$FAKE_LOG"
+if [ "$1" = "-c" ]; then
+  echo "${FAKE_PY_VERSION:-3.12.1}"
+  [ -z "${FAKE_PY_TROP_ANCIEN:-}" ] || exit 1
+  exit 0
+fi
+if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then
+  mkdir -p "$3/bin" && cp "$FAKE_VENV_PY" "$3/bin/python" && chmod +x "$3/bin/python"
+  exit 0
+fi
+exit 3
+"""
+
+# crontab : -l lit FAKE_CRONTAB_FILE, « crontab fichier » l'écrit (et le note).
+FAUSSE_CRONTAB = """#!/bin/sh
+printf 'crontab|%s\\n' "$*" >> "$FAKE_LOG"
+if [ "$1" = "-l" ]; then
+  if [ -n "${FAKE_CRONTAB_PANNE:-}" ]; then echo "crontab: Permission denied" >&2; exit 1; fi
+  if [ -f "$FAKE_CRONTAB_FILE" ]; then cat "$FAKE_CRONTAB_FILE"; exit 0; fi
+  echo "no crontab for testeur" >&2
+  exit 1
+fi
+cp "$1" "$FAKE_CRONTAB_FILE"
+"""
+
+
+def _script(path: Path, text: str) -> Path:
+    path.write_text(text)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return path
+
+
+class Projet:
+    """Copie du projet et environnement des faux outils."""
+
+    def __init__(self, base: Path, nom: str = "trading-bot") -> None:
+        self.dir = base / nom
+        self.dir.mkdir(parents=True)
+        shutil.copytree(DEPLOY, self.dir / "deploy")
+        for f in ("config.example.yaml", "portefeuille.example.yaml", "requirements.txt"):
+            shutil.copy(ROOT / f, self.dir / f)
+        (self.dir / "tradebot").mkdir()
+        (self.dir / "tradebot" / "__init__.py").write_text("")
+        outils = base / "outils"
+        outils.mkdir(exist_ok=True)
+        self.log = base / "appels.log"
+        self.crontab = base / "crontab.txt"
+        self.home = base / "maison"
+        self.home.mkdir(exist_ok=True)
+        venv_py = _script(outils / "venv-python", FAUX_VENV_PY)
+        self.env = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": str(self.home),
+            "TRADEBOT_PYTHON": str(_script(outils / "python-systeme", FAUX_PYTHON)),
+            "TRADEBOT_CRONTAB": str(_script(outils / "crontab", FAUSSE_CRONTAB)),
+            "TRADEBOT_SYSTEME": "Linux",
+            "FAKE_LOG": str(self.log),
+            "FAKE_CRONTAB_FILE": str(self.crontab),
+            "FAKE_VENV_PY": str(venv_py),
+        }
+
+    def run(self, *args: str, entree: str = "", **env: str) -> subprocess.CompletedProcess:
+        # Lancé d'ailleurs : le script retrouve le projet depuis son propre emplacement.
+        return subprocess.run(["bash", str(self.dir / "deploy" / "installer.sh"), *args],
+                              input=entree, capture_output=True, encoding="utf-8", timeout=60,
+                              env={**self.env, **env}, cwd=self.home)
+
+    def appels(self) -> list[str]:
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def ecritures_crontab(self) -> int:
+        return sum(1 for a in self.appels() if a.startswith("crontab|") and a != "crontab|-l")
+
+    def lignes_crontab(self) -> list[str]:
+        return self.crontab.read_text().splitlines() if self.crontab.exists() else []
+
+    def nos_lignes(self) -> list[str]:
+        return [ligne for ligne in self.lignes_crontab() if MARQUE in ligne]
+
+
+@pytest.fixture
+def projet(tmp_path) -> Projet:
+    return Projet(tmp_path / "mon dossier")
+
+
+def _ligne_modele(portefeuille: bool) -> str:
+    """La ligne active de deploy/cron.txt (bot seul) ou la ligne commentée du portefeuille."""
+    lignes = (DEPLOY / "cron.txt").read_text().splitlines()
+    if portefeuille:
+        return next(ligne[2:] for ligne in lignes if ligne.startswith("# */15") and "portfolio run" in ligne
+                    and "TRADEBOT_CONFIRM_LIVE" not in ligne)
+    return next(ligne for ligne in lignes if ligne.startswith("*/15"))
+
+
+def _sortie(res: subprocess.CompletedProcess) -> str:
+    return res.stdout + res.stderr
+
+
+# --------------------------------------------------------------------------- #
+# Programmation : idempotence, autres lignes, désinstallation
+
+
+def test_installation_complete_puis_relance_sans_doublon(projet):
+    res = projet.run("--oui")
+    assert res.returncode == 0, _sortie(res)
+    assert (projet.dir / ".venv" / "bin" / "python").exists()
+    appels = projet.appels()
+    assert any("-m venv .venv" in a for a in appels)
+    assert any("-m pip install --disable-pip-version-check -r requirements.txt" in a for a in appels)
+    assert f"{projet.dir}|-m tradebot check --config config.yaml" in appels
+    assert (projet.dir / "config.yaml").read_text() == (ROOT / "config.example.yaml").read_text()
+    assert len(projet.nos_lignes()) == 1
+    contenu = projet.crontab.read_bytes()
+
+    res = projet.run("--oui")
+    assert res.returncode == 0, _sortie(res)
+    assert "Déjà programmé : rien à changer." in res.stdout
+    assert ".venv existe déjà." in res.stdout
+    assert "config.yaml existe déjà : gardé tel quel." in res.stdout
+    assert projet.crontab.read_bytes() == contenu
+    assert projet.ecritures_crontab() == 1
+
+
+def test_autres_lignes_de_la_crontab_intactes(projet):
+    autres = ["# mes tâches", "MAILTO=\"\"", "", "0 3 * * * /usr/bin/sauvegarde --tout >> /tmp/s.log 2>&1",
+              "@reboot echo bonjour"]
+    projet.crontab.write_text("\n".join(autres))  # sans fin de ligne finale
+    assert projet.run("--oui").returncode == 0
+    assert projet.lignes_crontab()[:-1] == autres
+    assert MARQUE in projet.lignes_crontab()[-1]
+
+    # --portefeuille remplace la ligne du bot seul, sans toucher aux autres.
+    assert projet.run("--oui", "--portefeuille").returncode == 0
+    assert projet.lignes_crontab()[:-1] == autres
+    (ligne,) = projet.nos_lignes()
+    assert "portfolio run --config portefeuille.yaml" in ligne
+
+    res = projet.run("--desinstaller")
+    assert res.returncode == 0, _sortie(res)
+    assert "1 ligne(s) retirée(s)" in res.stdout
+    assert projet.lignes_crontab() == autres
+
+
+def test_desinstaller_ne_retire_que_nos_lignes(projet):
+    a_la_main = "*/15 * * * * cd /ailleurs && .venv/bin/python -m tradebot run --config config.yaml --once"
+    projet.crontab.write_text(f"{a_la_main}\n0 * * * * date\n")
+    assert projet.run("--oui").returncode == 0
+    avant = len(projet.appels())
+    res = projet.run("--desinstaller")
+    assert res.returncode == 0
+    assert projet.lignes_crontab() == [a_la_main, "0 * * * * date"]
+    # La ligne ajoutée à la main est signalée, jamais retirée.
+    assert "ajoutée à la main" in res.stdout and a_la_main in res.stdout
+    # Ni Python, ni pip, ni check pour désinstaller : seulement crontab.
+    assert all(a.startswith("crontab|") for a in projet.appels()[avant:])
+
+    ecritures = projet.ecritures_crontab()
+    res = projet.run("--desinstaller")
+    assert "rien à retirer" in res.stdout
+    assert projet.ecritures_crontab() == ecritures  # rien réécrit
+
+
+def test_desinstaller_sans_crontab(projet):
+    res = projet.run("--desinstaller")
+    assert res.returncode == 0
+    assert "rien à retirer" in res.stdout
+    assert not projet.crontab.exists()
+    assert projet.ecritures_crontab() == 0
+
+
+def test_crontab_illisible_jamais_reecrite(projet):
+    res = projet.run("--oui", FAKE_CRONTAB_PANNE="1")
+    assert res.returncode == 1
+    assert "lecture de la crontab impossible" in res.stderr
+    assert "Rien n'a été modifié." in res.stdout
+    assert projet.ecritures_crontab() == 0
+    res = projet.run("--desinstaller", FAKE_CRONTAB_PANNE="1")
+    assert res.returncode == 1 and projet.ecritures_crontab() == 0
+
+
+# --------------------------------------------------------------------------- #
+# Question, refus et garde-fous
+
+
+@pytest.mark.parametrize("reponse,programme", [("o\n", True), ("oui\n", True), ("\n", False),
+                                                ("n\n", False), ("", False)])
+def test_question_avant_de_programmer(projet, reponse, programme):
+    res = projet.run(entree=reponse)
+    assert res.returncode == 0, _sortie(res)
+    assert "Programmer un passage toutes les 15 minutes ? [o/N]" in res.stdout
+    assert bool(projet.nos_lignes()) is programme
+    if not programme:
+        assert projet.ecritures_crontab() == 0
+        assert "Rien de programmé" in res.stdout
+
+
+def test_sans_cron_ne_touche_pas_a_la_crontab(projet):
+    res = projet.run("--sans-cron", "--oui")
+    assert res.returncode == 0, _sortie(res)
+    assert not any(a.startswith("crontab|") for a in projet.appels())
+    assert (projet.dir / "config.yaml").exists()
+
+
+def test_refus_si_la_verification_echoue(projet):
+    res = projet.run("--oui", FAKE_CHECK_EXIT="1")
+    assert res.returncode == 1
+    assert "la vérification a échoué" in res.stderr
+    assert "Kraken" in res.stdout and "Rien n'a été programmé." in res.stdout
+    assert not any(a.startswith("crontab|") for a in projet.appels())
+
+
+def test_config_existante_jamais_ecrasee(projet):
+    perso = "# mes réglages\nmode: paper\ncapital: 250\n"
+    (projet.dir / "config.yaml").write_text(perso)
+    res = projet.run("--oui")
+    assert res.returncode == 0, _sortie(res)
+    assert (projet.dir / "config.yaml").read_text() == perso
+    assert "config.yaml existe déjà : gardé tel quel." in res.stdout
+
+
+@pytest.mark.parametrize("texte", ["mode: live\n", "mode:  'live'  # réel\n", 'mode: "live"\n'])
+def test_refus_du_mode_reel(projet, texte):
+    (projet.dir / "config.yaml").write_text(texte)
+    res = projet.run("--oui")
+    assert res.returncode == 1
+    assert "mode réel" in res.stderr
+    assert not any("tradebot check" in a for a in projet.appels())
+    assert not any(a.startswith("crontab|") for a in projet.appels())
+
+
+def test_python_trop_ancien(projet):
+    res = projet.run("--oui", FAKE_PY_TROP_ANCIEN="1", FAKE_PY_VERSION="3.9.6")
+    assert res.returncode == 1
+    assert "Python 3.10 ou plus récent introuvable" in res.stderr and "3.9.6, trop ancien" in res.stderr
+    assert "sudo apt install python3 python3-venv" in res.stdout
+    assert not (projet.dir / ".venv").exists()
+    res = projet.run("--oui", FAKE_PY_TROP_ANCIEN="1", TRADEBOT_SYSTEME="Darwin")
+    assert "python.org" in res.stdout
+
+
+def test_option_inconnue(projet):
+    res = projet.run("--live")
+    assert res.returncode == 2
+    assert "option inconnue « --live »" in res.stderr
+    assert projet.appels() == []
+
+
+def test_portefeuille(projet):
+    res = projet.run("--portefeuille", "--oui")
+    assert res.returncode == 0, _sortie(res)
+    assert (projet.dir / "portefeuille.yaml").read_text() == (ROOT / "portefeuille.example.yaml").read_text()
+    assert not (projet.dir / "config.yaml").exists()
+    assert f"{projet.dir}|-m tradebot portfolio check --config portefeuille.yaml" in projet.appels()
+    assert "portfolio status --config portefeuille.yaml" in res.stdout
+
+
+# --------------------------------------------------------------------------- #
+# La ligne programmée : celle de deploy/cron.txt, et elle fonctionne
+
+
+@pytest.mark.parametrize("portefeuille", [False, True])
+def test_ligne_identique_a_cron_txt(tmp_path, portefeuille):
+    p = Projet(tmp_path / "simple")
+    assert re.fullmatch(r"[\w./-]+", str(p.dir))
+    assert p.run("--oui", *(["--portefeuille"] if portefeuille else [])).returncode == 0
+    (ligne,) = p.nos_lignes()
+    attendu = _ligne_modele(portefeuille).replace("/chemin/vers/trading-bot", str(p.dir))
+    assert ligne == f"{attendu} {MARQUE}"
+
+
+@pytest.mark.parametrize("nom", ["mon bot", "l'essai du bot", "bot $HOME `x` é"])
+def test_ligne_executable_meme_avec_espaces_et_apostrophes(tmp_path, nom):
+    p = Projet(tmp_path / nom)
+    assert p.run("--oui").returncode == 0
+    (ligne,) = p.nos_lignes()
+    commande = ligne.split(" ", 5)[5]
+    # Comme cron : /bin/sh, depuis le dossier personnel.
+    res = subprocess.run(["/bin/sh", "-c", commande], cwd=p.home, env=p.env, capture_output=True,
+                         encoding="utf-8")
+    assert res.returncode == 0, res.stderr
+    assert f"{p.dir}|-m tradebot run --config config.yaml --once" in p.appels()
+    assert (p.dir / "state" / "cron.log").exists()
+
+
+# --------------------------------------------------------------------------- #
+# macOS
+
+
+def test_macos_refuse_documents_et_propose_launchd(tmp_path):
+    p = Projet(tmp_path / "maison" / "Documents")
+    res = p.run("--oui", TRADEBOT_SYSTEME="Darwin", HOME=str(tmp_path / "maison"))
+    assert res.returncode == 1
+    assert "Documents" in res.stderr and "--sans-cron" in res.stdout
+    assert p.appels() == []  # arrêt avant Python, pip et check
+
+    res = p.run("--oui", "--sans-cron", TRADEBOT_SYSTEME="Darwin", HOME=str(tmp_path / "maison"))
+    assert res.returncode == 0, _sortie(res)
+
+    q = Projet(tmp_path / "ailleurs")
+    res = q.run("--oui", TRADEBOT_SYSTEME="Darwin")
+    assert res.returncode == 0, _sortie(res)
+    assert "com.tradebot.plist" in res.stdout and "launchctl load" in res.stdout
+    assert len(q.nos_lignes()) == 1
+
+
+# --------------------------------------------------------------------------- #
+# Qualité des scripts
+
+
+def test_shellcheck():
+    shellcheck = shutil.which("shellcheck") or os.environ.get("SHELLCHECK")
+    if not shellcheck:
+        pytest.skip("shellcheck absent (pip install shellcheck-py)")
+    res = subprocess.run([shellcheck, str(DEPLOY / "installer.sh")], capture_output=True, text=True)
+    assert res.returncode == 0, res.stdout
+
+
+def test_lance_avec_sh_demande_bash(projet):
+    sh = shutil.which("dash")
+    if not sh:
+        pytest.skip("dash absent")
+    res = subprocess.run([sh, str(projet.dir / "deploy" / "installer.sh")], capture_output=True,
+                         encoding="utf-8", env=projet.env)
+    assert res.returncode == 1
+    assert "bash deploy/installer.sh" in res.stderr
+
+
+def test_scripts_bash_en_fins_de_ligne_unix():
+    assert b"\r" not in (DEPLOY / "installer.sh").read_bytes()
