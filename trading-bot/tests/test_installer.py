@@ -362,5 +362,102 @@ def test_lance_avec_sh_demande_bash(projet):
     assert "bash deploy/installer.sh" in res.stderr
 
 
+def test_scripts_powershell_en_utf8_avec_bom():
+    # Windows PowerShell 5.1 lit un script sans BOM comme du Windows-1252 :
+    # accents illisibles, et « — » y devient un guillemet qui casse le script.
+    for nom in ("installer.ps1", "windows-tache.ps1"):
+        brut = (DEPLOY / nom).read_bytes()
+        assert brut.startswith(b"\xef\xbb\xbf"), nom
+        brut.decode("utf-8")
+
+
 def test_scripts_bash_en_fins_de_ligne_unix():
     assert b"\r" not in (DEPLOY / "installer.sh").read_bytes()
+
+
+# --------------------------------------------------------------------------- #
+# Windows : installer.ps1, essayé avec pwsh (PowerShell 7) s'il est installé.
+# Le Planificateur de tâches n'existe que sous Windows : un faux
+# windows-tache.ps1 (TRADEBOT_TACHE) note ce qu'on lui demande.
+
+FAUSSE_TACHE = """param([switch]$Portefeuille, [switch]$Retirer)
+Add-Content -LiteralPath $env:FAKE_LOG -Value "tache|Portefeuille=$Portefeuille|Retirer=$Retirer"
+"""
+
+
+def _pwsh() -> str:
+    pwsh = shutil.which("pwsh") or os.environ.get("PWSH")
+    if not pwsh:
+        pytest.skip("pwsh (PowerShell 7) absent")
+    return pwsh
+
+
+def _ps1(projet: Projet, *args: str, entree: str = "", **env: str) -> subprocess.CompletedProcess:
+    tache = projet.dir.parent / "outils" / "tache.ps1"
+    tache.write_text(FAUSSE_TACHE)
+    return subprocess.run([_pwsh(), "-NoProfile", "-File", str(projet.dir / "deploy" / "installer.ps1"), *args],
+                          input=entree, capture_output=True, encoding="utf-8", timeout=120, cwd=projet.home,
+                          env={**projet.env, "TRADEBOT_TACHE": str(tache), **env})
+
+
+def _taches(projet: Projet) -> list[str]:
+    return [a for a in projet.appels() if a.startswith("tache|")]
+
+
+def test_ps1_syntaxe():
+    for nom in ("installer.ps1", "windows-tache.ps1"):
+        code = ("$t = $null; $e = $null; "
+                f"[void][System.Management.Automation.Language.Parser]::ParseFile('{DEPLOY / nom}', [ref]$t, [ref]$e); "
+                "$e | ForEach-Object { $_.Message }; exit $e.Count")
+        res = subprocess.run([_pwsh(), "-NoProfile", "-NonInteractive", "-Command", code],
+                             capture_output=True, encoding="utf-8", timeout=120)
+        assert res.returncode == 0, (nom, res.stdout, res.stderr)
+
+
+def test_ps1_installation_et_tache(projet):
+    res = _ps1(projet, "-SansTache")
+    assert res.returncode == 0, _sortie(res)
+    assert (projet.dir / "config.yaml").read_text() == (ROOT / "config.example.yaml").read_text()
+    appels = projet.appels()
+    assert any(a == "systeme|-m venv .venv" for a in appels)
+    assert any("-m pip install --disable-pip-version-check -r requirements.txt" in a for a in appels)
+    assert f"{projet.dir}|-m tradebot check --config config.yaml" in appels
+    assert _taches(projet) == []
+
+    res = _ps1(projet, entree="n\n")
+    assert res.returncode == 0, _sortie(res)
+    assert "Programmer un passage toutes les 15 minutes ? [o/N]" in res.stdout
+    assert _taches(projet) == []
+
+    res = _ps1(projet, "-Oui")
+    assert res.returncode == 0, _sortie(res)
+    assert "config.yaml existe déjà : gardé tel quel." in res.stdout
+    assert _taches(projet) == ["tache|Portefeuille=False|Retirer=False"]
+
+    res = _ps1(projet, "-Portefeuille", entree="o\n")
+    assert res.returncode == 0, _sortie(res)
+    assert (projet.dir / "portefeuille.yaml").exists()
+    assert f"{projet.dir}|-m tradebot portfolio check --config portefeuille.yaml" in projet.appels()
+    assert _taches(projet)[-1] == "tache|Portefeuille=True|Retirer=False"
+
+    avant = len(projet.appels())
+    res = _ps1(projet, "-Desinstaller")
+    assert res.returncode == 0, _sortie(res)
+    assert projet.appels()[avant:] == ["tache|Portefeuille=False|Retirer=True"]
+
+
+def test_ps1_refus(projet):
+    res = _ps1(projet, "-Oui", FAKE_CHECK_EXIT="1")
+    assert res.returncode == 1
+    assert "la vérification a échoué" in res.stdout and "Rien n'a été programmé." in res.stdout
+    assert _taches(projet) == []
+
+    (projet.dir / "config.yaml").write_text("mode: live\n")
+    res = _ps1(projet, "-Oui")
+    assert res.returncode == 1 and "mode réel" in res.stdout
+    assert (projet.dir / "config.yaml").read_text() == "mode: live\n"
+    assert _taches(projet) == []
+
+    res = _ps1(projet, "-Oui", FAKE_PY_TROP_ANCIEN="1", FAKE_PY_VERSION="3.9.6")
+    assert res.returncode == 1
+    assert "Python 3.10 ou plus récent introuvable" in res.stdout and "3.9.6, trop ancien" in res.stdout
