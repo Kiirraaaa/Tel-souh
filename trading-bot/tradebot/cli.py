@@ -201,14 +201,14 @@ def cmd_sweep(args) -> int:
     from .walkforward import sweep
 
     df, tf = _load_data(args)
-    name, params, costs, limits, _ = _settings(args)
+    name, params, costs, limits, capital = _settings(args)
     grid = _typed_grid(name, parse_grid(args.grid))
     if not grid:
         raise ValueError("Précisez au moins une grille, ex. --grid entry=20,55,100")
     columns = [*grid, *LABELS]
     if args.sort not in columns:
         raise ValueError(f"--sort {args.sort!r} : colonne inconnue (au choix : {', '.join(columns)})")
-    table = sweep(df, name, tf, grid, costs, limits, base_params=params)
+    table = sweep(df, name, tf, grid, costs, limits, base_params=params, starting_cash=capital)
     if table.empty:
         # Toutes les combinaisons refusées par la stratégie : la première dit pourquoi.
         try:
@@ -230,11 +230,12 @@ def cmd_walkforward(args) -> int:
     from .walkforward import walk_forward
 
     df, tf = _load_data(args)
-    name, params, costs, limits, _ = _settings(args)
+    name, params, costs, limits, capital = _settings(args)
     grid = _typed_grid(name, parse_grid(args.grid))
     if not grid:
         raise ValueError("Précisez au moins une grille, ex. --grid entry=20,55,100")
-    wf = walk_forward(df, name, tf, grid, args.train, args.test, costs, limits, args.objective, params)
+    wf = walk_forward(df, name, tf, grid, args.train, args.test, costs, limits, args.objective, params,
+                      starting_cash=capital)
     with pd.option_context("display.width", 250, "display.max_columns", 50):
         print(wf.windows.round(3).to_string(index=False))
     print()
@@ -587,12 +588,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("sweep", help="sensibilité aux paramètres")
     data_args(s)
+    s.add_argument("--capital", type=float, help="capital de départ (par défaut : celui de --config, sinon 10 000)")
     s.add_argument("--grid", action="append", help="ex. entry=20,55,100 (répétable)")
     s.add_argument("--sort", default="sharpe")
     s.set_defaults(func=cmd_sweep)
 
     w = sub.add_parser("walkforward", help="validation walk-forward")
     data_args(w)
+    w.add_argument("--capital", type=float, help="capital de départ (par défaut : celui de --config, sinon 10 000)")
     w.add_argument("--grid", action="append", help="ex. entry=20,55,100 (répétable)")
     w.add_argument("--train", type=int, default=1095, help="bougies d'apprentissage")
     w.add_argument("--test", type=int, default=365, help="bougies de test")

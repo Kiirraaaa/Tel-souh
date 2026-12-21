@@ -83,13 +83,15 @@ def sweep(
     costs: Costs | None = None,
     limits: RiskLimits | None = None,
     base_params: dict[str, Any] | None = None,
+    starting_cash: float = 10_000.0,
 ) -> pd.DataFrame:
     """Résultats de chaque combinaison sur tout l'historique (sensibilité).
 
     Toutes sont mesurées sur la même période : à partir de la première clôture
     où la plus exigeante (la plus longue chauffe) peut décider. Chacune y
     démarre en liquidités ; sinon, une chauffe courte serait jugée sur des mois
-    de plus, et donc sur un autre marché."""
+    de plus, et donc sur un autre marché. Même compte (`starting_cash`) que le
+    backtest : avec un plafond d'ordre, le résultat dépend de sa taille."""
     base_params = base_params or {}
     combos = _valid_combos(grid, strategy, base_params, timeframe)
     strategies = [build_strategy(strategy, timeframe, {**base_params, **p}) for p in combos]
@@ -97,7 +99,7 @@ def sweep(
     start = df.index[warm - 1] if warm <= len(df) else None  # sinon run_backtest signale le manque
     rows = []
     for params, strat in zip(combos, strategies):
-        res = run_backtest(df, strat, costs, limits, start_at=start)
+        res = run_backtest(df, strat, costs, limits, starting_cash=starting_cash, start_at=start)
         stats = summarize(res.active_equity, timeframe, res.trades, res.exposure)
         rows.append({**params, **stats})
     return pd.DataFrame(rows)

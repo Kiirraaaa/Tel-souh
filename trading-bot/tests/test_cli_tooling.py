@@ -1,0 +1,114 @@
+"""Outils en ligne de commande : backtest, sweep, walkforward, simulate, download."""
+
+from __future__ import annotations
+
+import logging
+
+import pytest
+
+from tradebot import cli
+from tradebot.backtest import Costs, run_backtest
+from tradebot.data import save_csv
+from tradebot.metrics import summarize
+from tradebot.risk import RiskLimits
+from tradebot.strategies import build_strategy
+
+from conftest import make_candles
+
+
+@pytest.fixture
+def restore_logging():
+    """setup_logging (appelé par main) remplace les gestionnaires du journal
+    racine : on remet ceux de pytest après le test."""
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    yield
+    for h in root.handlers[:]:
+        if h not in handlers:
+            root.removeHandler(h)
+            h.close()
+    for h in handlers:
+        if h not in root.handlers:
+            root.addHandler(h)
+    root.setLevel(level)
+
+
+@pytest.fixture
+def candles_csv(tmp_path):
+    path = tmp_path / "btc.csv"
+    save_csv(make_candles(700, seed=5), path)
+    return path
+
+
+CAPPED = """\
+mode: paper
+capital: 1000
+strategy:
+  name: donchian
+  params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.5}
+risk:
+  rebalance_threshold: 0.2
+  min_order_value: 10
+  max_order_value: 200
+costs: {fee_rate: 0.008, slippage: 0.0005}
+"""
+
+
+def _table(out: str) -> list[dict[str, str]]:
+    lines = [line.split() for line in out.strip().splitlines()]
+    return [dict(zip(lines[0], row)) for row in lines[1:]]
+
+
+# --------------------------------------------------------------------------- #
+# INT-1 : sweep et walkforward simulent le capital de --config (ou --capital).
+
+def test_sweep_uses_the_capital_of_the_config_like_backtest(tmp_path, candles_csv, restore_logging, capsys):
+    config = tmp_path / "config.yaml"
+    config.write_text(CAPPED, encoding="utf-8")
+    df = make_candles(700, seed=5)
+    params = {"entry": 55, "exit": 20, "vol_lookback": 30, "target_vol": 0.5}
+    costs = Costs(fee_rate=0.008, slippage=0.0005)
+    limits = RiskLimits(rebalance_threshold=0.2, min_order_value=10, max_order_value=200)
+
+    def stats(cash):
+        res = run_backtest(df, build_strategy("donchian", "1d", params), costs, limits, starting_cash=cash)
+        return summarize(res.active_equity, "1d", res.trades, res.exposure)
+
+    small, large = stats(1000.0), stats(10_000.0)
+    assert round(small["cagr"], 3) != round(large["cagr"], 3)  # le plafond d'ordre pèse
+
+    assert cli.main(["sweep", "--data", str(candles_csv), "--config", str(config), "--grid", "entry=55"]) == 0
+    row = _table(capsys.readouterr().out)[0]
+    assert float(row["cagr"]) == pytest.approx(round(small["cagr"], 3))
+    assert float(row["sharpe"]) == pytest.approx(round(small["sharpe"], 3))
+
+    # Le backtest de la même configuration affiche les mêmes chiffres.
+    assert cli.main(["backtest", "--data", str(candles_csv), "--config", str(config)]) == 0
+    out = capsys.readouterr().out
+    assert f"{small['cagr'] * 100:.1f} %" in out and f"{small['sharpe']:.2f}" in out
+
+    # --capital remplace celui de la configuration.
+    assert cli.main(["sweep", "--data", str(candles_csv), "--config", str(config), "--grid", "entry=55",
+                     "--capital", "10000"]) == 0
+    row = _table(capsys.readouterr().out)[0]
+    assert float(row["cagr"]) == pytest.approx(round(large["cagr"], 3))
+
+
+def test_walkforward_uses_the_capital_of_the_config(tmp_path, candles_csv, restore_logging, capsys, monkeypatch):
+    from tradebot import walkforward
+
+    config = tmp_path / "config.yaml"
+    config.write_text(CAPPED, encoding="utf-8")
+    seen = []
+    real = walkforward.walk_forward
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("starting_cash"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(walkforward, "walk_forward", spy)
+    base = ["walkforward", "--data", str(candles_csv), "--config", str(config), "--grid", "entry=40,55",
+            "--train", "250", "--test", "150"]
+    assert cli.main(base) == 0
+    assert cli.main([*base, "--capital", "5000"]) == 0
+    assert seen == [1000.0, 5000.0]
