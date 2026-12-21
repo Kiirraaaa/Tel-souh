@@ -344,7 +344,9 @@ if [ "$SYSTEME" = Darwin ]; then
   info "pendant la veille. Non installé par ce script ; à utiliser au lieu de cron, pas en plus :"
   info "  bash deploy/installer.sh --desinstaller"
   info "  mkdir -p $(cite "$PROJET/$ETAT") ~/Library/LaunchAgents"
-  info "  sed $(cite "s#/chemin/vers/trading-bot#$PROJET#g") $(cite "$PROJET/deploy/com.tradebot.plist") > ~/Library/LaunchAgents/com.tradebot.plist"
+  # Le chemin dans le XML du plist (&, <, >), puis dans le remplacement de sed (\, &, #).
+  remplacement=$(printf '%s' "$PROJET" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/[\\&#]/\\&/g')
+  info "  sed $(cite "s#/chemin/vers/trading-bot#$remplacement#g") $(cite "$PROJET/deploy/com.tradebot.plist") > ~/Library/LaunchAgents/com.tradebot.plist"
   if [ "$PORTEFEUILLE" = 1 ]; then
     info "  (portefeuille : modifiez ensuite ce fichier comme l'indique son en-tête)"
   fi

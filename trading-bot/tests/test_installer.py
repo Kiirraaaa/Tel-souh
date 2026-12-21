@@ -334,7 +334,7 @@ def test_ligne_identique_a_cron_txt(tmp_path, portefeuille):
     assert ligne == f"{attendu} {MARQUE}"
 
 
-@pytest.mark.parametrize("nom", ["mon bot", "l'essai du bot", "bot $HOME `x` é"])
+@pytest.mark.parametrize("nom", ["mon bot", "l'essai du bot", "bot $HOME `x` é", "R&D #1 <x> \\ y"])
 def test_ligne_executable_meme_avec_espaces_et_apostrophes(tmp_path, nom):
     p = Projet(tmp_path / nom)
     assert p.run("--oui").returncode == 0
@@ -369,8 +369,9 @@ def test_macos_refuse_documents_et_propose_launchd(tmp_path):
     assert len(q.nos_lignes()) == 1
 
 
-def test_macos_commandes_launchd_affichees_fonctionnent(tmp_path):
-    p = Projet(tmp_path / "mon bot")
+@pytest.mark.parametrize("nom", ["mon bot", "R&D #1 <essai> \\ l'été"])
+def test_macos_commandes_launchd_affichees_fonctionnent(tmp_path, nom):
+    p = Projet(tmp_path / nom)
     res = p.run("--oui", TRADEBOT_SYSTEME="Darwin")
     commande = next(ligne.strip() for ligne in res.stdout.splitlines() if ligne.strip().startswith("sed "))
     sortie = tmp_path / "com.tradebot.plist"
@@ -380,7 +381,10 @@ def test_macos_commandes_launchd_affichees_fonctionnent(tmp_path):
     assert plist["WorkingDirectory"] == str(p.dir)
     assert plist["ProgramArguments"][0] == str(p.dir / ".venv" / "bin" / "python")
     assert plist["StandardOutPath"] == str(p.dir / "state" / "launchd.log")
-    assert f"mkdir -p '{p.dir}/state'" in res.stdout
+    mkdir = next(ligne.strip() for ligne in res.stdout.splitlines() if ligne.strip().startswith("mkdir -p "))
+    agents = tmp_path / "LaunchAgents"
+    subprocess.run(["/bin/sh", "-c", mkdir.replace("~/Library/LaunchAgents", str(agents))], check=True)
+    assert (p.dir / "state").is_dir() and agents.is_dir()
 
 
 def test_modeles_deploy_concordants():
