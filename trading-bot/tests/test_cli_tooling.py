@@ -277,3 +277,15 @@ simulate: {enabled: false}
     # Un bot départagé par la sélection garde ses chiffres.
     assert "sélection dès le" in rows["A"] and "choix a priori" not in rows["A"]
     assert "—" not in "".join(re.findall(r"<span class='a'>([^<]+)</span>", rows["A"]))
+
+
+# --------------------------------------------------------------------------- #
+# INT-9 : le message de manque de bougies ne se contredit plus.
+
+def test_too_few_candles_message_gives_the_real_minimum(candles_csv, restore_logging, capsys):
+    base = ["backtest", "--data", str(candles_csv), "--strategy", "donchian"]
+    # Avant : « Trop peu de bougies (57) : il en faut plus que la période de chauffe (56) ».
+    assert cli.main([*base, "--start", "2021-10-05"]) == 1
+    assert ("Trop peu de bougies (57) : il en faut au moins 58 (période de chauffe de 56, puis deux clôtures)"
+            in capsys.readouterr().err)
+    assert cli.main([*base, "--start", "2021-10-04"]) == 0  # 58 bougies : le minimum annoncé suffit

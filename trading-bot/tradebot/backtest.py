@@ -159,7 +159,8 @@ def run_backtest(
     n = len(data)
     if n <= strategy.warmup + 1:
         raise ValueError(
-            f"Trop peu de bougies ({n}) : il en faut plus que la période de chauffe ({strategy.warmup})"
+            f"Trop peu de bougies ({n}) : il en faut au moins {strategy.warmup + 2} (période de chauffe de "
+            f"{strategy.warmup}, puis deux clôtures)"
         )
     if close_only is None:
         close_only = is_close_only(data)
