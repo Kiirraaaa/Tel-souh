@@ -187,3 +187,33 @@ def test_universe_strategies_are_checked_like_config_yaml(tmp_path):
     path.write_text('strategies:\n  - {name: donchian, params: {entry: "55"}}\nvintages: [2021-01-01]\n',
                     encoding="utf-8")
     assert load_universe_config(path).strategies[0].params == {"entry": 55}
+
+
+# --------------------------------------------------------------------------- #
+# INT-4 : simulate sans bougie à rejouer : message clair, rien sur le disque.
+
+@pytest.mark.parametrize("extra, expected", [
+    # Avant : « index 0 is out of bounds for axis 0 with size 0 ».
+    (["--from", "2030-01-01"], "Trop peu de bougies à simuler (0) : il en faut au moins 2 après la période de "
+                               "chauffe (56 bougies) et la date de départ (2030-01-01) ; données du 2020-01-01 au "
+                               "2021-11-30"),
+    # Avant : « max() iterable argument is empty » (une seule bougie à rejouer).
+    (["--from", "2021-11-29"], "Trop peu de bougies à simuler (1)"),
+    # Moins de bougies que la période de chauffe.
+    (["--start", "2021-10-10"], "Trop peu de bougies à simuler (0) : il en faut au moins 2 après la période de "
+                                "chauffe (56 bougies) ; données du 2021-10-10 au 2021-11-30"),
+])
+def test_simulate_refuses_an_empty_replay_before_writing(tmp_path, candles_csv, restore_logging, capsys,
+                                                         extra, expected):
+    sim_dir = tmp_path / "sim"
+    argv = ["simulate", "--data", str(candles_csv), "--strategy", "donchian", "--state-dir", str(sim_dir), *extra]
+    assert cli.main(argv) == 1
+    assert expected in capsys.readouterr().err
+    assert not sim_dir.exists()
+
+
+def test_simulate_runs_with_two_candles_to_replay(tmp_path, candles_csv, restore_logging, capsys):
+    argv = ["simulate", "--data", str(candles_csv), "--strategy", "donchian", "--state-dir", str(tmp_path / "sim"),
+            "--from", "2021-11-28"]
+    assert cli.main(argv) == 0
+    assert "du 2021-11-28 au 2021-11-29" in capsys.readouterr().out

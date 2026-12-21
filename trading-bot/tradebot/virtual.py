@@ -438,6 +438,19 @@ def simulate(
     # Avant toute écriture sur le disque.
     if not re.fullmatch(r"[^/:\s]+/[^/:\s]+", symbol):
         raise ValueError(f"Paire {symbol!r} : format BASE/COTATION attendu, ex. BTC/USD")
+    strat = build_strategy(strategy, timeframe, params)
+    index = candles.index
+    first = strat.warmup - 1
+    if start is not None:
+        first = max(first, int(np.searchsorted(index, start)))
+    if len(index) - 1 - first < 2:
+        # Sinon : erreur obscure de numpy, et un dossier de simulation vide.
+        since = f" et la date de départ ({start:%Y-%m-%d})" if start is not None else ""
+        data = f"données du {index[0]:%Y-%m-%d} au {index[-1]:%Y-%m-%d}" if len(index) else "aucune donnée"
+        raise ValueError(
+            f"Trop peu de bougies à simuler ({max(len(index) - 1 - first, 0)}) : il en faut au moins 2 après la "
+            f"période de chauffe ({strat.warmup} bougies){since} ; {data}"
+        )
     state_dir = prepare_simulation_dir(state_dir)
     base, quote = symbol.split("/")
     cfg = Config(
@@ -455,13 +468,8 @@ def simulate(
                          amount_decimals=amount_decimals, kraken_like=kraken_like)
     broker = LiveBroker(ex, symbol, timeframe, costs, fill_timeout=5, resolve_delays=(0.0,))
     broker.sleep = lambda s: None
-    strat = build_strategy(strategy, timeframe, params)
     trader = Trader(cfg, broker, strat, StateStore(state_dir, simulation=True), NullNotifier())
 
-    index = candles.index
-    first = strat.warmup - 1
-    if start is not None:
-        first = max(first, int(np.searchsorted(index, start)))
     times, values = [], []
     actions: dict[str, int] = {}
     errors: list[str] = []
