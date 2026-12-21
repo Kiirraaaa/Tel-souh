@@ -144,6 +144,36 @@ def test_rebase_refuses_to_lift_a_halt_after_the_bots_own_coins_left(tmp_path, m
     assert trader.store.path.read_bytes() == before
 
 
+def test_rebase_waits_until_an_executed_stop_is_recorded(tmp_path, monkeypatch, capsys):
+    """Bot arrêté (crypto ajoutée à la main) dont le stop s'exécute avant le
+    passage suivant : le solde a baissé, pas encore qty. --rebase mesurerait
+    un solde faux (et renverrait à tort vers state.json) : il demande d'abord
+    un passage, qui enregistre le stop, puis compte juste."""
+    trader, ex, candles, i = holding_with_stop(tmp_path)
+    added = 0.1 * trader.store.load().qty
+    ex.free["BTC"] += added
+    i = next_cycle(trader, ex, candles, i)
+    s = trader.store.load()
+    assert "de plus que prévu" in s.halt_reason and s.stop_order_id not in (None, "papier")
+    ex.books["BTC/USD"].l[i + 1] = s.stop_order_price * 0.98  # le stop s'exécute chez la plateforme
+    ex.set_time(close_time(candles, i + 1))
+    assert ex.fetch_order(s.stop_order_id)["status"] == "closed"
+    monkeypatch.setattr(broker_mod, "make_exchange", lambda *a, **k: ex)
+    before = trader.store.path.read_bytes()
+    assert _reset_halt(trader.cfg, reset_args(rebase=True)) == 1
+    out = capsys.readouterr().out
+    assert f"Stop {s.stop_order_id} exécuté chez la plateforme" in out and "Lancez d'abord un passage" in out
+    assert "corrigez qty" not in out and "reste arrêté" in out
+    assert trader.store.path.read_bytes() == before
+    i = next_cycle(trader, ex, candles, i)  # le passage enregistre la vente du stop
+    assert trader.store.load().qty == 0
+    assert _reset_halt(trader.cfg, reset_args(rebase=True)) == 0
+    assert "Arrêt levé" in capsys.readouterr().out
+    assert trader.store.load().outside_base == pytest.approx(added)
+    next_cycle(trader, ex, candles, i)
+    assert not trader.store.load().halted
+
+
 def test_reset_halt_never_runs_during_a_pass(tmp_path, capsys):
     """reset-halt prend le verrou du bot (et celui du portefeuille) : il ne
     peut pas réécrire state.json au milieu d'un passage."""

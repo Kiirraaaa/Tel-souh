@@ -81,6 +81,12 @@ def unsynced_error(exchange, state: BotState, symbol: str) -> str | None:
         side = {"buy": "achat", "sell": "vente"}.get(p.get("side"), p.get("side"))
         return (f"ordre en suspens ({side}, identifiant client {p.get('client_id')}) : son issue n'est pas "
                 "encore dans le grand livre du bot")
+    return stop_error(exchange, state, symbol)
+
+
+def stop_error(exchange, state: BotState, symbol: str) -> str | None:
+    """En réel : le stop posé chez la plateforme a-t-il bougé (exécuté, annulé,
+    illisible) depuis le dernier passage du bot ?"""
     sid = state.stop_order_id
     if sid in (None, "papier"):
         return None

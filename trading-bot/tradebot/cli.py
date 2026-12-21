@@ -461,6 +461,15 @@ def _reset_halt_locked(cfg: Config, args, store) -> int:
         ex = cfg.exchange
         exchange = make_exchange(ex.id, os.environ.get(ex.api_key_env), os.environ.get(ex.api_secret_env),
                                  ex.sandbox, ex.options)
+        from .checks import stop_error
+
+        moved = stop_error(exchange, s, ex.symbol)
+        if moved:
+            # Le solde a déjà bougé, pas encore qty : la mesure serait fausse.
+            print(f"{moved[0].upper()}{moved[1:]}. Lancez d'abord un passage (run --once, ou portfolio run "
+                  "--once pour un portefeuille) : il l'enregistre. Relancez ensuite reset-halt --rebase.")
+            print("Rien n'a été modifié" + (" : le bot reste arrêté." if s.halted else "."))
+            return 1
         total = float((exchange.fetch_balance().get("total") or {}).get(cfg.base) or 0.0)
         if total < s.qty - max(s.qty * 0.005, 1e-12):  # même tolérance que le contrôle du compte
             # --rebase ne compte que l'actif ajouté à la main : il ne peut pas
