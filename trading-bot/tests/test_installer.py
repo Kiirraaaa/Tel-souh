@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import plistlib
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -376,6 +377,43 @@ def test_modeles_deploy_concordants():
     assert _ligne_modele(True).endswith(
         f"mkdir -p {etat_pf} && .venv/bin/python {portefeuille} >> {etat_pf}/cron.log 2>&1")
     assert plist["StandardOutPath"] == plist["StandardErrorPath"] == f"/chemin/vers/trading-bot/{etat}/launchd.log"
+
+
+# --------------------------------------------------------------------------- #
+# DEMARRAGE.md : ce que le guide affirme reste vrai
+
+
+def test_guide_demarrage_a_jour():
+    from tradebot.cli import build_parser
+    from tradebot.config import NotifyConfig
+
+    guide = (ROOT / "DEMARRAGE.md").read_text()
+    assert len(guide.splitlines()) <= 130
+    # Réglages et variables de notification réels.
+    for champ in ("telegram", "heartbeat"):
+        assert champ in NotifyConfig.__dataclass_fields__ and f"{champ}: true" in guide
+    notify = (ROOT / "tradebot" / "notify.py").read_text()
+    env_exemple = (ROOT / ".env.example").read_text()
+    for var in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
+        assert var in guide and var in notify and f"{var}=" in env_exemple
+    # Options des installateurs.
+    sh = (DEPLOY / "installer.sh").read_text()
+    ps1 = (DEPLOY / "installer.ps1").read_text(encoding="utf-8-sig")
+    assert "bash deploy/installer.sh" in guide and "deploy\\installer.ps1" in guide
+    for option in ("--portefeuille", "--desinstaller"):
+        assert option in guide and f"{option})" in sh
+    for option in ("Portefeuille", "Desinstaller"):
+        assert f"-{option}" in guide and f"[switch]${option}" in ps1
+    # Chaque commande du bot citée est acceptée par la vraie ligne de commande.
+    commandes = re.findall(r"\.venv/bin/python -m tradebot ((?:[^\n\\]|\\\n)+)", guide)
+    assert len(commandes) >= 3
+    for commande in commandes:
+        build_parser().parse_args(shlex.split(commande.replace("\\\n", " ")))
+    # Les liens vers le README visent des titres qui existent.
+    titres = re.findall(r"^#+ (.+)$", (ROOT / "README.md").read_text(), re.M)
+    ancres = {re.sub(r"[^\w\- ]", "", t.lower()).replace(" ", "-") for t in titres}
+    liens = re.findall(r"\(README\.md#([^)]+)\)", guide)
+    assert liens and all(lien in ancres for lien in liens), liens
 
 
 # --------------------------------------------------------------------------- #
