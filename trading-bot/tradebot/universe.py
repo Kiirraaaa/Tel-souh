@@ -687,6 +687,9 @@ class OrderSizing:
     min_order_value: float
     capital_per_bot: float  # arrondi à la dizaine au-dessus
     total: float  # pour le panier retenu
+    # Part des ordres qui, avec ce capital minimal, resteraient sous l'ordre
+    # minimal : de petits ajustements, que le bot ignore.
+    ignored: float = math.nan
 
 
 def order_fractions(results: list[VintageResult], n: int, cfg: UniverseConfig) -> np.ndarray:
@@ -700,6 +703,15 @@ def order_fractions(results: list[VintageResult], n: int, cfg: UniverseConfig) -
             equity = before.reindex(pd.DatetimeIndex(r.trades["time"])).to_numpy(float)
             out += list(r.trades["value"].to_numpy(float) / equity)
     return np.array(out)
+
+
+def ignored_text(z: OrderSizing) -> str:
+    """Ce que le minimum laisse de côté : les petits ajustements sous
+    l'ordre minimal ("" : aucun)."""
+    if not z.ignored >= 0.005:  # aussi pour nan
+        return ""
+    return (f" À ce minimum, {_fr(z.ignored * 100, 0)} % des ordres (de petits ajustements) resteraient sous "
+            "l'ordre minimal et seraient ignorés : prévoir davantage.")
 
 
 def order_sizing(results: list[VintageResult], choice: SizeChoice, weights: pd.Series,
@@ -716,7 +728,9 @@ def order_sizing(results: list[VintageResult], choice: SizeChoice, weights: pd.S
         total = per_bot * choice.size
     else:
         total = math.ceil(per_bot / float(weights.min()) / 10 - 1e-9) * 10
-    return OrderSizing(len(f), median, float(np.quantile(f, 0.1)), cfg.limits.min_order_value, per_bot, total)
+    ignored = float(np.mean(f * per_bot < cfg.limits.min_order_value))
+    return OrderSizing(len(f), median, float(np.quantile(f, 0.1)), cfg.limits.min_order_value, per_bot, total,
+                       ignored)
 
 
 @dataclass
@@ -873,7 +887,7 @@ def size_text(study: SizeStudy, cfg: UniverseConfig) -> str:
             f"1er décile : {z.low_fraction * 100:.0f} %), sur {z.orders} ordres. Pour un ordre typique d'au "
             f"moins {ORDER_MARGIN} × {z.min_order_value:.0f} USD (min_order_value) : au moins "
             f"{z.capital_per_bot:.0f} USD par bot, soit {z.total:.0f} USD au total pour {c.size} "
-            f"bot{'s' if c.size > 1 else ''}.")
+            f"bot{'s' if c.size > 1 else ''}." + ignored_text(z))
     if halts := halt_text(study):
         lines.append(halts)
     return "\n".join(lines)

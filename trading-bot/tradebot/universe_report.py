@@ -10,7 +10,7 @@ import numpy as np
 from .lab_report import CSS, JS, SERIES, esc, line_chart, money, num, pct
 from .universe import (BUY_HOLD, DRAWDOWN_TOLERANCE, EQUAL_SHARES, EQUAL_WEIGHT, MONTHS, ORDER_MARGIN,
                        SHARPE_TOLERANCE, WEIGHTINGS, SizeStudy, UniverseConfig, VintageResult, basket_stats,
-                       diversification, halt_text, scoreboard, weighting_label)
+                       diversification, halt_text, ignored_text, scoreboard, weighting_label)
 
 # Paniers sans stratégie, montrés comme repères après ceux des stratégies.
 REFERENCES = (BUY_HOLD, EQUAL_WEIGHT)
@@ -262,7 +262,8 @@ def _size_section(study: SizeStudy, cfg: UniverseConfig) -> str:
             f"<div class='v'>{money(z.capital_per_bot)} USD</div><div class='d'>soit {money(z.total)} USD pour "
             f"{c.size} bot{'s' if c.size > 1 else ''} "
             f"({weights}) : l'ordre médian du bot vaut {pct(z.median_fraction, digits=0)} de son capital, et doit "
-            f"valoir au moins {ORDER_MARGIN} fois l'ordre minimal ({money(z.min_order_value)} USD)</div></div>"
+            f"valoir au moins {ORDER_MARGIN} fois l'ordre minimal ({money(z.min_order_value)} USD)."
+            f"{esc(ignored_text(z))}</div></div>"
         )
     return f"""
 <h2>Combien de cryptos ?</h2>

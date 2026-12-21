@@ -27,9 +27,11 @@
 #   médian 0,73 avec 3 cryptos).
 # * Capital : au moins 40 USD par bot, 120 USD au total. L'ordre médian du
 #   bot vaut 76 % de sa part, et doit valoir au moins 3 fois l'ordre minimal
-#   (min_order_value : 10 USD). Exemple ci-dessous : 3 × 400 = 1 200 USD,
-#   pour garder de la marge après des pertes et au-dessus des minimums de
-#   chaque paire chez Kraken.
+#   (min_order_value : 10 USD). À 40 USD, 16 % des ordres (de petits
+#   ajustements) resteraient pourtant sous 10 USD et seraient ignorés ; à
+#   400 USD, aucun. Exemple ci-dessous : 3 × 400 = 1 200 USD, pour garder de
+#   la marge après des pertes et au-dessus des minimums de chaque paire chez
+#   Kraken.
 #
 # Revoir la liste chaque 1er janvier (en pratique dans les premiers jours
 # de janvier, une fois l'archive de décembre publiée par Binance) :

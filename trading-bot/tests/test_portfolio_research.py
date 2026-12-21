@@ -152,6 +152,14 @@ def test_order_sizing_sets_the_minimum_share_of_a_bot(tmp_path):
     expected = math.ceil(3 * 10.0 / float(np.median(f)) / 10) * 10
     assert z.capital_per_bot == expected and z.total == 3 * expected
     assert z.orders == len(f) and z.low_fraction <= z.median_fraction
+    # Ce que ce minimum laisse de côté : les ordres sous l'ordre minimal (ignorés par le bot).
+    assert z.ignored == pytest.approx(float(np.mean(f * expected < 10.0)))
+    ignored = U.ignored_text(z)
+    assert (ignored == "") == (z.ignored < 0.005)
+    big = U.OrderSizing(10, 0.5, 0.1, 10.0, 60, 180, 0.16)
+    assert U.ignored_text(big) == (" À ce minimum, 16 % des ordres (de petits ajustements) resteraient sous "
+                                   "l'ordre minimal et seraient ignorés : prévoir davantage.")
+    assert U.ignored_text(U.OrderSizing(0, math.nan, math.nan, 10.0, math.nan, math.nan)) == ""
     # Parts inégales : la plus petite part doit couvrir le minimum d'un bot.
     inv = U.order_sizing(results, U.SizeChoice(U.INVERSE_VOL, 3, {}, {}), pd.Series({"A": 0.2, "B": 0.8}), cfg)
     assert inv.total == math.ceil(expected / 0.2 / 10) * 10
