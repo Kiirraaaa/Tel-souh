@@ -26,8 +26,9 @@ from typing import Mapping
 
 import pandas as pd
 
+from .. import formats as fmt
 from .. import indicators as ind
-from .base import Context, Signal, Strategy
+from .base import Context, Outlook, Signal, Strategy
 
 
 def vol_target_exposure(realized: float, target_vol: float, max_exposure: float) -> float:
@@ -119,3 +120,37 @@ class TrendStrategy(Strategy):
             mem["reentry_above"] = trail_high
             return Signal(0.0, None, "sortie : clôture sous le stop suiveur")
         return Signal(size, stop, "maintien")
+
+    def trend_level(self, row: Mapping[str, float]) -> float:
+        """Clôture au-dessus de laquelle la tendance sera haussière à la
+        bougie suivante. Chaque EMA y vaudra a·c + (1 − a)·e (a = 2 / (n + 1)) :
+        « c > EMA lente » revient à c > e_lente, et « EMA rapide > EMA lente »
+        à c au-dessus du croisement des deux."""
+        p = self.params
+        af, a_s = 2.0 / (p["fast"] + 1), 2.0 / (p["slow"] + 1)
+        ef, es = row["ema_fast"], row["ema_slow"]
+        cross = ((1 - a_s) * es - (1 - af) * ef) / (af - a_s)
+        return max(es, cross)
+
+    def outlook(self, row: Mapping[str, float], ctx: Context, unit: str = "") -> Outlook | None:
+        if any(math.isnan(row[c]) for c in ("ema_fast", "ema_slow", "atr", "vol")):
+            return None
+        close, mem = row["close"], ctx.memory
+        level = self.trend_level(row)
+        if not ctx.in_position:
+            reentry = mem.get("reentry_above")
+            if reentry is not None and reentry > level:
+                return Outlook(f"Achat si une clôture dépasse {fmt.level(reentry, close, unit)} : "
+                               "reprise au-dessus du sommet d'avant le stop", {"entry": reentry})
+            return Outlook(f"Achat si une clôture dépasse {fmt.level(level, close, unit)} : tendance haussière",
+                           {"entry": level})
+        stop = mem.get("stop")
+        if stop is None or not math.isfinite(stop):
+            return None
+        text = f"Sortie si le prix passe sous le stop suiveur {fmt.level(stop, close, unit)}"
+        levels = {"stop": stop}
+        if level > stop:
+            # Plus bas, une clôture sous ce niveau a déjà touché le stop.
+            text += f" ou si une clôture passe sous {fmt.level(level, close, unit)} : fin de tendance"
+            levels["trend"] = level
+        return Outlook(text, levels)

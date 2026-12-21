@@ -16,8 +16,10 @@ from typing import Mapping
 
 import pandas as pd
 
+from .. import formats as fmt
 from .. import indicators as ind
-from .base import Context, Signal, Strategy
+from .base import Context, Outlook, Signal, Strategy
+from .sma_filter import next_sma_level
 
 
 class Rsi2Strategy(Strategy):
@@ -45,7 +47,30 @@ class Rsi2Strategy(Strategy):
         out["rsi"] = ind.rsi(df["close"], p["rsi_period"])
         out["sma_exit"] = ind.sma(df["close"], p["exit_sma"])
         out["sma_trend"] = ind.sma(df["close"], p["trend_sma"])
+        # Pour `outlook` : moyennes des gains et des pertes du RSI, niveaux des
+        # deux moyennes à la clôture suivante.
+        delta = df["close"].diff()
+        out["rsi_gain"] = ind.wilder(delta.clip(lower=0.0), p["rsi_period"])
+        out["rsi_loss"] = ind.wilder((-delta).clip(lower=0.0), p["rsi_period"])
+        out["sma_exit_next"] = next_sma_level(df["close"], p["exit_sma"])
+        out["sma_trend_next"] = next_sma_level(df["close"], p["trend_sma"])
         return out
+
+    def rsi_level(self, row: Mapping[str, float]) -> float:
+        """Clôture sous laquelle le RSI de la bougie suivante passera sous
+        `entry`. Lissage de Wilder (a = 1 / période) : gain et perte moyens y
+        vaudront (1 − a)·g + a·hausse et (1 − a)·l + a·baisse ; RSI < E revient
+        à gain < r·perte, avec r = E / (100 − E). NaN : jamais."""
+        p = self.params
+        entry = p["entry"]
+        if not 0 < entry < 100:
+            return math.nan
+        r = entry / (100.0 - entry)
+        k = p["rsi_period"] - 1.0  # (1 − a) / a
+        gap = r * row["rsi_loss"] - row["rsi_gain"]
+        # Seuil au-dessus de la clôture (une hausse suffit) si RSI < E déjà,
+        # sinon en dessous (il faut une baisse).
+        return row["close"] + (k * gap if gap > 0 else k * gap / r)
 
     def decide(self, row: Mapping[str, float], ctx: Context) -> Signal:
         p = self.params
@@ -58,3 +83,27 @@ class Rsi2Strategy(Strategy):
         if row["close"] > row["sma_exit"]:
             return Signal(0.0, None, "sortie : retour au-dessus de la moyenne 5 jours")
         return Signal(p["max_exposure"], None, "maintien")
+
+    def outlook(self, row: Mapping[str, float], ctx: Context, unit: str = "") -> Outlook | None:
+        p = self.params
+        if any(math.isnan(row[c]) for c in ("rsi", "sma_exit", "sma_trend")):
+            return None
+        close = row["close"]
+        if ctx.position != 0:
+            level = row["sma_exit_next"]
+            if math.isnan(level):
+                return Outlook(f"Sortie si une clôture passe au-dessus de la moyenne {self.span(p['exit_sma'])}")
+            return Outlook(f"Sortie si une clôture dépasse {fmt.level(level, close, unit)} : "
+                           f"retour au-dessus de la moyenne {self.span(p['exit_sma'])}", {"exit": level})
+        floor, ceiling = row["sma_trend_next"], self.rsi_level(row)
+        trend = f"moyenne {self.span(p['trend_sma'])}"
+        dip = f"RSI {p['rsi_period']} sous {p['entry']:g}"
+        if math.isnan(floor) or math.isnan(ceiling):
+            return None
+        if floor < ceiling:
+            return Outlook(f"Achat si une clôture tombe entre {fmt.price(floor, unit)} et {fmt.price(ceiling, unit)} "
+                           f"({fmt.pct(floor / close - 1)} à {fmt.pct(ceiling / close - 1)}) : repli ({dip}) "
+                           f"au-dessus de la {trend}", {"floor": floor, "ceiling": ceiling})
+        return Outlook(f"Pas d'achat possible à la prochaine clôture : il faudrait un repli sous "
+                       f"{fmt.price(ceiling, unit)} ({dip}) en restant au-dessus de {fmt.price(floor, unit)} "
+                       f"({trend})", {"floor": floor, "ceiling": ceiling})
