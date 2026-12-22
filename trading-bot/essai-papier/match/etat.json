@@ -1,0 +1,103 @@
+{
+  "debut": "2026-12-21T00:00:00+00:00",
+  "bougie": "2026-12-21T00:00:00+00:00",
+  "decision": null,
+  "bot_depart": 1000.0,
+  "comptes": {
+    "ia": {
+      "parts": {
+        "btc": {
+          "cash": 500.0,
+          "qty": 0.0,
+          "cible": 0,
+          "derniere_hausse": null
+        },
+        "eth": {
+          "cash": 500.0,
+          "qty": 0.0,
+          "cible": 0,
+          "derniere_hausse": null
+        }
+      },
+      "ordres": [],
+      "sommet": 1000.0,
+      "arret": null
+    },
+    "ia_sans_nouvelles": {
+      "parts": {
+        "btc": {
+          "cash": 500.0,
+          "qty": 0.0,
+          "cible": 0,
+          "derniere_hausse": null
+        },
+        "eth": {
+          "cash": 500.0,
+          "qty": 0.0,
+          "cible": 0,
+          "derniere_hausse": null
+        }
+      },
+      "ordres": [],
+      "sommet": 1000.0,
+      "arret": null
+    },
+    "moyenne_200": {
+      "parts": {
+        "btc": {
+          "cash": 500.0,
+          "qty": 0.0,
+          "cible": 0,
+          "derniere_hausse": null
+        },
+        "eth": {
+          "cash": 500.0,
+          "qty": 0.0,
+          "cible": 0,
+          "derniere_hausse": null
+        }
+      },
+      "ordres": [],
+      "sommet": 1000.0,
+      "arret": null
+    },
+    "garder": {
+      "parts": {
+        "btc": {
+          "cash": 0.0,
+          "qty": 0.011080776397148447,
+          "cible": 100,
+          "derniere_hausse": "2026-12-22T07:01:42.479772+00:00"
+        },
+        "eth": {
+          "cash": 0.0,
+          "qty": 0.3419081094477388,
+          "cible": 100,
+          "derniere_hausse": "2026-12-22T07:01:42.479772+00:00"
+        }
+      },
+      "ordres": [
+        {
+          "heure": "2026-12-22T07:01:42.479772+00:00",
+          "crypto": "btc",
+          "sens": "buy",
+          "cible": 100,
+          "quantite": 0.011080776397148447,
+          "prix": 44765.07134999999,
+          "frais": 3.9682539682539684
+        },
+        {
+          "heure": "2026-12-22T07:01:42.479772+00:00",
+          "crypto": "eth",
+          "sens": "buy",
+          "cible": 100,
+          "quantite": 0.3419081094477388,
+          "prix": 1450.775025,
+          "frais": 3.968253968253968
+        }
+      ],
+      "sommet": 1000.0,
+      "arret": null
+    }
+  }
+}
