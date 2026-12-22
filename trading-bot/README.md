@@ -470,6 +470,7 @@ plus que le bot, mais surtout grâce à la hausse exceptionnelle de l'or.
 |---|---:|---:|---:|
 | 0,85 % : Kraken, ordre au marché (réglage actuel) | +7,1 % | 21,9 % | 0,42 |
 | 0,52 % : NDAX, d'après une mesure publiée | +8,9 % | 20,4 % | 0,50 |
+| 0,44 % : NDAX, mesuré ici sur huit semaines | +9,4 % | 20,0 % | 0,52 |
 | 0,25 % | +10,5 % | 19,2 % | 0,57 |
 | Aucun frais | +11,9 % | 18,0 % | 0,63 |
 
@@ -481,8 +482,8 @@ Deux façons d'y arriver au Canada :
   an, et rien ne protège entre deux soirées ni la fin de semaine. Un essai en
   argent fictif tourne à côté du bot : règles, chiffres et risques dans
   [essai-papier/FONDS.md](essai-papier/FONDS.md).
-* **NDAX**, qui accepte un robot : environ 2 points par an. Voir
-  « Choisir une plateforme » pour ce qui reste à vérifier.
+* **NDAX**, qui accepte un robot : environ 2 points par an. Mais pas d'argent réel
+  pour l'instant : son autorisation est à vérifier. Voir « Choisir une plateforme ».
 
 **À garder en tête** : le bot lui-même n'est pas prouvé gagnant depuis 2022.
 Son gain annuel est compris entre −11 et +32 % (intervalle à 95 %), et
@@ -534,7 +535,8 @@ Le bitcoin y a perdu 52 % et l'ether 55 %.
   l'argent que le bot n'utilise pas, et revendre 4 heures plus tard. Mais aux frais
   de Kraken, elle fait perdre de l'argent sur l'ensemble de 2018 à 2026 : +22,2 %
   par an contre +24,1 % pour le bot seul. Avec des frais deux fois plus bas, elle
-  passe devant le bot. Elle tourne en argent fictif : règles, chiffres et risques dans
+  passe devant le bot. NDAX est moins cher, mais une partie de l'avantage s'y perd
+  pendant la chute même. Elle tourne en argent fictif : règles, chiffres et risques dans
   [essai-papier/KRACH.md](essai-papier/KRACH.md).
 
 La période 2025-2026 a servi : elle ne peut plus départager de nouvelles idées.
@@ -987,16 +989,36 @@ Le bot passe par ccxt, mais une plateforme ne convient vraiment que si son
 
 | Plateforme | Stop posé chez la plateforme | Remarques |
 |---|---|---|
-| **Kraken** | **oui** : ordre « stop-loss » natif, déplacé sur place (remplacé si la modification est refusée) | parcours complet testé sur une plateforme simulée ; lecture des prix vérifiée sur la vraie API, ordres réels jamais essayés. Au Canada, Payward Canada (Kraken) est inscrite comme courtier restreint auprès des ACVM, Québec compris : vérifiez sur leur registre |
-| NDAX (Canada) | non avec le bot actuel (ccxt attend un autre paramètre) : stop vérifié à chaque bougie | frais fixes de 0,20 %, mais 0,41 à 0,52 % mesurés avec l'écart de prix (bitcoin seulement, deux sites payés par affiliation). Jamais essayé avec le bot, dont la configuration ne lit pas encore l'identifiant de compte exigé par NDAX. Questionnaire à remplir pour utiliser l'API. Le texte de son autorisation annonce une fin au 19 décembre 2026 et aucune prolongation n'a été trouvée : à vérifier auprès de l'AMF avant tout dépôt |
+| **Kraken** | **oui** : ordre « stop-loss » natif, déplacé sur place (remplacé si la modification est refusée) | parcours complet testé sur une plateforme simulée ; lecture des prix vérifiée sur la vraie API, ordres réels jamais essayés. Au Canada, Payward Canada (Kraken) est inscrite comme courtier restreint auprès des ACVM, Québec compris : vérifiez sur leur registre. Sa décision d'origine, du 1er avril 2025, vaut deux ans, donc jusque vers le 1er avril 2027 ; elle a été modifiée le 18 août 2026, et la nouvelle date de fin n'a pas pu être lue |
+| NDAX (Canada) | non avec le bot actuel (ccxt attend un autre paramètre) : stop vérifié à chaque bougie | frais fixes de 0,20 %, mais environ 0,42 % par ordre avec l'écart de prix (voir la mesure plus bas). Jamais essayé avec le bot, dont la configuration ne lit pas encore l'identifiant de compte exigé par NDAX. Son contrat demande, pour l'accès par API, une formation, un questionnaire réussi et une attestation chaque année. Le texte de son autorisation annonce une fin au 19 décembre 2026 et aucune prolongation n'a été trouvée : à vérifier auprès de l'AMF avant tout dépôt |
 | Coinbase Advanced | non : seulement des stops à cours limité, qui peuvent ne pas s'exécuter si le cours saute ; stop vérifié à chaque bougie | ordres au marché pris en charge |
 | Autres plateformes ccxt | non testé : stop vérifié à chaque bougie | `exchange_stops: on` force le stop chez la plateforme, à vos risques |
 
 **Frais Kraken** depuis le 9 juillet 2026, au premier niveau : 0,40 % pour un
 ordre qui attend dans le carnet, **0,80 % pour un ordre au marché** (celui du
 bot) ; 0,30 % et 0,60 % à partir d'environ 2 500 $ échangés en 30 jours. Le
-niveau dépend aussi des avoirs déposés. Les backtests de ce dépôt comptent
+niveau dépend aussi des avoirs déposés : 0,38 % au marché dès 20 000 $ US gardés sur
+la plateforme ou 10 000 $ US échangés en 30 jours. Laisser autant d'argent à un bot
+non prouvé, sur une plateforme que le FCPI ne couvre pas, n'est pas une bonne raison
+de payer moins de frais. Les backtests de ce dépôt comptent
 0,80 % plus 0,05 % de glissement pour la crypto.
+
+**NDAX mesuré sur ses propres données** (carnet lu 21 fois en dix minutes le
+22 décembre 2026, et cours à la minute du 27 octobre au 22 décembre) :
+
+| | Bitcoin | Ether |
+|---|---:|---:|
+| Demi-écart de prix NDAX, ordre de 500 à 5 000 $ CA | 0,22 % | 0,21 % |
+| Le même chez Kraken, paire en $ CA | 0,06 % | 0,08 % |
+| Coût d'un ordre NDAX, frais de 0,20 % compris | 0,42 % | 0,41 % |
+| Demi-écart NDAX à minuit UTC, heure du bot | 0,25 % | 0,21 % |
+
+Pendant une chute de plus de 8 % en deux heures, acheter de l'ether chez NDAX coûtait
+0,9 % de plus que le prix mondial, avant les frais (20 minutes avec échange, presque
+toutes les 4 et 5 décembre 2026 : c'est très peu). Et le 10 octobre 2025, le plus bas
+du bitcoin chez NDAX est resté 4 % au-dessus du plus bas mondial : on n'y achète pas
+vraiment le creux. NDAX ne garde les cours à la minute que quelques semaines, donc les
+krachs plus anciens ne peuvent pas être mesurés aussi finement.
 
 **Devise** : au Canada, les plateformes inscrites ne proposent pas l'USDT ;
 tradez en CAD, USD ou USDC (`BTC/CAD`...). Trader dans sa devise simplifie

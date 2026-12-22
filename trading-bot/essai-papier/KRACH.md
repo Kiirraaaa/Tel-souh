@@ -73,6 +73,15 @@ n'est jamais arrivé.
 
 (Différence avec le bot seul, qui paie les mêmes frais.)
 
+* **Et chez NDAX ?** Frais de 0,20 %, mais un écart de prix bien plus large pendant une
+  chute. En comptant 0,20 % de frais et 0,50 % d'écart par ordre de krach, et le coût
+  normal de NDAX pour le bot, l'avance serait de −0,6, +3,7 et +7,7 points par an sur
+  les trois périodes. Cet écart de 0,50 % repose sur une seule chute, celle des 4 et
+  5 décembre 2026. Ses trois signaux y auraient donné −1,6 %, −2,7 % et +5,5 % après
+  frais, à peine mieux ou moins bien que chez Kraken (−0,6 %, −2,7 % et +5,1 % en
+  dollars canadiens). L'essai reste donc chez Kraken. NDAX n'est de toute façon pas
+  utilisable avant d'avoir vérifié son autorisation (README, « Choisir une plateforme »).
+
 Contrôle sur les vrais échanges de Kraken, une minute après chaque décision, pour
 tous les signaux, même ceux où l'argent n'était pas libre :
 
