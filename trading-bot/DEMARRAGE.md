@@ -22,9 +22,6 @@ C'est trop court pour savoir s'il gagne (environ 3 allers-retours par an).
 `ADRESSE-DU-DEPOT` : l'adresse donnée par le bouton vert « Code ». Avec
 le ZIP, décompressez-le dans votre dossier personnel et remplacez les
 lignes `git clone` et `cd bot…` par un `cd` vers son dossier `trading-bot`.
-Si la page GitHub ne montre pas de dossier `trading-bot`, choisissez-y
-d'abord la branche `claude/great-ptolemy-4ig61b` et, avec git, ajoutez
-`-b claude/great-ptolemy-4ig61b` après `git clone`.
 
 **macOS, Linux, Raspberry Pi**, dans le Terminal :
 
