@@ -440,6 +440,66 @@ La moyenne 200 jours et une IA qui lit les nouvelles jouent maintenant contre
 le bot, en argent fictif : règles et limites dans
 [essai-papier/MATCH.md](essai-papier/MATCH.md).
 
+## Améliorer le bot : ce qui marche et ce qui ne marche pas
+
+Étude de décembre 2026, critères écrits avant les résultats, calculs refaits par
+un second programme. Période de jugement : 2022 → 17 décembre 2026, avant impôt.
+
+**Ce qui ne marche pas.** 99 configurations comparées au bot (42 idées, plus 57
+réglages voisins et variantes de contrôle), aucune retenue :
+
+* 16 variantes de réglages (canal, stop, volatilité visée, seuil de
+  rééquilibrage, retour après un stop, mélange de vitesses) ;
+* 10 filtres qui ne regardent pas le prix (financement des contrats à terme,
+  positions ouvertes, volumes d'achat, bourse américaine, dollar...) ;
+* 16 modèles d'apprentissage automatique : tous finissent derrière le bot, et
+  devinent la bonne direction de 45 à 51 % du temps.
+
+La moins mauvaise piste (rééquilibrer à 35 % d'écart au lieu de 20 %) gagne 1,4
+point par an, mais une amélioration de cette taille est attendue par pur hasard
+quand on essaie 99 choses. Elle n'est pas adoptée.
+
+À part, 46 portefeuilles mêlant le bot, des actions et de l'or ont été essayés.
+Placer l'argent en attente en actions ou en or fait monter la perte maximale à
+environ 35 %, au-dessus de la limite fixée d'avance. La version en or a rapporté
+plus que le bot, mais surtout grâce à la hausse exceptionnelle de l'or.
+
+**Ce qui marche : payer moins de frais.** Même signal, seul le coût change :
+
+| Coût par ordre, écart de prix compris | Gain par an | Perte maximale | Sharpe |
+|---|---:|---:|---:|
+| 0,85 % : Kraken, ordre au marché (réglage actuel) | +7,1 % | 21,9 % | 0,42 |
+| 0,52 % : NDAX, d'après une mesure publiée | +8,9 % | 20,4 % | 0,50 |
+| 0,25 % | +10,5 % | 19,2 % | 0,57 |
+| Aucun frais | +11,9 % | 18,0 % | 0,63 |
+
+Deux façons d'y arriver au Canada :
+
+* **Un fonds coté à Toronto**, sans commission, que l'on peut placer dans un
+  CELI : environ 3 points par an de mieux que Kraken en moyenne (entre 1 et 6 dans
+  9 tirages sur 10). Mais une personne doit passer les ordres, une quinzaine par
+  an, et rien ne protège entre deux soirées ni la fin de semaine. Un essai en
+  argent fictif tourne à côté du bot : règles, chiffres et risques dans
+  [essai-papier/FONDS.md](essai-papier/FONDS.md).
+* **NDAX**, qui accepte un robot : environ 2 points par an. Voir
+  « Choisir une plateforme » pour ce qui reste à vérifier.
+
+**À garder en tête** : le bot lui-même n'est pas prouvé gagnant depuis 2022.
+Son gain annuel est compris entre −11 et +32 % (intervalle à 95 %), et
+l'essentiel vient de l'année 2024. D'après les mêmes tirages, il reste environ
+une chance sur quatre de finir cinq ans sans gain aux frais actuels, une sur
+cinq chez NDAX, une sur sept avec les fonds en bourse.
+
+Pour rejouer l'essai des fonds sur le passé :
+
+```bash
+python -m tradebot download --symbol BTCUSDT --timeframe 30m --start 2017-08 --out data/BTCUSDT-30m.csv
+python -m tradebot download --symbol ETHUSDT --timeframe 30m --start 2017-08 --out data/ETHUSDT-30m.csv
+python -m tradebot.fonds rejouer --debut 2022-01-01
+```
+
+(il faut aussi les bougies journalières, voir « Télécharger l'historique »).
+
 ## Installation
 
 Pour faire tourner le bot en papier sur une machine toujours allumée, suivez
@@ -461,7 +521,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-La dernière commande lance les 541 tests, sans accès réseau (quelques-uns
+La dernière commande lance les 571 tests, sans accès réseau (quelques-uns
 demandent shellcheck, pwsh, dash ou root).
 
 ## Utilisation
@@ -878,7 +938,7 @@ Le bot passe par ccxt, mais une plateforme ne convient vraiment que si son
 | Plateforme | Stop posé chez la plateforme | Remarques |
 |---|---|---|
 | **Kraken** | **oui** : ordre « stop-loss » natif, déplacé sur place (remplacé si la modification est refusée) | parcours complet testé sur une plateforme simulée ; lecture des prix vérifiée sur la vraie API, ordres réels jamais essayés. Au Canada, Payward Canada (Kraken) est inscrite comme courtier restreint auprès des ACVM, Québec compris : vérifiez sur leur registre |
-| NDAX (Canada) | non avec le bot actuel (ccxt attend un autre paramètre) : stop vérifié à chaque bougie | frais fixes de 0,20 % |
+| NDAX (Canada) | non avec le bot actuel (ccxt attend un autre paramètre) : stop vérifié à chaque bougie | frais fixes de 0,20 %, mais 0,41 à 0,52 % mesurés avec l'écart de prix (bitcoin seulement, deux sites payés par affiliation). Jamais essayé avec le bot, dont la configuration ne lit pas encore l'identifiant de compte exigé par NDAX. Questionnaire à remplir pour utiliser l'API. Le texte de son autorisation annonce une fin au 19 décembre 2026 et aucune prolongation n'a été trouvée : à vérifier auprès de l'AMF avant tout dépôt |
 | Coinbase Advanced | non : seulement des stops à cours limité, qui peuvent ne pas s'exécuter si le cours saute ; stop vérifié à chaque bougie | ordres au marché pris en charge |
 | Autres plateformes ccxt | non testé : stop vérifié à chaque bougie | `exchange_stops: on` force le stop chez la plateforme, à vos risques |
 
@@ -950,6 +1010,7 @@ tradebot/
   lab.py           labo : tournoi, portefeuille de bots, références
   lab_report.py    tableau de bord HTML du labo
   match.py         match en argent fictif : IA, bot et règles simples
+  fonds.py         essai en argent fictif : le bot avec des fonds en bourse
   universe.py      test sans biais du survivant (univers crypto par année)
   universe_report.py    tableau de bord HTML de ce test
   cli.py           ligne de commande
@@ -958,12 +1019,13 @@ univers.yaml       définition du test sans biais du survivant
 config.example.yaml, portefeuille.example.yaml   modèles de configuration
 portefeuille.recommande.yaml   portefeuille de l'étude « Combien de cryptos ? » (papier)
 essai-papier/      essai en argent fictif, un passage par jour dans le cloud
-                   (passage.sh), avec son état enregistré dans git, et le
-                   match contre une IA qui lit les nouvelles (MATCH.md)
+                   (passage.sh), avec son état enregistré dans git, le
+                   match contre une IA qui lit les nouvelles (MATCH.md) et
+                   l'essai des fonds en bourse (FONDS.md)
 DEMARRAGE.md       démarrer en papier en 15 minutes (guide court)
 deploy/            installateurs (installer.sh, installer.ps1) et lancement
                    automatique : cron, systemd, launchd, Windows
-tests/             541 tests (pytest), dont la plateforme virtuelle
+tests/             571 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir

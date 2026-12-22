@@ -417,6 +417,8 @@ TRIAL = Path(__file__).resolve().parents[1] / "essai-papier"
 FAKE_PYTHON = """#!/usr/bin/env bash
 # Remplace le bot et le match : chaque « jour » ou choix écrit une ligne d'état.
 case "$*" in
+  *"fonds jour"*) mkdir -p essai-papier/fonds; echo x >> essai-papier/fonds/etat.json; touch essai-papier/fonds/fonds.lock;
+    exit "${FONDS_CODE:-0}";;
   *"match jour"*|*"match avis"*|*"match decider"*)
     mkdir -p essai-papier/match; echo "$*" >> essai-papier/match/decisions.jsonl; touch essai-papier/match/match.lock
     [ -n "${POUSSER:-}" ] && bash -c "$POUSSER" >/dev/null 2>&1
@@ -438,8 +440,8 @@ def cloud(tmp_path):
         return subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True).stdout
 
     seed = tmp_path / "seed"
-    shutil.copytree(TRIAL, seed / "trading-bot" / "essai-papier", ignore=shutil.ignore_patterns("etat", "match"))
-    (seed / "trading-bot" / ".gitignore").write_text(".venv/\nmatch.lock\n")
+    shutil.copytree(TRIAL, seed / "trading-bot" / "essai-papier", ignore=shutil.ignore_patterns("etat", "match", "fonds"))
+    (seed / "trading-bot" / ".gitignore").write_text(".venv/\nmatch.lock\nfonds.lock\n")
     (seed / "autre.txt").write_text("x\n")
     git("init", "-q", "-b", "essai", cwd=seed)
     git("add", "-A", cwd=seed)
@@ -480,6 +482,18 @@ def test_a_failed_decision_is_still_saved(cloud):
     assert cloud.saved() == ["jour", "decider --btc 50"]
     assert "match.lock" not in cloud.git("ls-files", cwd=root)
     assert cloud.run(root, "decision.sh", "autre").returncode == 3
+
+
+def test_the_funds_account_is_saved_and_its_failure_reported(cloud):
+    root = cloud.machine()
+    assert cloud.run(root, "passage.sh").returncode == 0
+    assert cloud.run(root, "passage.sh", FONDS_CODE="2").returncode == 2
+    saved = cloud.git("ls-tree", "-r", "--name-only", "essai", cwd=cloud.remote)
+    assert "essai-papier/fonds/etat.json" in saved and ".lock" not in saved
+    assert cloud.saved() == ["jour", "jour"]  # le match a quand même joué
+    with (root / "trading-bot/essai-papier/fonds/etat.json").open("a") as f:
+        f.write("interrompu\n")
+    assert cloud.run(root, "passage.sh").returncode == 0
 
 
 def test_an_interrupted_pass_is_picked_up(cloud):

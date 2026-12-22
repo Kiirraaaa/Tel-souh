@@ -1,9 +1,9 @@
 # Fonctions de passage.sh et decision.sh (à charger avec « . », depuis trading-bot/).
 BRANCHE="${ESSAI_BRANCHE:-claude/great-ptolemy-4ig61b}"
-SUIVI="essai-papier/etat essai-papier/match"
+SUIVI="essai-papier/etat essai-papier/match essai-papier/fonds"
 arret() { echo "ESSAI ARRÊTÉ : $1" >&2; exit 3; }
 
-# commettre "message" : l'état du bot et du match, sans verrous ni journaux.
+# commettre "message" : l'état du bot, du match et des fonds, sans verrous ni journaux.
 commettre() {
   for dossier in $SUIVI; do
     [ -d "$dossier" ] || continue
@@ -26,7 +26,7 @@ rejoindre() {
 # machine (passage interrompu avant son commit) est gardé, et enregistré à la fin.
 preparer() {
   grep -q '^mode: paper' essai-papier/essai.yaml || arret "essai.yaml n'est pas en mode papier."
-  [ -z "$(git status --porcelain --untracked-files=no -- ':/' ':(exclude)essai-papier/etat' ':(exclude)essai-papier/match')" ] \
+  [ -z "$(git status --porcelain --untracked-files=no -- ':/' ':(exclude)essai-papier/etat' ':(exclude)essai-papier/match' ':(exclude)essai-papier/fonds')" ] \
     || arret "des fichiers sont modifiés dans le dépôt."
   if [ "$(git branch --show-current)" != "$BRANCHE" ]; then
     git fetch -q origin "$BRANCHE" || arret "GitHub injoignable."
