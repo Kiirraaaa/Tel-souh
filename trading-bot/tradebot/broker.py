@@ -150,7 +150,9 @@ def make_exchange(exchange_id: str, api_key: str | None = None, secret: str | No
         cls = getattr(ccxt, exchange_id)
     except AttributeError:
         raise ValueError(f"Plateforme inconnue de ccxt : {exchange_id!r}") from None
-    params: dict[str, Any] = {"enableRateLimit": True, **(options or {})}
+    # requests_trust_env : ccxt ignore sinon HTTPS_PROXY et REQUESTS_CA_BUNDLE,
+    # et ne sort pas d'un réseau d'entreprise ou d'une machine du cloud filtrée.
+    params: dict[str, Any] = {"enableRateLimit": True, "requests_trust_env": True, **(options or {})}
     if api_key:
         params["apiKey"] = api_key
         params["secret"] = secret

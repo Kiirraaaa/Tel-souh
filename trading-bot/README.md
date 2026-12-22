@@ -19,8 +19,9 @@ une **plateforme virtuelle**, jour après jour, comme sur un compte réel.
   ordre dont la réponse s'est perdue est retrouvé par son identifiant, jamais
   renvoyé.
 * **Parcours Kraken testé de bout en bout, stops compris, sur une
-  plateforme simulée** qui imite ccxt ; jamais encore contre l'API réelle
-  (voir « Limites connues »). Les autres plateformes de ccxt (Coinbase, NDAX,
+  plateforme simulée** qui imite ccxt ; contre la vraie API de Kraken, seule
+  la lecture des prix a été essayée, jamais un ordre (voir « Limites
+  connues »). Les autres plateformes de ccxt (Coinbase, NDAX,
   Bitstamp…) fonctionnent avec un stop vérifié par le bot à chaque bougie
   (voir « Choisir une plateforme »).
 * **Une ou plusieurs cryptos** : un bot seul, ou un portefeuille de bots sur
@@ -424,7 +425,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-La dernière commande lance les 503 tests, sans accès réseau (quelques-uns
+La dernière commande lance les 504 tests, sans accès réseau (quelques-uns
 demandent shellcheck, pwsh, dash ou root).
 
 ## Utilisation
@@ -840,7 +841,7 @@ Le bot passe par ccxt, mais une plateforme ne convient vraiment que si son
 
 | Plateforme | Stop posé chez la plateforme | Remarques |
 |---|---|---|
-| **Kraken** | **oui** : ordre « stop-loss » natif, déplacé sur place (remplacé si la modification est refusée) | parcours complet testé sur une plateforme simulée, pas encore contre l'API réelle. Au Canada, Payward Canada (Kraken) est inscrite comme courtier restreint auprès des ACVM, Québec compris : vérifiez sur leur registre |
+| **Kraken** | **oui** : ordre « stop-loss » natif, déplacé sur place (remplacé si la modification est refusée) | parcours complet testé sur une plateforme simulée ; lecture des prix vérifiée sur la vraie API, ordres réels jamais essayés. Au Canada, Payward Canada (Kraken) est inscrite comme courtier restreint auprès des ACVM, Québec compris : vérifiez sur leur registre |
 | NDAX (Canada) | non avec le bot actuel (ccxt attend un autre paramètre) : stop vérifié à chaque bougie | frais fixes de 0,20 % |
 | Coinbase Advanced | non : seulement des stops à cours limité, qui peuvent ne pas s'exécuter si le cours saute ; stop vérifié à chaque bougie | ordres au marché pris en charge |
 | Autres plateformes ccxt | non testé : stop vérifié à chaque bougie | `exchange_stops: on` force le stop chez la plateforme, à vos risques |
@@ -919,10 +920,12 @@ lab.yaml           définition du labo (bots, candidates, coûts, règles)
 univers.yaml       définition du test sans biais du survivant
 config.example.yaml, portefeuille.example.yaml   modèles de configuration
 portefeuille.recommande.yaml   portefeuille de l'étude « Combien de cryptos ? » (papier)
+essai-papier/      essai en argent fictif, un passage par jour dans le cloud
+                   (passage.sh), avec son état enregistré dans git
 DEMARRAGE.md       démarrer en papier en 15 minutes (guide court)
 deploy/            installateurs (installer.sh, installer.ps1) et lancement
                    automatique : cron, systemd, launchd, Windows
-tests/             503 tests (pytest), dont la plateforme virtuelle
+tests/             504 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir
@@ -938,10 +941,11 @@ décisions des bougies précédentes.
 
 ## Limites connues et pistes
 
-* Le code n'a pas pu être essayé contre l'API réelle de Kraken depuis
-  l'environnement de développement : il a été testé contre une fausse
-  plateforme qui reproduit le comportement de ccxt. D'où l'importance de
-  `check`, du papier, puis de petits montants.
+* Contre la vraie API de Kraken, seules la lecture des prix et la commande
+  `portfolio check` en papier ont été essayées (décembre 2026). Les ordres,
+  les stops et les soldes n'ont été testés que contre une fausse plateforme
+  qui reproduit le comportement de ccxt. D'où l'importance de `check`, du
+  papier, puis de petits montants.
 * Le bot réel ne trade que la crypto au comptant (via ccxt), une crypto par
   bot. Pour les actions et le forex, il faudrait un connecteur de courtier :
   c'est la suite logique, après des mois de papier. Au Canada, peu de

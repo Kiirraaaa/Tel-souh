@@ -1,0 +1,44 @@
+# L'essai en argent fictif qui tourne dans le cloud, une fois par jour
+# (passage.sh). Mêmes réglages que portefeuille.recommande.yaml.
+#
+# Son état (dossier etat/) est enregistré dans git, car la machine du cloud
+# est effacée entre deux passages. Ne passez jamais ce fichier en « live » :
+# le dépôt est public, vos soldes le seraient aussi.
+
+mode: paper
+
+exchange:
+  id: kraken
+  timeframe: 1d
+  api_key_env: TRADEBOT_API_KEY        # noms des variables d'environnement
+  api_secret_env: TRADEBOT_API_SECRET  #   (jamais les clés ici)
+  exchange_stops: auto
+
+state_dir: etat   # enregistré dans git : argent fictif seulement
+candle_delay_seconds: 60
+
+notify:
+  telegram: false   # TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID dans l'environnement
+  heartbeat: true   # un résumé à chaque bougie (position, stop, gain, prochain signal) ;
+                    # false : seulement après un ordre, ou si le bot est arrêté
+
+# Les réglages du bot, ceux de l'étude (Donchian 55/20, volatilité visée
+# 50 %), et les coûts de Kraken (ordre au marché, niveau d'entrée).
+defaults:
+  strategy:
+    name: donchian
+    params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.5}
+  risk:
+    rebalance_threshold: 0.20
+    min_order_value: 10
+    max_drawdown_halt: 0.45
+    stale_bars: 2
+  costs:
+    fee_rate: 0.008
+    slippage: 0.0005
+
+# Les 2 plus échangées en novembre 2026, à parts égales.
+bots:
+  - {symbol: BTC/USD, capital: 500}
+  - {symbol: ETH/USD, capital: 500}
+  #- {symbol: SOL/USD, capital: 500}   # 3e crypto : voir plus haut avant de l'ajouter

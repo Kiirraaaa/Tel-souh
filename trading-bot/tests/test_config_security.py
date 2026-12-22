@@ -175,6 +175,15 @@ def test_delivered_telegram_message_logs_no_warning(telegram, monkeypatch, caplo
     assert _warnings(caplog) == []
 
 
+def test_the_exchange_connection_follows_the_machine_proxy():
+    """ccxt ignore HTTPS_PROXY par défaut : le bot serait coupé de Kraken sur
+    un réseau filtré, alors que le reste de la machine y accède."""
+    from tradebot.broker import make_exchange
+
+    assert make_exchange("kraken").session.trust_env is True
+    assert make_exchange("kraken", options={"requests_trust_env": False}).session.trust_env is False
+
+
 # --------------------------------------------------------------------------- #
 # -v : pas de clé API dans bot.log
 # --------------------------------------------------------------------------- #
