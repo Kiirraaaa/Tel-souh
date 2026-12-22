@@ -36,7 +36,8 @@ une **plateforme virtuelle**, jour après jour, comme sur un compte réel.
 > ⚠️ **À lire avant tout.** Ce n'est pas un conseil financier. Le trading
 > automatisé peut faire perdre tout ou partie du capital engagé, et les
 > résultats passés ne garantissent rien. Commencez **en papier** pendant au
-> moins un à deux mois, puis en réel avec une petite somme que vous pouvez
+> moins un à deux mois (de quoi vérifier que tout fonctionne, pas que la
+> stratégie gagne), puis en réel avec une petite somme que vous pouvez
 > perdre. Créez une clé API **sans droit de retrait**.
 
 **Pour démarrer vite** : le guide court [DEMARRAGE.md](DEMARRAGE.md) installe
@@ -404,6 +405,41 @@ Résultat : `portefeuille.recommande.yaml`, bitcoin et ether (voir
 
 ---
 
+## Les techniques des livres, testées
+
+31 règles classiques (tendance, moyennes mobiles, momentum, MACD, RSI,
+Bollinger, chandelier, tortues, Faber, Clenow, Antonacci, achats réguliers...)
+ont été testées en décembre 2026 sur un compte moitié bitcoin, moitié ether,
+frais de 0,80 % + 0,05 % compris, puis recalculées en grande partie avec un
+second programme. Réglages des livres, écrits avant les résultats. Choix sur
+juillet 2018 → 2021, jugement sur 2022 → 17 décembre 2026 :
+
+| Depuis 2022 | Rendement/an | Perte maximale | Sharpe |
+|---|---:|---:|---:|
+| **Ce bot** (Donchian 55/20, stop en séance) | +7,1 % | **21,9 %** | 0,42 |
+| Prix au-dessus de la moyenne 200 jours | +13,2 % | 33,6 % | 0,54 |
+| La meilleure d'avant 2022 (9 canaux de Donchian) | +3,2 % | 17,5 % | 0,32 |
+| Momentum 28 jours, revu chaque semaine (médiane des 7 jours de revue) | +6,4 % | 46 % | 0,35 |
+| MACD 12/26/9 | −20,6 % | 69,7 % | −0,45 |
+| Retour à la moyenne de Bollinger | −22,1 % | 72,9 % | −0,57 |
+| Les 3 cryptos les plus fortes, revues chaque mois (jusqu'au 30 novembre) | −36,9 % | 90,3 % | −0,22 |
+| Garder les deux cryptos | −7,6 % | 68,9 % | 0,13 |
+
+* **19 règles sur 31 ont perdu de l'argent depuis 2022.** Aucune ne bat ce bot
+  à la fois en rendement, en Sharpe et en perte maximale.
+* **La meilleure du passé ne le reste pas** : les cinq premières d'avant 2022
+  finissent 10e, 23e, 16e, 19e et 12e.
+* **Les frais tuent les règles nerveuses** : acheter au plus haut de 10 jours
+  passe de +10,6 % par an sans frais à −37,0 % avec.
+* **Ces écarts ne sont pas prouvés** : l'erreur type d'un Sharpe sur cinq ans
+  est d'environ 0,45. L'avance de la moyenne 200 jours sur le bot (+0,12) n'est
+  pas distinguable du hasard. La date de fin compte aussi : jusqu'à
+  l'automne 2025, garder les deux cryptos rapportait plus que le bot.
+
+La moyenne 200 jours et une IA qui lit les nouvelles jouent maintenant contre
+le bot, en argent fictif : règles et limites dans
+[essai-papier/MATCH.md](essai-papier/MATCH.md).
+
 ## Installation
 
 Pour faire tourner le bot en papier sur une machine toujours allumée, suivez
@@ -425,7 +461,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-La dernière commande lance les 504 tests, sans accès réseau (quelques-uns
+La dernière commande lance les 541 tests, sans accès réseau (quelques-uns
 demandent shellcheck, pwsh, dash ou root).
 
 ## Utilisation
@@ -913,6 +949,7 @@ tradebot/
   virtual.py       plateforme virtuelle et simulation du vrai bot
   lab.py           labo : tournoi, portefeuille de bots, références
   lab_report.py    tableau de bord HTML du labo
+  match.py         match en argent fictif : IA, bot et règles simples
   universe.py      test sans biais du survivant (univers crypto par année)
   universe_report.py    tableau de bord HTML de ce test
   cli.py           ligne de commande
@@ -921,11 +958,12 @@ univers.yaml       définition du test sans biais du survivant
 config.example.yaml, portefeuille.example.yaml   modèles de configuration
 portefeuille.recommande.yaml   portefeuille de l'étude « Combien de cryptos ? » (papier)
 essai-papier/      essai en argent fictif, un passage par jour dans le cloud
-                   (passage.sh), avec son état enregistré dans git
+                   (passage.sh), avec son état enregistré dans git, et le
+                   match contre une IA qui lit les nouvelles (MATCH.md)
 DEMARRAGE.md       démarrer en papier en 15 minutes (guide court)
 deploy/            installateurs (installer.sh, installer.ps1) et lancement
                    automatique : cron, systemd, launchd, Windows
-tests/             504 tests (pytest), dont la plateforme virtuelle
+tests/             541 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir

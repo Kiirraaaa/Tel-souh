@@ -20,6 +20,7 @@ erreurs.json
 .erreur-*.txt
 bot.lock
 portefeuille.lock
+match.lock
 *.log
 reports/
 # Secrets : .env et ses variantes (.env.local...), sauf le modèle.
