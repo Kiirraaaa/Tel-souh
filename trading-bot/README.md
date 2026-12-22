@@ -500,6 +500,56 @@ python -m tradebot.fonds rejouer --debut 2022-01-01
 
 (il faut aussi les bougies journalières, voir « Télécharger l'historique »).
 
+## Chandelles, carnet d'ordres, day trading, GitHub : le grand test
+
+Étude de décembre 2026, sur des données fines : bougies d'une minute depuis 2017
+avec le volume des acheteurs et des vendeurs, carnets d'ordres depuis 2023,
+positions ouvertes depuis 2020. Neuf recherches séparées, 12 336 réglages essayés
+sur les années **avant 2025** seulement. Les 26 meilleures règles, toutes devant le
+bot sur ce passé ou sur la partie où leurs données existent, ont ensuite passé un
+seul examen sur janvier 2025 → 21 décembre 2026, règles et critères figés avant.
+Le bitcoin y a perdu 52 % et l'ether 55 %.
+
+| Famille (0,52 % par ordre) | Avant 2025 | À l'examen |
+|---|---|---|
+| Figures de chandelles (94 signaux) | Marteau, avalement, étoiles : rien, ou l'inverse du livre. Une très grosse bougie verte avec un gros volume annonce une suite | +8 et +15 % par an pour deux règles, mais 30 à 38 % de perte maximale ; −3 % pour la troisième |
+| Carnet d'ordres | Vrai signal dans l'heure, mais 0,01 à 0,07 % par achat-revente, pour environ 1 % de frais | −16 à −32 % par an |
+| Flux des ordres, foule | Faire l'inverse des petits comptes semblait marcher | −9 % par an ; +9 % mélangé au bot et aux krachs éclairs |
+| Day trading des livres | Acheter les creux ne paie pas ; seules les cassures tenues longtemps paient | +1 à +7 % par an, avance fragile |
+| IA qui combine tout | Un peu mieux que le bot | −6 à 0 % par an |
+| 69 stratégies de GitHub | 54 gagnent sans frais, 17 avec 0,52 % par ordre | −7 et −3 % par an pour deux règles sur trois |
+| Fiches « skills » pour IA et articles | Surtout du texte ; peu d'idées résistent aux frais | −9 à 0 % par an |
+| Idées inventées pour l'occasion | La meilleure faisait +73 % par an | −1, +5 et +6 % par an ; la dernière repose sur les krachs éclairs |
+| **Acheter les krachs éclairs** (deux règles, presque les mêmes jours) | Un rebond de quelques % par achat, avant frais | **+10 et +12 % par an**, dont l'essentiel en quelques jours |
+| Ce bot | | +3,7 % par an, perte maximale 17,7 % |
+
+* **Aucune des 26 règles n'est prouvée meilleure que le bot** : avec autant
+  d'essais, les écarts restants peuvent venir du hasard.
+* **La meilleure du passé ne le reste pas** : la règle vedette passe de +73 % par an
+  avant 2025 à −0,9 % à l'examen.
+* **« 100 % de trades gagnants » est un piège** : une stratégie très populaire
+  obtient ce chiffre en ne vendant jamais à perte. Dans une version simplifiée, un
+  achat d'ether y reste bloqué 1 063 jours, avec 92 % de baisse.
+* **Une seule idée mérite un essai** : acheter juste après une chute brutale, avec
+  l'argent que le bot n'utilise pas, et revendre 4 heures plus tard. Mais aux frais
+  de Kraken, elle fait perdre de l'argent sur l'ensemble de 2018 à 2026 : +22,2 %
+  par an contre +24,1 % pour le bot seul. Avec des frais deux fois plus bas, elle
+  passe devant le bot. Elle tourne en argent fictif : règles, chiffres et risques dans
+  [essai-papier/KRACH.md](essai-papier/KRACH.md).
+
+La période 2025-2026 a servi : elle ne peut plus départager de nouvelles idées.
+Seuls les mois à venir le peuvent.
+
+```bash
+python -m tradebot download --symbol BTCUSDT --timeframe 5m --start 2017-08 --out data/BTCUSDT-5m.csv
+python -m tradebot download --symbol ETHUSDT --timeframe 5m --start 2017-08 --out data/ETHUSDT-5m.csv
+python -m tradebot download --symbol BTCUSDT --timeframe 1h --start 2017-08 --out data/BTCUSDT-1h.csv
+python -m tradebot download --symbol ETHUSDT --timeframe 1h --start 2017-08 --out data/ETHUSDT-1h.csv
+python -m tradebot.krach rejouer --debut 2022-01-01
+```
+
+(il faut aussi les bougies journalières, voir « Télécharger l'historique »).
+
 ## Installation
 
 Pour faire tourner le bot en papier sur une machine toujours allumée, suivez
@@ -521,7 +571,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-La dernière commande lance les 571 tests, sans accès réseau (quelques-uns
+La dernière commande lance les 608 tests, sans accès réseau (quelques-uns
 demandent shellcheck, pwsh, dash ou root).
 
 ## Utilisation
@@ -1011,6 +1061,7 @@ tradebot/
   lab_report.py    tableau de bord HTML du labo
   match.py         match en argent fictif : IA, bot et règles simples
   fonds.py         essai en argent fictif : le bot avec des fonds en bourse
+  krach.py         essai en argent fictif : acheter les krachs éclairs
   universe.py      test sans biais du survivant (univers crypto par année)
   universe_report.py    tableau de bord HTML de ce test
   cli.py           ligne de commande
@@ -1021,11 +1072,12 @@ portefeuille.recommande.yaml   portefeuille de l'étude « Combien de cryptos ? 
 essai-papier/      essai en argent fictif, un passage par jour dans le cloud
                    (passage.sh), avec son état enregistré dans git, le
                    match contre une IA qui lit les nouvelles (MATCH.md) et
-                   l'essai des fonds en bourse (FONDS.md)
+                   les essais des fonds en bourse (FONDS.md) et des krachs
+                   éclairs (KRACH.md)
 DEMARRAGE.md       démarrer en papier en 15 minutes (guide court)
 deploy/            installateurs (installer.sh, installer.ps1) et lancement
                    automatique : cron, systemd, launchd, Windows
-tests/             571 tests (pytest), dont la plateforme virtuelle
+tests/             608 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir

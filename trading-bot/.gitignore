@@ -22,6 +22,7 @@ bot.lock
 portefeuille.lock
 match.lock
 fonds.lock
+krach.lock
 *.log
 reports/
 # Secrets : .env et ses variantes (.env.local...), sauf le modèle.

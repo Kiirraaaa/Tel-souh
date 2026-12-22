@@ -196,11 +196,15 @@ def play_day(part: dict[str, Any], fund: Fund, strategy: Strategy, limits: RiskL
 class Book:
     """etat.json, ordres.csv et comptes.csv, dans essai-papier/fonds."""
 
+    # Nom du fichier, colonnes, et colonnes qui désignent une ligne.
+    orders_file = ("ordres.csv", ORDER_FIELDS, ("seance", "fonds"))
+    accounts_file = ("comptes.csv", ACCOUNT_FIELDS, ("bougie",))
+
     def __init__(self, directory: Path) -> None:
         self.dir = directory
         self.state_path = directory / "etat.json"
-        self.orders_path = directory / "ordres.csv"
-        self.accounts_path = directory / "comptes.csv"
+        self.orders_path = directory / self.orders_file[0]
+        self.accounts_path = directory / self.accounts_file[0]
 
     def load(self) -> dict[str, Any] | None:
         return json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path.exists() else None
@@ -215,8 +219,8 @@ class Book:
     def save(self, state: dict[str, Any], orders: list[dict[str, Any]], accounts: list[dict[str, Any]]) -> None:
         """L'état en dernier : après une panne, la soirée est refaite sans
         doublon, car une ligne de même date remplace l'ancienne."""
-        self._merge(self.orders_path, ORDER_FIELDS, ("seance", "fonds"), orders)
-        self._merge(self.accounts_path, ACCOUNT_FIELDS, ("bougie",), accounts)
+        self._merge(self.orders_path, *self.orders_file[1:], orders)
+        self._merge(self.accounts_path, *self.accounts_file[1:], accounts)
         self._replace(self.state_path, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
 
     def _merge(self, path: Path, fields: list[str], key: tuple[str, ...], new: list[dict[str, Any]]) -> None:
