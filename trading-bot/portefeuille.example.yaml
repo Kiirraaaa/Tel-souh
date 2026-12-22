@@ -1,0 +1,59 @@
+# Portefeuille de bots : plusieurs cryptos sur un même compte, une commande.
+# Modèle à adapter ; celui issu de l'étude « Combien de cryptos ? » est
+# portefeuille.recommande.yaml.
+#   cp portefeuille.example.yaml portefeuille.yaml
+#
+#   python -m tradebot portfolio check  --config portefeuille.yaml   # vérifications
+#   python -m tradebot portfolio run    --config portefeuille.yaml --once
+#   python -m tradebot portfolio status --config portefeuille.yaml
+#   python -m tradebot portfolio report --config portefeuille.yaml   # graphique HTML
+#
+# Chaque bot est le bot habituel (sa crypto, sa part, son stop, son journal),
+# dans son propre sous-dossier de state_dir. Une panne d'un bot n'arrête pas
+# les autres.
+
+# paper d'abord. live : ordres réels, exige aussi TRADEBOT_CONFIRM_LIVE=oui.
+mode: paper
+
+exchange:
+  id: kraken
+  timeframe: 1d
+  api_key_env: TRADEBOT_API_KEY        # noms des variables d'environnement
+  api_secret_env: TRADEBOT_API_SECRET  #   (jamais les clés ici)
+  # Stops posés chez la plateforme : auto (oui sur Kraken, la seule
+  # plateforme dont le parcours a été testé, sur une plateforme simulée ;
+  # ailleurs le bot vérifie le stop à chaque bougie), on (forcer), off
+  # (toujours vérifié par le bot).
+  exchange_stops: auto
+
+state_dir: state-portefeuille   # sous-dossiers btc-usd, eth-usd...
+candle_delay_seconds: 60
+
+notify:
+  telegram: false   # TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID dans l'environnement
+  heartbeat: true   # un résumé à chaque bougie (position, stop, gain, prochain signal) ;
+                    # false : seulement après un ordre, ou si le bot est arrêté
+
+# Réglages communs, remplaçables bot par bot (strategy remplace, risk et
+# costs complètent).
+defaults:
+  strategy:
+    name: donchian
+    params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.5}
+  risk:
+    rebalance_threshold: 0.20
+    min_order_value: 10
+    max_drawdown_halt: 0.45
+    stale_bars: 2
+  costs:
+    fee_rate: 0.008    # Kraken, niveau d'entrée, ordre au marché (0,80 %)
+    slippage: 0.0005
+
+# Une crypto = un bot, même devise de cotation pour tous (USD, CAD, EUR...).
+# En réel, le compte doit avoir au moins la somme des parts en liquidités.
+# La part d'un bot est lue à son premier lancement : la changer ensuite n'a
+# aucun effet (check et status le signalent).
+bots:
+  - {symbol: BTC/USD, capital: 600}
+  - {symbol: ETH/USD, capital: 400}
+  #- {symbol: SOL/USD, capital: 300, strategy: {name: tsmom, params: {lookback: 365, vol_lookback: 60, target_vol: 0.5}}}

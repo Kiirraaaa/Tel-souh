@@ -1,0 +1,14 @@
+# Déclenche tradebot.service toutes les 15 minutes.
+# Persistent=true : un passage manqué pendant que la machine était éteinte ou
+# en veille est lancé dès son retour.
+[Unit]
+Description=Bot de trading toutes les 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+AccuracySec=1min
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target

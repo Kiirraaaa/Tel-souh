@@ -1,0 +1,114 @@
+# Portefeuille recommandé par l'étude « Combien de cryptos ? » (test sans
+# biais du survivant, univers.yaml ; détail dans reports/univers.html) :
+# bitcoin et ether, à parts égales.
+# En PAPIER : à faire tourner au moins un à deux mois avant tout passage en réel.
+#
+#   cp portefeuille.recommande.yaml portefeuille.yaml
+#   python -m tradebot portfolio check  --config portefeuille.yaml
+#   python -m tradebot portfolio run    --config portefeuille.yaml --once
+#   python -m tradebot portfolio status --config portefeuille.yaml
+#
+# D'où viennent ces choix (6 départs, au 1er janvier de 2019 à 2024, données
+# jusqu'au 30 novembre 2026) :
+# * Combien : 2 cryptos. Règle fixée avant de mesurer : le plus petit nombre
+#   dont le ratio de Sharpe médian est à 0,05 près du meilleur, sans pire
+#   perte maximale de plus de 5 points au-dessus.
+#   - Avec des parts remises à niveau chaque mois (première mesure), elle
+#     retient 3 cryptos : Sharpe médian 0,78, contre 0,70 avec le bitcoin et
+#     l'ether, 0,55 avec le bitcoin seul, 0,64 à 0,72 avec 5, 10 ou 20.
+#   - Mais ici, chaque bot garde la part reçue à son lancement. Refait avec
+#     des parts jamais revues (mesure ajoutée après la première), le test
+#     donne 0,68 avec 2 cryptos et 0,72 avec 3, meilleures à 2 départs sur 6
+#     seulement : la même règle retient 2 cryptos.
+#   - Le vrai code du portefeuille, coupe-circuit compris, rejoué jour par
+#     jour sur les 6 départs (avec 1, 2 et 3 cryptos seulement), le
+#     confirme : 0,67 avec 2 cryptos, 0,72 avec 3, meilleures à 2 départs
+#     sur 6. Au plus mauvais départ (2022) : +7,0 % par an avec 2 cryptos,
+#     +2,1 % avec 3.
+# * Ajouter l'ether au bitcoin a nettement amélioré le Sharpe à 5 départs sur
+#   6. Pour 2019, quasi-égalité avec des parts jamais revues comme avec le
+#   vrai code (1,02 à 1,03), et un rendement un peu plus faible (+27,5 % par
+#   an contre +30 %).
+# * Lesquelles : les plus échangées le mois précédent, comme dans l'étude
+#   (bitcoin et ether à chaque départ). En novembre 2026 sur Binance (paires
+#   en USDT, hors stablecoins) : bitcoin (41,2 milliards de dollars
+#   échangés), ether (17,4), puis solana (5,7).
+# * Parts : égales. L'inverse de la volatilité n'a pas fait mieux (Sharpe
+#   médian 0,62 avec 2 cryptos).
+# * Capital : au moins 40 USD par bot, 80 USD au total. L'ordre médian du
+#   bot vaut 83 % de sa part, et doit valoir au moins 3 fois l'ordre minimal
+#   (min_order_value : 10 USD). À 40 USD, 13 % des ordres (de petits
+#   ajustements) resteraient pourtant sous 10 USD et seraient ignorés ; à
+#   500 USD, aucun. Exemple ci-dessous : 2 × 500 = 1 000 USD, pour garder de
+#   la marge après des pertes et au-dessus des minimums de chaque paire chez
+#   Kraken.
+#
+# Ce que donne ce fichier, rejoué par le vrai code du 1er janvier 2024 au
+# 30 novembre 2026 : +12,5 % par an, perte maximale 20 %, Sharpe 0,64.
+#
+# Une 3e crypto ? Possible (ligne SOL/USD en bas du fichier), mais son bot a
+# déclenché le coupe-circuit (max_drawdown_halt : 0.45) à 3 départs sur 6 :
+# BNB (départ 2022), DOGE (2023), SOL (2024, arrêté le 13 mai 2026 : +7,2 %
+# par an, perte maximale 22 %, Sharpe 0,46 pour les 3 cryptos). Il vend alors
+# tout et s'arrête jusqu'à une intervention (« portfolio status » le signale ;
+# « portfolio reset-halt --symbol SOL/USD » le relance). Les bots bitcoin et
+# ether ne l'ont jamais déclenché (pire baisse : 34 % et 38 %).
+#
+# Revoir la liste chaque 1er janvier (en pratique dans les premiers jours
+# de janvier, une fois l'archive de décembre publiée par Binance) :
+#   python -m tradebot universe --rank 2027-01-01   # classement de décembre
+# Garder les 2 premières (en écartant ce qui n'est pas une crypto à suivre :
+# actions ou or « tokenisés », stablecoins récents). Une crypto qui sort du
+# classement : attendre que son bot soit sorti du marché (« portfolio
+# status » : quantité nulle, aucun stop), puis remplacer sa ligne par la
+# nouvelle crypto, avec pour « capital » ce qui reste à l'ancien bot. Le
+# total de « portfolio status » ne compte plus ensuite le gain ou la perte
+# de l'ancien bot : notez-le avant. Jamais de bot retiré pendant qu'il
+# détient une position : en réel, sa position et son stop resteraient chez
+# Kraken sans personne pour les suivre.
+#
+# Kraken n'a pas pu être consulté pendant l'étude : « portfolio check »
+# confirme que chaque paire existe. Certaines paires ne sont pas offertes
+# aux résidents de certains pays ou provinces : dans ce cas, prendre la
+# suivante du classement.
+#
+# La part d'un bot est lue une seule fois, à son lancement : la modifier
+# ensuite n'a aucun effet.
+
+mode: paper
+
+exchange:
+  id: kraken
+  timeframe: 1d
+  api_key_env: TRADEBOT_API_KEY        # noms des variables d'environnement
+  api_secret_env: TRADEBOT_API_SECRET  #   (jamais les clés ici)
+  exchange_stops: auto
+
+state_dir: state-portefeuille   # sous-dossiers btc-usd, eth-usd
+candle_delay_seconds: 60
+
+notify:
+  telegram: false   # TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID dans l'environnement
+  heartbeat: true   # un résumé à chaque bougie (position, stop, gain, prochain signal) ;
+                    # false : seulement après un ordre, ou si le bot est arrêté
+
+# Les réglages du bot, ceux de l'étude (Donchian 55/20, volatilité visée
+# 50 %), et les coûts de Kraken (ordre au marché, niveau d'entrée).
+defaults:
+  strategy:
+    name: donchian
+    params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.5}
+  risk:
+    rebalance_threshold: 0.20
+    min_order_value: 10
+    max_drawdown_halt: 0.45
+    stale_bars: 2
+  costs:
+    fee_rate: 0.008
+    slippage: 0.0005
+
+# Les 2 plus échangées en novembre 2026, à parts égales.
+bots:
+  - {symbol: BTC/USD, capital: 500}
+  - {symbol: ETH/USD, capital: 500}
+  #- {symbol: SOL/USD, capital: 500}   # 3e crypto : voir plus haut avant de l'ajouter

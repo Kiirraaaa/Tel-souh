@@ -1,0 +1,70 @@
+# Test de robustesse sans biais du survivant :
+#   python -m tradebot universe --download   # la première fois (archive Binance),
+#                                            # et après un changement de size, quote ou exclude
+#   python -m tradebot universe              # ensuite : calcul et tableau de bord
+#   python -m tradebot universe --rank 2027-01-01   # classement d'un départ à venir
+#                                            # (revoir la liste du portefeuille chaque 1er janvier)
+#
+# Règles fixées AVANT de regarder les résultats :
+# 1. Au 1er janvier de chaque année de départ, l'univers est formé des `size`
+#    paires en USDT les plus échangées sur Binance le mois précédent, hors
+#    stablecoins, devises, jetons enveloppés et à effet de levier. Les
+#    cryptos effondrées ou retirées depuis restent dans le test.
+# 2. Une crypto quitte le test à sa dernière cotation avant une interruption
+#    de plus de `max_gap_days` jours (retrait de la cote, suspension, nom
+#    repris) : on la suppose vendue à ce dernier cours.
+# 3. Réglages FIXES, ceux du labo (aucune optimisation). La première
+#    stratégie est celle du bot ; les autres servent de comparaison.
+# 4. Panier : parts égales entre les cryptos encore cotées, revues chaque
+#    mois, frais inclus. Deux repères sans stratégie, sur les mêmes cryptos :
+#    l'achat-conservation (parts égales au départ, jamais rééquilibrées ; une
+#    crypto retirée de la cote est vendue une fois, à son dernier cours) et
+#    les parts égales revues chaque mois.
+#
+# Paires en USDT : c'est l'historique le plus long et le plus complet. Le test
+# juge la stratégie, pas la plateforme (l'USDT n'est pas proposé partout,
+# au Canada notamment).
+#
+# « Combien de cryptos ? » (section du tableau de bord), règles fixées AVANT
+# de mesurer :
+# 5. Pour chaque départ et chaque N de basket_sizes : les N premières
+#    cryptos du classement du départ (règle 1, donc sans le recul), chacune
+#    tradée par le bot (première stratégie). Une crypto du classement déjà
+#    retirée au départ n'est pas remplacée ; celles retirées ensuite sont
+#    traitées comme en 2.
+# 6. Deux façons de partager le capital, revues chaque mois, frais inclus :
+#    parts égales, ou inverse de la volatilité du cours de chaque crypto sur
+#    les inverse_vol_days jours précédant la révision. Repère :
+#    l'achat-conservation des mêmes N cryptos.
+# 7. N retenu : le plus petit dont le Sharpe médian sur les départs est à
+#    0,05 au plus du meilleur N, et dont la pire perte maximale ne dépasse
+#    pas celle du meilleur N de plus de 5 points. Même règle entre les deux
+#    façons de partager (chacune à son N retenu), parts égales préférées.
+#    Ajouté après la première mesure : la même règle avec des parts jamais
+#    revues, comme dans le vrai portefeuille (chaque bot garde la part reçue
+#    à son lancement). C'est elle que suit portefeuille.recommande.yaml.
+# 8. Capital minimal d'un bot : l'ordre médian du bot (en part de son
+#    capital, sur les cryptos du panier retenu) doit valoir au moins 3 fois
+#    min_order_value.
+
+vintages: ["2019-01-01", "2020-01-01", "2021-01-01", "2022-01-01", "2023-01-01", "2024-01-01"]
+size: 20
+quote: USDT
+max_gap_days: 7
+end: "2026-11-30"
+starting_cash: 10000
+data_dir: data/univers
+report: reports/univers.html
+basket_sizes: [1, 2, 3, 5, 10, 20]
+inverse_vol_days: 90
+
+# Frais d'un ordre au marché chez Kraken, niveau d'entrée (0,80 %), plus
+# 0,05 % de glissement.
+costs: {fee_rate: 0.008, slippage: 0.0005}
+risk: {rebalance_threshold: 0.2, min_order_value: 10}
+
+strategies:
+  - {name: donchian, params: {entry: 55, exit: 20, vol_lookback: 30, target_vol: 0.5}}
+  - {name: tsmom, params: {lookback: 365, vol_lookback: 60, target_vol: 0.5}}
+  - {name: sma_filter, params: {sma: 200, monthly: true}}
+  - {name: rsi2, params: {}}
