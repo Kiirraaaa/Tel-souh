@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -179,6 +180,34 @@ def account_list(accounts: tuple[Account, ...], curves: dict[str, pd.Series], un
     return f"<ul class='accounts'>{''.join(items)}</ul>"
 
 
+IDEAS = (("aide", "Ce qui aide"), ("essai", "À l'essai, en argent fictif"), ("rejet", "Pas retenu"))
+
+
+def tight(text: str) -> str:
+    """Jamais de retour à la ligne juste avant « % » ou « : », ni au milieu de « 2 463 »."""
+    return re.sub(r"(?<=\d) (?=\d{3}\b)| (?=[%:;?!])", fmt.NBSP, text)
+
+
+def ideas(folder: Path) -> str:
+    """Toutes les idées testées, avec leur verdict (essai-papier/idees.csv, tenu à la main)."""
+    rows = read_rows(folder / "idees.csv")
+    if not rows:
+        return ""
+    if wrong := {r["groupe"] for r in rows} - {key for key, _ in IDEAS}:
+        raise ValueError(f"groupe inconnu dans idees.csv : {', '.join(sorted(map(str, wrong)))}")
+    out = ""
+    for key, name in IDEAS:
+        items = [r for r in rows if r["groupe"] == key]
+        body = "<ul class='ideas'>" + "".join(
+            f"<li><b>{esc(tight(r['idee']))}</b><span>{esc(tight(r['resultat']))}</span></li>" for r in items) + "</ul>"
+        if items and key == "rejet":
+            out += f"<details><summary>{name} ({len(items)})</summary>{body}</details>"
+        elif items:
+            out += f"<h3>{name}</h3>{body}"
+    return (f"<section><h2>Les {len(rows)} idées déjà testées</h2><p class='unit'>Jugées sur le passé, frais compris, sauf l'IA. "
+            f"Le passé ne garantit pas la suite.</p>{out}</section>")
+
+
 def next_dates(today: pd.Timestamp) -> list[tuple[pd.Timestamp, str]]:
     dates = [(pd.Timestamp("2027-03-22"), "Premier point : est-ce que tout tourne bien ? Trop tôt pour dire qui gagne."),
              (pd.Timestamp("2027-12-21"), "Premier vrai jugement du match, après 12 mois."),
@@ -236,6 +265,7 @@ def render(folder: Path) -> str:
 <section><h2>Prochaines dates</h2><ul class="log">{dates}</ul>
 <p class="unit">Quelques semaines ne prouvent rien : un compte devant aujourd'hui peut finir derrière.</p>
 <details><summary>Les chiffres des derniers jours</summary><div class="scroll"><table><thead><tr><th>Jour</th>{heads}</tr></thead><tbody>{table}</tbody></table></div></details></section>
+{ideas(folder)}
 <script type="application/json" id="donnees">{script_json(data)}</script><script>{JS}</script></body></html>"""
 
 
@@ -249,7 +279,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system
 header,section{max-width:1080px;margin:0 auto;padding:0 max(16px,4vw)}
 header{padding-top:28px}header p{margin:0;color:var(--ink2)}
 h1{font-size:clamp(32px,7vw,48px);line-height:1.05;margin:10px 0;letter-spacing:-.02em;text-wrap:balance}
-h2{font-size:22px;line-height:1.2;margin:0 0 4px}
+h2{font-size:22px;line-height:1.2;margin:0 0 4px}h3{font-size:17px;margin:20px 0 6px}
 section{margin-top:40px}section:last-of-type{padding-bottom:56px}
 .top{display:grid;gap:20px;margin-top:24px}
 .hero{background:var(--slab);color:#101418;padding:18px 20px;display:flex;flex-direction:column;justify-content:flex-end}
@@ -274,6 +304,7 @@ small{grid-column:1/-1}
 .big{font-size:22px;font-weight:700;margin:6px 0}.links a{color:inherit;display:inline-block;padding:10px 16px 10px 0;overflow-wrap:anywhere}
 .log li{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr);gap:4px 12px;padding:10px 0;border-top:1px solid var(--line)}
 .log li span:only-child{grid-column:1/-1}time{color:var(--ink2)}
+.ideas li{padding:10px 0;border-top:1px solid var(--line);max-width:70ch}.ideas b,.ideas span{display:block}.ideas span{color:var(--ink2)}
 .log+.unit{margin-top:12px}summary{padding:12px 0;font-weight:700;cursor:pointer}
 .scroll{overflow-x:auto}table{border-collapse:collapse;font-size:14px;width:100%;font-variant-numeric:tabular-nums}
 th,td{padding:7px 8px;border-top:1px solid var(--line);text-align:right}th:first-child{text-align:left}thead th{color:var(--ink2);vertical-align:bottom}

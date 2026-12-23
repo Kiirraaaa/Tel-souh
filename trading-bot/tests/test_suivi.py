@@ -84,6 +84,25 @@ def test_next_dates_drop_those_already_past():
     assert [f"{d:%Y-%m-%d}" for d, _ in dates] == ["2027-04-30", "2027-12-21", "2028-12-21", "2029-12-21"]
 
 
+def test_the_ideas_are_grouped_by_verdict_and_an_unknown_verdict_stops_the_page(folder):
+    assert "déjà testées" not in suivi.render(folder)          # pas de fichier, pas de rubrique
+    write(folder / "idees.csv", "groupe,idee,resultat\nrejet,Lire <b>le marc</b>,\"rien, ou presque\"\n"
+          "aide,Payer moins,3 points\n")
+    page = suivi.render(folder)
+    assert "Les 2 idées déjà testées" in plain(page) and "Lire &lt;b&gt;le marc" in page
+    assert plain(page).index("Payer moins") < plain(page).index("Pas retenu (1)") < plain(page).index("rien, ou presque")
+    assert suivi.tight("2 463 essais : 12 % de 85 gains") == "2\xa0463 essais\xa0: 12\xa0% de 85 gains"
+    write(folder / "idees.csv", "groupe,idee,resultat\nrejeté,Lire,rien\n")
+    with pytest.raises(ValueError, match="groupe inconnu"):
+        suivi.render(folder)
+
+
+def test_the_real_list_of_ideas_is_readable():
+    rows = suivi.read_rows(suivi.ROOT / "essai-papier/idees.csv")
+    assert len(rows) >= 24 and all(r["idee"] and r["resultat"] and None not in r for r in rows)
+    assert "idées déjà testées" in suivi.ideas(suivi.ROOT / "essai-papier")
+
+
 def test_a_damaged_file_stops_the_page(folder, capsys):
     out = folder / "suivi.html"
     assert suivi.main(["--dossier", str(folder), "--sortie", str(out)]) == 0 and out.exists()

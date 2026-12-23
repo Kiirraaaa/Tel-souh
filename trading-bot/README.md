@@ -747,7 +747,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-La dernière commande lance les 655 tests, sans accès réseau (quelques-uns
+La dernière commande lance les 657 tests, sans accès réseau (quelques-uns
 demandent shellcheck, pwsh, dash ou root).
 
 ## Utilisation
@@ -1271,11 +1271,12 @@ essai-papier/      essai en argent fictif, un passage par jour dans le cloud
                    (passage.sh), avec son état enregistré dans git, le
                    match contre une IA qui lit les nouvelles (MATCH.md) et
                    les essais des fonds en bourse (FONDS.md), des krachs
-                   éclairs (KRACH.md) et de la bourse (BOURSE.md)
+                   éclairs (KRACH.md) et de la bourse (BOURSE.md) ;
+                   idees.csv : toutes les idées testées et leur verdict
 DEMARRAGE.md       démarrer en papier en 15 minutes (guide court)
 deploy/            installateurs (installer.sh, installer.ps1) et lancement
                    automatique : cron, systemd, launchd, Windows
-tests/             655 tests (pytest), dont la plateforme virtuelle
+tests/             657 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir
