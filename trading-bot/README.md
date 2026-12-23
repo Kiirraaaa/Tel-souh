@@ -560,6 +560,24 @@ python -m tradebot.krach rejouer --debut 2022-01-01
 
 (il faut aussi les bougies journalières, voir « Télécharger l'historique »).
 
+### Arbitrage et tenue de marché, sur des prix enregistrés en direct
+
+701 relevés complets, un toutes les 30 secondes, pendant près de six heures dans la nuit du 23 décembre 2026 : meilleurs
+prix de toutes les paires de Kraken et carnets de NDAX. Règles écrites avant de regarder les prix, frais d'un
+particulier, au comptant, sans emprunt. **Aucune des deux idées n'est retenue.**
+
+* **Arbitrage en triangle chez Kraken** (trois échanges à la suite, retour à la monnaie de départ, 2 267
+  trajets) : **zéro occasion gagnante** pour 50 $ ou plus, même aux frais des très gros comptes (0,25 %). Sans aucun frais, il y en a
+  presque toujours une, mais minuscule : 0,04 % au milieu, 0,36 % au mieux. Trois ordres en coûtent environ 2,4 %.
+* **Acheter chez NDAX, vendre chez Kraken, ou l'inverse** (bitcoin, ether, SOL, XRP, USDT, USDC) : **zéro
+  relevé gagnant**. Le meilleur moment perdait encore 0,39 % (USDC), et 0,82 % pour le bitcoin.
+* **Tenue de marché** (afficher en même temps un achat et une vente pour gagner l'écart, comme le programme
+  Hummingbot) : 97 paires choisies sur la première moitié de la nuit, jugées sur les vrais échanges de la
+  seconde, 50 $ au plus par paire. **−67 $ en 2,9 heures**, et −25 $ même sans aucun frais : nos ordres sont surtout
+  exécutés quand le prix est en train de partir du mauvais côté. Le calcul est pourtant généreux : nos ordres
+  passent toujours en premier.
+* **Limite** : une seule nuit, calme (le bitcoin a bougé de 1,2 %). Pendant un krach, les écarts s'ouvrent, mais les prix filent aussi plus vite.
+
 ### La blockchain et le « cycle du halving »
 
 Des signaux qui n'existent pas en bourse, testés en décembre 2026 avec les données publiques de

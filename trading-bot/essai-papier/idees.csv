@@ -25,3 +25,5 @@ rejet,Les monnaies (forex),"Deux robots seulement passaient la sélection : un a
 rejet,Les ordres qui attendent leur prix,"Moins de frais, mais un gain trop petit, qui disparaît si le prix file un peu."
 rejet,Choisir le meilleur jour ou la meilleure heure pour acheter,"203 essais sur la crypto et la bourse : rien de solide. Acheter dès que l'argent est là."
 rejet,Faire décider le bot à plusieurs heures,"Rejoué aux 24 heures du jour, il gagne de 4,6 à 10,3 % par an. Partager l'argent entre plusieurs heures n'apporte rien."
+rejet,"L'arbitrage (acheter ici, revendre plus cher ailleurs)","701 relevés en direct chez Kraken et NDAX : zéro occasion gagnante après les frais."
+rejet,"La tenue de marché (vendre et acheter en même temps)","Jugée une nuit sur 97 cryptos : 67 $ de perte en 3 heures, et une perte même sans frais."
