@@ -63,6 +63,32 @@ de 8 à 13 %. Comptez plutôt **3 points de mieux que Kraken par an, en moyenne*
 20 à 120 $). Une année donnée peut être pire : en 2020, le fonds aurait fait
 +95 % et Kraken +97 %.
 
+### Vérifié avec les vrais cours de Toronto
+
+Le rejeu ci-dessus utilise le prix de la crypto en dollars américains. Le 23 décembre
+2026, les mêmes ordres ont été rejoués aux vrais cours d'ouverture des fonds, en dollars
+canadiens (4 janvier 2022 → 17 décembre 2026, mêmes coûts par ordre). FETH n'existe que
+depuis octobre 2022 : sur toute la période, ce sont les fonds de Purpose (BTCC.B, ETHH.B) et
+de CI (BTCX.B, ETHX.B).
+
+| Moitié bitcoin, moitié ether, en $ CA | Par an | Perte maximale |
+|---|---:|---:|
+| Calcul théorique (prix de la crypto × dollar canadien) | +14,2 % | 18,0 % |
+| Vrais cours, fonds de Purpose | +12,9 % | 20,6 % |
+| Vrais cours, fonds de CI | +13,1 % | 20,3 % |
+| Bot sur Kraken, converti en $ CA | +9,9 % | 22,6 % |
+
+* **L'avantage sur Kraken est confirmé : environ 3 points par an**, pas les 4 à 5 du calcul
+  théorique.
+* Depuis octobre 2022, FBTC et FETH donnent +20,0 % par an aux vrais cours, contre +21,2 % en
+  théorie et +14,8 % pour Kraken.
+* À l'ouverture, les fonds de bitcoin cotent le bon prix à 0,04 % près en moyenne, mais à 0,5 %
+  près un jour donné. FETH est moins bien tenu : 0,5 % trop cher en moyenne les jours d'ordre, avec
+  peu d'échanges.
+* Le fonds perd chaque année un peu sur la crypto (frais). FBTC : 0,5 % en 2025, rien de
+  mesurable en 2026. Les fonds de Purpose : environ 1,4 % par an.
+* Acheter à la clôture au lieu de l'ouverture coûte 1,4 à 1,6 point par an.
+
 ## Les risques
 
 * **Chute brutale** : le stop n'est regardé que le soir et la vente a lieu le
@@ -72,7 +98,8 @@ de 8 à 13 %. Comptez plutôt **3 points de mieux que Kraken par an, en moyenne*
 * Le bot lui-même n'est pas prouvé gagnant depuis 2022 : payer moins de frais ne
   transforme pas une mauvaise règle en bonne règle.
 * L'essai utilise le prix de la crypto en dollars américains, pas le vrai cours
-  des fonds. Il ne voit ni leur écart réel, ni l'effet du dollar canadien.
+  des fonds. Il ne voit ni leur écart réel, ni l'effet du dollar canadien (sur le
+  passé, l'écart a été mesuré ci-dessus).
 
 ## À vérifier avant tout argent réel
 

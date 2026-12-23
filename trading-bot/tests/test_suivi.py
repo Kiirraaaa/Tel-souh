@@ -1,0 +1,83 @@
+"""Page de suivi : ce qu'elle affiche vient des fichiers des essais, sans rien inventer."""
+
+import json
+import re
+
+import pandas as pd
+import pytest
+
+from tradebot import suivi
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def folder(tmp_path):
+    write(tmp_path / "match/comptes.csv", "bougie,bot,ia,ia_sans_nouvelles,moyenne_200,garder\n"
+          "2027-01-04T00:00:00+00:00,1000,1000,1000,1000,1100\n2027-01-05T00:00:00+00:00,1050,1000,990,1000,880\n")
+    for name in ("btc-usd", "eth-usd"):
+        write(tmp_path / f"etat/{name}/state.json", json.dumps({"qty": 0.0, "halted": False}))
+    return tmp_path
+
+
+def plain(page):
+    text = re.sub(r"<(script|style).*?</\1>", " ", page, flags=re.S)
+    return " ".join(re.sub(r"<[^>]+>", " ", text).replace("\xa0", " ").replace("\u202f", " ").split())
+
+
+def test_the_page_shows_each_account_and_says_what_has_not_started(folder):
+    text = plain(suivi.render(folder))
+    assert "Le bot attend, tout en argent" in text and "Relevé du 5 janvier 2027" in text
+    assert "acheté le premier jour, plus touché −12,0 % 880,00 $ Pire baisse : 20,0 %" in text
+    assert "décide chaque soir 0,0 % 1 000,00 $" in text  # pas de « +0,0 % »
+    assert text.count("pas encore commencé") == 6  # krachs, fonds, et les quatre comptes en bourse
+    assert "Aucun achat pour l'instant" in text
+
+
+@pytest.mark.parametrize("btc, eth, title", [
+    ({"qty": 0.1}, {"qty": 0.0}, "Le bot a du bitcoin"),
+    ({"qty": 0.1}, {"qty": 2.0}, "Le bot a du bitcoin et de l'ether"),
+    ({"qty": 0.1}, {"qty": 0.0, "halted": True}, "Le bot s'est arrêté tout seul"),
+])
+def test_the_title_says_what_the_bot_holds(folder, btc, eth, title):
+    write(folder / "etat/btc-usd/state.json", json.dumps(btc))
+    write(folder / "etat/eth-usd/state.json", json.dumps(eth))
+    assert suivi.headline(folder)[0] == title
+
+
+def test_orders_of_every_trial_most_recent_first(folder):
+    write(folder / "etat/btc-usd/trades.csv", "time,symbol,side,value\n2027-01-03T00:20:00+00:00,BTC/USD,buy,400\n")
+    write(folder / "krach/krachs.csv", "crypto,vente,gain\neth,2027-01-05T10:00:00+00:00,12.5\n")
+    write(folder / "fonds/ordres.csv", "seance,fonds,sens,montant\n2027-01-04,FBTC,achat,390\n")
+    write(folder / "bourse/ordres.csv", "seance,compte,fonds,sens,montant\n2027-01-02,frein,VFV,vente,500\n")
+    texts = [t for _, t in suivi.orders(folder)]
+    assert [t.split(" :")[0] for t in texts] == ["Krach éclair", "Fonds de Toronto", "Le bot", "S&P 500 avec frein"]
+    assert "achat de BTC" in texts[2]
+    assert len(suivi.orders(folder, limit=2)) == 2
+
+
+def test_news_text_stays_text_and_only_web_links_are_kept(folder):
+    write(folder / "match/decisions.jsonl", json.dumps({
+        "type": "decision", "bougie": "2027-01-05T00:00:00+00:00", "btc": 25, "eth": 0,
+        "raison": "<script>alert(1)</script>", "sources": ["javascript:alert(1)", "https://www.exemple.org/a'b"]}) + "\n")
+    page = suivi.render(folder)
+    assert "<script>alert" not in page and "javascript:" not in page
+    assert "25 % en bitcoin, 0 % en ether" in plain(page) and ">exemple.org</a>" in page
+    assert "a'b" not in page  # l'apostrophe ne ferme pas l'attribut
+
+
+def test_next_dates_drop_those_already_past():
+    dates = suivi.next_dates(pd.Timestamp("2027-04-02"))
+    assert [f"{d:%Y-%m-%d}" for d, _ in dates] == ["2027-04-30", "2027-12-21", "2028-12-21", "2029-12-21"]
+
+
+def test_a_damaged_file_stops_the_page(folder, capsys):
+    out = folder / "suivi.html"
+    assert suivi.main(["--dossier", str(folder), "--sortie", str(out)]) == 0 and out.exists()
+    out.unlink()
+    write(folder / "match/comptes.csv", "bougie,bot\n2027-01-04,abc\n")
+    assert suivi.main(["--dossier", str(folder), "--sortie", str(out)]) == 2
+    assert not out.exists() and "non écrite" in capsys.readouterr().err

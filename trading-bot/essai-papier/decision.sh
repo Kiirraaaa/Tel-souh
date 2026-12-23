@@ -25,4 +25,5 @@ if [ "$1" = decider ]; then
   .venv/bin/python -m tradebot.match bilan
 fi
 enregistrer "$message"   # même après une erreur : le journal ne doit jamais se perdre
+[ "$1" = avis ] || .venv/bin/python -m tradebot.suivi || true   # la page de suivi n'est qu'un affichage
 exit "$code"

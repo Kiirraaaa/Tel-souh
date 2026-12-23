@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Un passage de l'essai en argent fictif : le bot (essai.yaml), les krachs
-# éclairs (KRACH.md), la consigne des fonds en bourse (FONDS.md), la fiche du
-# match (MATCH.md), puis enregistrement de l'état dans git. À lancer une fois
-# par jour, après la clôture de 0 h UTC.
+# éclairs (KRACH.md), la consigne des fonds en bourse (FONDS.md), la bourse
+# (BOURSE.md), la fiche du match (MATCH.md), puis enregistrement de l'état dans
+# git. À lancer une fois par jour, après la clôture de 0 h UTC.
 # Un deuxième passage le même jour ne passe aucun ordre.
 #
 #   SIGNATURE="lignes de fin du message de commit" bash essai-papier/passage.sh
@@ -24,8 +24,12 @@ echo "--- Krachs éclairs"
 echo "--- Fonds en bourse"
 .venv/bin/python -m tradebot.fonds jour || code=$?
 .venv/bin/python -m tradebot.fonds bilan
+echo "--- Bourse"
+.venv/bin/python -m tradebot.bourse jour || code=$?
+.venv/bin/python -m tradebot.bourse bilan
 echo "--- Match"
 .venv/bin/python -m tradebot.match jour || code=$?
 
 enregistrer "Essai papier : passage du $(date -u +%F)"
+.venv/bin/python -m tradebot.suivi || true   # la page de suivi n'est qu'un affichage
 exit "$code"

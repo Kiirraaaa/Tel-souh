@@ -478,7 +478,7 @@ Deux façons d'y arriver au Canada :
 
 * **Un fonds coté à Toronto**, sans commission, que l'on peut placer dans un
   CELI : environ 3 points par an de mieux que Kraken en moyenne (entre 1 et 6 dans
-  9 tirages sur 10). Mais une personne doit passer les ordres, une quinzaine par
+  9 tirages sur 10 ; 3 aussi avec les vrais cours de Toronto depuis 2022). Mais une personne doit passer les ordres, une quinzaine par
   an, et rien ne protège entre deux soirées ni la fin de semaine. Un essai en
   argent fictif tourne à côté du bot : règles, chiffres et risques dans
   [essai-papier/FONDS.md](essai-papier/FONDS.md).
@@ -552,6 +552,104 @@ python -m tradebot.krach rejouer --debut 2022-01-01
 
 (il faut aussi les bougies journalières, voir « Télécharger l'historique »).
 
+## Un robot pour la bourse : près de 40 ans de données, un examen caché
+
+Étude de décembre 2026. Le bot ne connaît que la crypto : un robot ferait-il mieux
+en bourse que « j'achète un fonds et je n'y touche plus » ? Quatre équipes sont
+parties de règles publiées (lues surtout en résumé), en ont assemblé quelques-unes, et ont
+essayé **2 463 réglages** sur les années **d'avant 2013** seulement (surtout 1989 à 2012) ;
+2013-2026 était sous clé. Douze règles ont été figées, réécrites par deux contrôleurs qui
+n'avaient que leur description (aucune décision différente), puis jugées une seule fois.
+Tout est en dollars canadiens, dividendes compris, sans levier ni vente à découvert, 0,10 %
+par ordre (0,25 % pour les secteurs américains), argent en attente à 0 %, avant impôt.
+
+| Examen, janvier 2013 → 21 décembre 2026 | Par an | Perte maximale | Sharpe |
+|---|---:|---:|---:|
+| **Garder le S&P 500** | **+17,3 %** | 27,2 % | **1,04** |
+| **Garder le monde** (45 % États-Unis, 25 % Canada, 25 % reste du monde, 5 % émergents) | +13,5 % | 29,3 % | 0,94 |
+| S&P 500 avec frein (tendance d'un an cassée : on sort) | +13,8 % | 17,6 % | 1,03 |
+| Monde avec frein, seulement après une alerte de récession | +11,3 % | 17,6 % | 0,95 |
+| Monde avec frein | +9,6 % | 15,8 % | 0,95 |
+| Les 4 meilleurs fonds sur 9, chaque mois | +11,0 % | 15,9 % | 0,90 |
+| Plus de fonds en baisse, plus d'argent de côté (PAA) | +7,9 % | 9,1 % | 0,93 |
+| Double momentum (Antonacci), moyenne de 12 durées | +10,0 % | 17,0 % | 0,85 |
+| Trois mélanges inventés pour l'occasion | +9,1 à +10,4 % | 19 à 23 % | 0,81 à 0,90 |
+| Secteurs près de leur plus haut, secteurs calmes, meilleures régions | +8,3 à +9,9 % | 16 à 20 % | 0,68 à 0,85 |
+
+* **Aucune des 12 règles n'est retenue.** Il fallait gagner au moins autant que le fonds
+  monde, perdre un tiers de moins et dépasser de 0,10 le meilleur Sharpe des deux fonds gardés.
+  Deux règles ont la mention « protection » (moins de chutes, moins de gain) : les deux « monde
+  avec frein ». Le S&P 500 avec frein protège aussi et gagne un peu plus que le monde, un cas que
+  nos critères n'avaient pas prévu. Les neuf autres sont rejetées. Avant 2013, les 12 avaient un
+  meilleur Sharpe que garder (0,77 à 1,02 contre 0,53) ; à l'examen, aucune ne dépasse celui du
+  S&P 500 gardé.
+* **Un robot de bourse est un frein, pas un moteur.** Posé sur un fonds, il perd moins au pire,
+  mais gagne moins que ce même fonds : depuis 2013, 13,8 % au lieu de 17,3 % par an pour le
+  S&P 500, 9,6 % au lieu de 13,5 % pour le monde.
+* **Sur 1989-2026 entier, le frein coûte peu et protège beaucoup** : +11,2 % par an et 21 % de
+  perte (25 % avec un jour de revue moyen), contre +11,7 % et 55 % en gardant le S&P 500, et +8,4 % et
+  41 % avec 70 % de S&P 500 et 30 % d'argent. Mais la règle a été choisie sur 1989-2012 : ces
+  années la flattent. Depuis 2013, ce mélange sans robot donnait +12,3 % et 19 %.
+* **Les pertes maximales du tableau sont flatteuses.** La revue de fin février 2020 tombait juste
+  avant le pire du krach. Avec les autres jours de revue, le S&P 500 avec frein perd de 19 à
+  28 % ; neuf jours sur 21, il perd autant que garder. Même chose pour presque toutes les règles :
+  la PAA passe de 9 à 14 %, le monde avec frein de 16 à 25 % (valeurs du milieu).
+* **Attendre les creux rapporte moins.** De 1989 à 2012, chaque dollar versé tous les mois dans le
+  fonds S&P 500 valait 2,09 $ à la fin. En gardant l'argent jusqu'à ce que le fonds soit 5 % sous son
+  plus haut d'un an (vérifié en fin de mois) : 1,87 $. En attendant 10 % : 1,49 $. Le marché monte
+  pendant que l'argent attend.
+* **Autres pistes sans suite** : indice de la peur (VIX), « vendre en mai », fin de mois,
+  veilles de fêtes, nuit contre jour (+9 % par an sans frais, −34 % par an avec), rachat après
+  quelques jours de baisse, signaux « canari » de Keller sans obligations.
+* **Limites** :
+  * des articles sur les résultats d'après 2012 ont été lus : l'examen n'est pas totalement aveugle ;
+  * les données anciennes viennent de fonds communs, et celles des secteurs jusqu'au bout. Les
+    dividendes canadiens manquent avant 1999, ce qui abaisse un peu le fonds monde d'avant 2013 ;
+  * 2013-2026 n'a pas connu de chute aussi longue que 2000-2002 ou 2008 : un frein y est désavantagé.
+    En 2022 (−22 %), il a limité la perte à 14 %, puis raté le rebond : quand le S&P 500 est revenu à
+    son sommet, le frein était encore 9 % plus bas ;
+  * le dollar américain a monté de 2,7 % par an face au nôtre depuis 2013, ce qui peut s'arrêter. En
+    dollars américains, garder le S&P 500 donne +14,1 % par an et 34 % de perte, le frein +9,8 % et 21 % ;
+  * l'argent en attente ne rapporte rien ici. Payé au taux américain à 3 mois, il aurait donné au
+    frein environ 0,4 point de plus par an depuis 2013, sans changer la conclusion ;
+  * cette période a servi : elle ne peut plus départager de nouvelles idées.
+
+### Une petite part de bot à côté d'un fonds monde
+
+Personne ne devrait confier tout son argent au bot. Mais une petite part ? Test écrit d'avance :
+le fonds monde ci-dessus, plus 10 % de bot ou 10 % de crypto gardée, remis à niveau une fois par
+an, en dollars canadiens, frais de Kraken compris. Pour le bot, c'est la médiane de quatre
+réglages voisins (40/15, 55/20, 70/25, 100/50).
+
+| | 2018 → 2026 | Perte max | Sharpe | 2022 → 2026 | Perte max | Sharpe |
+|---|---:|---:|---:|---:|---:|---:|
+| Fonds monde seul | +12,3 %/an | 29,3 % | 0,80 | +12,2 %/an | 18,1 % | 0,88 |
+| + 10 % de bitcoin gardé | **+16,3 %/an** | 30,3 % | 0,93 | **+13,6 %/an** | 21,8 % | 0,89 |
+| + 10 % de bitcoin et d'ether gardés | **+16,5 %/an** | 31,0 % | 0,92 | +12,2 %/an | 22,6 % | 0,80 |
+| + 10 % de bot | +13,8 %/an | **26,6 %** | **0,94** | +12,1 %/an | **16,8 %** | **0,92** |
+
+* **C'est là que le bot est le plus utile** : il bouge presque sans lien avec la bourse
+  (corrélation de 0,06, contre 0,3 pour la crypto gardée). Il ajoute un peu de gain sans ajouter de
+  risque.
+* **Mais il ne passe pas le test fixé d'avance** : il devait aussi battre la même crypto gardée
+  dans chaque période. De 2018 à 2021, et sur le bitcoin seul depuis 2015, garder a fait mieux.
+* **Depuis 2022, il n'a rien rapporté de plus** que le fonds seul.
+* La perte maximale plus petite vient surtout des 10 % de fonds en moins : 10 % laissés en argent
+  auraient fait à peu près pareil. Le choix des moments, lui, bat 98 à 99 % de 2 000 tirages au sort
+  sur toute la période, et 93 % depuis 2022. Attention, le bot a été choisi en regardant ces mêmes
+  années.
+
+Le frein et un simple fonds du monde entier tournent maintenant à côté du bot, en argent
+fictif. C'est surtout un adversaire honnête pour le bot crypto : règles et limites dans
+[essai-papier/BOURSE.md](essai-papier/BOURSE.md).
+
+Pour rejouer le frein, depuis 2013 puis depuis 1989 :
+
+```bash
+python -m tradebot.bourse rejouer
+python -m tradebot.bourse rejouer --debut 1989-04-03
+```
+
 ## Installation
 
 Pour faire tourner le bot en papier sur une machine toujours allumée, suivez
@@ -573,7 +671,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-La dernière commande lance les 608 tests, sans accès réseau (quelques-uns
+La dernière commande lance les 634 tests, sans accès réseau (quelques-uns
 demandent shellcheck, pwsh, dash ou root).
 
 ## Utilisation
@@ -1084,6 +1182,8 @@ tradebot/
   match.py         match en argent fictif : IA, bot et règles simples
   fonds.py         essai en argent fictif : le bot avec des fonds en bourse
   krach.py         essai en argent fictif : acheter les krachs éclairs
+  bourse.py        essai en argent fictif : fonds gardés, et fonds avec un frein
+  suivi.py         page de suivi des essais, pour téléphone (reports/suivi.html)
   universe.py      test sans biais du survivant (univers crypto par année)
   universe_report.py    tableau de bord HTML de ce test
   cli.py           ligne de commande
@@ -1094,12 +1194,12 @@ portefeuille.recommande.yaml   portefeuille de l'étude « Combien de cryptos ? 
 essai-papier/      essai en argent fictif, un passage par jour dans le cloud
                    (passage.sh), avec son état enregistré dans git, le
                    match contre une IA qui lit les nouvelles (MATCH.md) et
-                   les essais des fonds en bourse (FONDS.md) et des krachs
-                   éclairs (KRACH.md)
+                   les essais des fonds en bourse (FONDS.md), des krachs
+                   éclairs (KRACH.md) et de la bourse (BOURSE.md)
 DEMARRAGE.md       démarrer en papier en 15 minutes (guide court)
 deploy/            installateurs (installer.sh, installer.ps1) et lancement
                    automatique : cron, systemd, launchd, Windows
-tests/             608 tests (pytest), dont la plateforme virtuelle
+tests/             634 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir
