@@ -1178,7 +1178,7 @@ Le bot passe par ccxt, mais une plateforme ne convient vraiment que si son
 | Plateforme | Stop posé chez la plateforme | Remarques |
 |---|---|---|
 | **Kraken** | **oui** : ordre « stop-loss » natif, déplacé sur place (remplacé si la modification est refusée) | parcours complet testé sur une plateforme simulée ; lecture des prix vérifiée sur la vraie API, ordres réels jamais essayés. Au Canada, Payward Canada (Kraken) est inscrite comme courtier restreint auprès des ACVM, Québec compris : vérifiez sur leur registre. Sa décision d'origine, du 1er avril 2025, vaut deux ans, donc jusque vers le 1er avril 2027 ; elle a été modifiée le 18 août 2026, et la nouvelle date de fin n'a pas pu être lue |
-| NDAX (Canada) | non avec le bot actuel (ccxt attend un autre paramètre) : stop vérifié à chaque bougie | frais fixes de 0,20 %, mais environ 0,42 % par ordre avec l'écart de prix (voir la mesure plus bas). Jamais essayé avec le bot, dont la configuration ne lit pas encore l'identifiant de compte exigé par NDAX. Son contrat demande, pour l'accès par API, une formation, un questionnaire réussi et une attestation chaque année. Le texte de son autorisation annonce une fin au 19 décembre 2026 et aucune prolongation n'a été trouvée : à vérifier auprès de l'AMF avant tout dépôt |
+| NDAX (Canada) | non avec le bot actuel (ccxt attend un autre paramètre) : stop vérifié à chaque bougie | frais fixes de 0,20 %, mais environ 0,42 % par ordre avec l'écart de prix (voir la mesure plus bas). Jamais essayé avec le bot, dont la configuration ne lit pas encore l'identifiant de compte exigé par NDAX. Son contrat demande, pour l'accès par API, une formation, un questionnaire réussi et une attestation chaque année. NDAX est courtier en placement depuis le 19 décembre 2024. Une partie de ses dispenses s'arrêtait au 19 décembre 2026 ; l'autorité de l'Ontario liste une décision modifiée le 18 août 2026, dont le texte n'a pas pu être lu (sa nouvelle date de fin est donc inconnue) : à vérifier auprès de l'AMF avant tout dépôt |
 | Coinbase Advanced | non : seulement des stops à cours limité, qui peuvent ne pas s'exécuter si le cours saute ; stop vérifié à chaque bougie | ordres au marché pris en charge |
 | Autres plateformes ccxt | non testé : stop vérifié à chaque bougie | `exchange_stops: on` force le stop chez la plateforme, à vos risques |
 
@@ -1190,6 +1190,13 @@ la plateforme ou 10 000 $ US échangés en 30 jours. Laisser autant d'argent à 
 non prouvé, sur une plateforme que le FCPI ne couvre pas, n'est pas une bonne raison
 de payer moins de frais. Les backtests de ce dépôt comptent
 0,80 % plus 0,05 % de glissement pour la crypto.
+
+**Les abonnements « zéro frais » ne servent pas au bot.** D'après leurs pages d'aide (extraits lus par un
+moteur de recherche le 23 décembre 2026), Kraken+ (4,99 $ par mois, jusqu'à 10 000 $ d'échanges par mois) et
+Coinbase One excluent les ordres passés sur Kraken Pro, par l'API ou sur Coinbase Advanced, donc ceux d'un robot. Pour
+quelqu'un qui achète à la main, un écart de prix non annoncé s'ajoute. Même sans cet écart, Kraken+
+ne coûte moins cher que Kraken Pro qu'à partir d'environ 625 $ d'achats par mois au marché, ou 1 250 $ avec
+un ordre qui attend dans le carnet.
 
 **NDAX mesuré sur ses propres données** (carnet lu 21 fois en dix minutes le
 22 décembre 2026, et cours à la minute du 27 octobre au 22 décembre) :
