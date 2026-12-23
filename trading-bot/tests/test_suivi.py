@@ -33,7 +33,7 @@ def test_the_page_shows_each_account_and_says_what_has_not_started(folder):
     assert "Le bot attend, tout en argent" in text and "Relevé du 5 janvier 2027" in text
     assert "acheté le premier jour, plus touché −12,0 % 880,00 $ Pire baisse : 20,0 %" in text
     assert "décide chaque soir 0,0 % 1 000,00 $" in text  # pas de « +0,0 % »
-    assert text.count("pas encore commencé") == 6  # krachs, fonds, et les quatre comptes en bourse
+    assert text.count("pas encore commencé") == 7  # krachs, fonds, et les cinq comptes en bourse
     assert "Aucun achat pour l'instant" in text
 
 
@@ -67,6 +67,14 @@ def test_news_text_stays_text_and_only_web_links_are_kept(folder):
     assert "<script>alert" not in page and "javascript:" not in page
     assert "25 % en bitcoin, 0 % en ether" in plain(page) and ">exemple.org</a>" in page
     assert "a'b" not in page  # l'apostrophe ne ferme pas l'attribut
+
+
+def test_the_blend_follows_both_accounts_from_the_same_day():
+    days = pd.to_datetime(["2027-01-04", "2027-01-05", "2027-01-06"])
+    world = pd.Series([1000.0, 1100.0, 1050.0], days)
+    bot = pd.Series([800.0, 1600.0], pd.to_datetime(["2027-01-03", "2027-01-05"]))  # déjà à −20 % ce jour-là
+    assert suivi.blend(world, bot).tolist() == pytest.approx([1000.0, 1190.0, 1145.0])
+    assert suivi.blend(world, pd.Series(dtype=float)).empty
 
 
 def test_next_dates_drop_those_already_past():

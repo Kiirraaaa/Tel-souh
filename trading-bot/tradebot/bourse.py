@@ -49,6 +49,8 @@ ORDER_FIELDS = ["seance", "compte", "fonds", "sens", "montant", "cout", "raison"
 ACCOUNT_FIELDS = ["seance", *NAMES, "part_frein"]
 BTC_TARGET = 2.0        # le bitcoin a doublé depuis l'achat : la moitié est vendue, une seule fois
 
+MEMORY = 10             # derniers cours comptés, relus chaque soir : Yahoo les corrige parfois en retard
+
 # Cours de clôture d'un symbole Yahoo depuis une date, dividendes compris.
 Closes = Callable[[str, str], pd.Series]
 
@@ -107,6 +109,17 @@ def last_session_of_month(day: pd.Timestamp) -> bool:
     return not any(fonds.is_open(d) for d in pd.date_range(day + DAY, end))
 
 
+def last_closed(now: datetime) -> pd.Timestamp:
+    """La dernière séance de Toronto déjà fermée (16 h) à l'heure `now`."""
+    local = pd.Timestamp(now).tz_convert(fonds.CITY)
+    day = pd.Timestamp(local.date(), tz="UTC")
+    if local.hour < 16:
+        day -= DAY
+    while not fonds.is_open(day):
+        day -= DAY
+    return day
+
+
 def next_review(day: pd.Timestamp) -> pd.Timestamp:
     """La prochaine dernière séance d'un mois, après `day`."""
     while True:
@@ -119,13 +132,13 @@ def next_review(day: pd.Timestamp) -> pd.Timestamp:
 # Les comptes
 # --------------------------------------------------------------------------- #
 
-def new_state(seen: pd.Timestamp, share: float) -> dict[str, Any]:
+def new_state(seen: pd.Timestamp, share: float, written: str) -> dict[str, Any]:
     """Tout est en argent ; les premiers achats attendent la séance suivante."""
     targets = {"monde": {"XEQT": 1.0}, "monde_btc": {"XEQT": 0.95, "FBTC": 0.05}, "sp500": {"VFV": 1.0},
                "frein": {"VFV": share}}
     return {"debut": None, "seance": f"{seen:%Y-%m-%d}", "frein": share, "btc_x": None,
             "comptes": {a: {"argent": CAPITAL, "fonds": {}} for a in NAMES},
-            "ordres": {a: {"cibles": t, "apres": f"{seen:%Y-%m-%d}", "raison": "départ"} for a, t in targets.items()}}
+            "ordres": {a: {"cibles": t, "apres": written, "raison": "départ"} for a, t in targets.items()}}
 
 
 def worth(account: dict[str, Any]) -> float:
@@ -143,15 +156,17 @@ def rebalance(account: dict[str, Any], targets: dict[str, float], cost: float = 
             for f, m in sorted(moves.items()) if abs(m) > 0.005]
 
 
-def play_session(state: dict[str, Any], day: pd.Timestamp, moves: dict[str, float]) -> list[dict[str, Any]]:
-    """La séance `day` : les fonds bougent, puis les ordres écrits avant elle passent à la clôture."""
+def play_session(state: dict[str, Any], day: pd.Timestamp, moves: dict[str, float],
+                 quoted: set[str]) -> list[dict[str, Any]]:
+    """La séance `day` : les fonds bougent, puis les ordres écrits avant elle passent à la clôture.
+    Un fonds sans cours ce jour-là (absent de `quoted`) ne s'échange pas : son ordre attend."""
     for account in state["comptes"].values():
         account["fonds"] = {f: v * moves[f] for f, v in account["fonds"].items()}
     if state["btc_x"] is not None:
         state["btc_x"] *= moves["FBTC"]
     done = []
     for name, order in list(state["ordres"].items()):
-        if day <= pd.Timestamp(order["apres"], tz="UTC"):
+        if day <= pd.Timestamp(order["apres"], tz="UTC") or not set(order["cibles"] or ("XEQT", "FBTC")) <= quoted:
             continue
         targets = order["cibles"]
         if targets is None:                    # vendre la moitié du bitcoin, au poids du jour
@@ -160,12 +175,39 @@ def play_session(state: dict[str, Any], day: pd.Timestamp, moves: dict[str, floa
             targets = {"XEQT": 1 - half, "FBTC": half}
         elif name == "monde_btc":
             state["btc_x"] = 1.0
+        state["comptes"][name]["depuis"] = f"{day:%Y-%m-%d}"
         done += [{"seance": f"{day:%Y-%m-%d}", "compte": name, **t, "raison": order["raison"]}
                  for t in rebalance(state["comptes"][name], targets)]
         del state["ordres"][name]
     state["debut"] = state["debut"] or f"{day:%Y-%m-%d}"
     state["seance"] = f"{day:%Y-%m-%d}"
     return done
+
+
+def counted(series: pd.Series, last: pd.Timestamp) -> dict[str, float]:
+    """Les derniers cours déjà comptés, gardés pour vérifier Yahoo au passage suivant."""
+    return {f"{d:%Y-%m-%d}": float(v) for d, v in series[:last].iloc[-MEMORY:].items()}
+
+
+def repair(state: dict[str, Any], prices: dict[str, pd.Series]) -> list[str]:
+    """Yahoo inscrit parfois un dividende, ou corrige un cours, un soir trop tard.
+    La hausse déjà comptée est alors remplacée par celle que Yahoo donne maintenant."""
+    notes = []
+    for f, old in state["cours"].items():
+        last, now = max(old), prices[f]
+        for name, account in state["comptes"].items():
+            since = max(min(old), account.get("depuis", ""))        # rien à corriger avant l'achat
+            known = [d for d in sorted(old) if d >= since and pd.Timestamp(d, tz="UTC") in now.index]
+            if f not in account["fonds"] or not known:
+                continue
+            factor = (now[pd.Timestamp(last, tz="UTC")] / now[pd.Timestamp(known[0], tz="UTC")]) / (old[last] / old[known[0]])
+            if abs(factor - 1) > 0.0002:
+                account["fonds"][f] *= factor
+                if f == "FBTC" and state["btc_x"] is not None:
+                    state["btc_x"] *= factor
+                notes.append(f"{NAMES[name]} : {f} corrigé de {fmt.pct(factor - 1, 2)} "
+                             "(dividende ou cours arrivé en retard chez Yahoo)")
+    return notes
 
 
 def account_row(state: dict[str, Any], day: pd.Timestamp) -> dict[str, Any]:
@@ -181,31 +223,55 @@ def evening(book: Book, closes: Closes, now: datetime) -> list[str]:
     # Seules les séances que les trois fonds connaissent déjà ; un cours manquant au milieu vaut celui de la veille.
     seen = min(s.index[-1] for s in prices.values())
     table = pd.DataFrame(prices)[:seen].ffill()
+    closed = last_closed(now)
+    # Un ordre écrit ce soir passe après cette séance : la dernière déjà fermée, même si Yahoo est en retard.
+    written = f"{max(closed, *(s.index[-1] for s in prices.values())):%Y-%m-%d}"
+    late = [f for f, s in prices.items() if sum(fonds.is_open(d) for d in pd.date_range(s.index[-1] + DAY, closed)) > 2]
+    if late:
+        raise fonds.FundError(f"plus de cours de {', '.join(late)} chez Yahoo depuis plus de deux séances : "
+                              "l'essai n'avance plus.")
     state, orders, accounts, notes = book.load(), [], [], []
     if state is None:
-        state = new_state(seen, brake_on(index, rates, month_ends(index)[-1]))
+        decided = seen if last_session_of_month(seen) else month_ends(index[:seen])[-1]
+        if index.index[-1] < decided:
+            raise fonds.FundError(f"S&P 500 du {fmt.date(decided)} pas encore là : le départ attend le prochain passage.")
+        state = new_state(seen, brake_on(index, rates, decided), written)
+        state["cours"] = {f: counted(s, seen) for f, s in prices.items()}
         book.save(state, [], [])
         return ["Départ : les premiers achats passent à la prochaine séance.", *advice(state, seen)]
     last = pd.Timestamp(state["seance"], tz="UTC")
-    if last not in table.index:
-        raise fonds.FundError(f"la séance du {fmt.date(last)} manque chez Yahoo : relancez plus tard.")
+    gone = [f for f, known in state["cours"].items() if pd.Timestamp(max(known), tz="UTC") not in prices[f].index]
+    if gone or last not in table.index:
+        raise fonds.FundError(f"un cours déjà compté a disparu chez Yahoo ({', '.join(gone or FUNDS)}, "
+                              f"séance du {fmt.date(last)}) : relancez plus tard.")
+
+    def review(when: pd.Timestamp) -> None:
+        share = brake_on(index, rates, when)
+        if share != state["frein"]:
+            state["ordres"]["frein"] = {"cibles": {"VFV": share}, "apres": written,
+                                        "raison": f"frein à {fmt.pct(share, 0, signed=False)}"}
+            state["frein"] = share
+
+    if table.index[-1] > last:
+        notes += repair(state, prices)
     for day in table.index[table.index > last]:
-        if last_session_of_month(day) and index.index[-1] < day:
+        new_york_closed = day.weekday() == 0 and (day.month, day.day) == (5, 31)   # Memorial Day : 2027, 2032
+        if last_session_of_month(day) and index.index[-1] < day and not new_york_closed:
             notes.append(f"S&P 500 du {fmt.date(day)} pas encore là : la revue du mois attend le prochain passage.")
             break
-        orders += play_session(state, day, (table.loc[day] / table.loc[last]).to_dict())
+        if day.month != last.month and not last_session_of_month(last):   # la dernière séance prévue n'a pas eu lieu
+            review(last + pd.offsets.MonthEnd(0))
+        orders += play_session(state, day, (table.loc[day] / table.loc[last]).to_dict(),
+                               {f for f, s in prices.items() if day in s.index})
         if state["btc_x"] is not None and state["btc_x"] > BTC_TARGET - 1e-9:
-            state["ordres"]["monde_btc"] = {"cibles": None, "apres": f"{seen:%Y-%m-%d}", "raison": "bitcoin doublé"}
+            state["ordres"]["monde_btc"] = {"cibles": None, "apres": written, "raison": "bitcoin doublé"}
             state["btc_x"] = None
         if last_session_of_month(day):
-            share = brake_on(index, rates, day)
-            if share != state["frein"]:
-                state["ordres"]["frein"] = {"cibles": {"VFV": share}, "apres": f"{seen:%Y-%m-%d}",
-                                            "raison": f"frein à {fmt.pct(share, 0, signed=False)}"}
-                state["frein"] = share
+            review(day)
         accounts.append(account_row(state, day))
         last = day
     if accounts:
+        state["cours"] = {f: counted(s, last) for f, s in prices.items()}
         book.save(state, orders, accounts)
     return [*[order_line(o) for o in orders], *notes, *advice(state, last)]
 
@@ -247,7 +313,8 @@ def report(book: Book, crypto: Path) -> list[str]:
     known = [d for d in sorted(days) if d <= last]
     base = [d for d in known if d <= first]
     if base:
-        lines.append(f"• Pour comparer, le bot crypto : {fmt.pct(days[known[-1]] / days[base[-1]] - 1)} (en $ US)")
+        lines.append(f"• Pour comparer, le bot crypto : {fmt.pct(days[known[-1]] / days[base[-1]] - 1)} "
+                     f"du {fmt.date(base[-1])} au {fmt.date(known[-1])} (en $ US)")
     return lines
 
 

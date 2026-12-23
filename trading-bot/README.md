@@ -639,6 +639,42 @@ réglages voisins (40/15, 55/20, 70/25, 100/50).
   sur toute la période, et 93 % depuis 2022. Attention, le bot a été choisi en regardant ces mêmes
   années.
 
+**Et si le bot s'occupait aussi de l'or ?** Mêmes réglages, sans rien changer, sur l'or, l'argent
+(le métal), les matières premières et les mines d'or, 0,15 % par ordre. **Rejeté** :
+
+* de 2005 à 2017, le bot sur l'or a fait +1,3 % par an, contre +8,9 % en le gardant ; de 2018 à 2026,
+  +7,6 % contre +11,8 %. Sur l'argent et les mines d'or, il a perdu avant 2018 ;
+* un panier moitié crypto, moitié métaux est plus calme (perte maximale 12,5 % au lieu de 24,9 %), mais il
+  gagne moins (+21 % par an au lieu de +28 % de 2018 à 2026), et garder les métaux fait aussi bien que de
+  les confier au bot ;
+* c'est aussi un avertissement : la règle du bot n'est pas une recette universelle. Elle a marché
+  sur la crypto, qui a eu d'immenses hausses.
+
+### Acheter du bitcoin chaque mois : à date fixe, ou dans les creux ?
+
+100 $ par mois pendant un an, puis on attend : que vaut chaque dollar versé trois ans après le
+premier achat ? 99 dates de départ, d'octobre 2015 à décembre 2023, en dollars canadiens, 0,30 %
+de frais, règles écrites avant le calcul. L'argent en attente compte dans le résultat.
+
+| Règle | Au milieu | Pire cas | Bat « tout de suite » |
+|---|---:|---:|---:|
+| **Tout de suite, à date fixe** | **3,25 $** | 1,01 $ | |
+| Seulement au-dessus de la moyenne de 200 jours | 3,00 $ | 0,97 $ | 23 % des départs |
+| Tout de suite, moitié vendue au double | 2,58 $ | 1,01 $ | 15 % |
+| Double sous la moyenne de 200 jours, moitié au-dessus | 2,45 $ | 0,93 $ | 30 % |
+| Tout de suite, mais le bot décide quand sortir et rentrer | 2,41 $ | **1,17 $** | 41 % |
+| Seulement 50 % sous le record | 1,95 $ | 0,52 $ | 39 % |
+| Seulement sous la moyenne de 200 jours | 1,73 $ | 0,52 $ | 35 % |
+| Seulement 30 % sous le plus haut d'un an | 1,51 $ | 0,40 $ | 29 % |
+
+* **Aucune règle ne bat l'achat à date fixe**, ni sur un an ni sur trois ans de versements. Qui attend
+  un creux rate le départ des hausses.
+* **Vendre la moitié au double coûte du gain** (2,58 $ au lieu de 3,25 $) : c'est une règle de prudence,
+  pas un moyen de gagner plus.
+* **Limite importante** : le bitcoin a été multiplié par plus de cent sur ces années. Dans un marché qui
+  stagne ou baisse longtemps, attendre ferait moins mal. Et ces 99 départs se chevauchent : ils ne
+  valent que trois ou quatre périodes vraiment différentes.
+
 Le frein et un simple fonds du monde entier tournent maintenant à côté du bot, en argent
 fictif. C'est surtout un adversaire honnête pour le bot crypto : règles et limites dans
 [essai-papier/BOURSE.md](essai-papier/BOURSE.md).
@@ -671,7 +707,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-La dernière commande lance les 634 tests, sans accès réseau (quelques-uns
+La dernière commande lance les 655 tests, sans accès réseau (quelques-uns
 demandent shellcheck, pwsh, dash ou root).
 
 ## Utilisation
@@ -1199,7 +1235,7 @@ essai-papier/      essai en argent fictif, un passage par jour dans le cloud
 DEMARRAGE.md       démarrer en papier en 15 minutes (guide court)
 deploy/            installateurs (installer.sh, installer.ps1) et lancement
                    automatique : cron, systemd, launchd, Windows
-tests/             634 tests (pytest), dont la plateforme virtuelle
+tests/             655 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir

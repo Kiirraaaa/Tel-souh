@@ -33,6 +33,11 @@ Chacun part avec 1 000 $ CA fictifs, le même jour.
 | S&P 500 gardé | achète VFV et n'y touche plus |
 | S&P 500 avec frein | VFV, tout, à moitié ou pas du tout |
 
+La page de suivi calcule aussi **« 90 % monde + 10 % de bot »** : 900 $ dans le premier compte et
+100 $ dans la version Toronto du bot ([FONDS.md](FONDS.md)), le même jour, puis plus rien n'est
+déplacé. C'est l'usage du bot qui a le mieux marché sur le passé (voir le README). Le bot y compte
+pour son gain en %, sans l'effet du dollar canadien.
+
 **Le frein** est revu une fois par mois, à la dernière séance :
 
 * une moitié est investie si le S&P 500 (dividendes compris, en dollars américains) a
@@ -47,7 +52,9 @@ différence avec l'étude : à moitié investi, le compte n'est pas remis à 50 
 par ordre. Après une soirée manquée, les séances sont rattrapées, mais un ordre n'utilise
 jamais un prix déjà connu quand il est écrit. Si le S&P 500 du dernier jour du mois n'est
 pas encore publié, la revue attend le passage suivant. Les cours viennent de Yahoo
-Finance, dividendes compris.
+Finance, dividendes compris. S'il corrige un cours ou inscrit un dividende dans les dix séances
+qui suivent, les comptes sont corrigés au passage suivant, et c'est écrit. S'il n'a plus de cours
+d'un fonds depuis plus de deux séances, le passage le signale comme une panne.
 
 ## Sur le passé
 
@@ -90,6 +97,8 @@ milieu.)
   mélange 70 % S&P 500, 30 % argent, remis à niveau chaque fin d'année. Sur le passé, il aurait
   réussi une fois sur quatre (2000-2013, mais pas 1990, 2020 ni 2022). L'attente peut être longue :
   treize ans après 2000. Avant cela, rien à conclure.
+* **90 % monde + 10 % de bot** : utile si, en décembre 2029, il a gagné au moins autant que « Monde
+  gardé » avec une pire baisse plus petite. Même alors, trois ans ne prouvent pas grand-chose.
 * **Attente honnête** : en année normale, le frein finit égal ou derrière.
 
 ## Avant tout argent réel

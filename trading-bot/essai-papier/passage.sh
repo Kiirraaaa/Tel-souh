@@ -26,9 +26,10 @@ echo "--- Fonds en bourse"
 .venv/bin/python -m tradebot.fonds bilan
 echo "--- Bourse"
 .venv/bin/python -m tradebot.bourse jour || code=$?
-.venv/bin/python -m tradebot.bourse bilan
 echo "--- Match"
 .venv/bin/python -m tradebot.match jour || code=$?
+echo "--- Bourse, à côté du bot crypto"   # après le match, qui écrit la ligne du bot de ce soir
+.venv/bin/python -m tradebot.bourse bilan
 
 enregistrer "Essai papier : passage du $(date -u +%F)"
 .venv/bin/python -m tradebot.suivi || true   # la page de suivi n'est qu'un affichage

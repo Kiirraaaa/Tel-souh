@@ -53,6 +53,7 @@ STOCKS = (
     Account("monde_btc", "Monde + 5 % de bitcoin", "XEQT et un peu de FBTC", "bourse/comptes.csv", "monde_btc"),
     Account("sp500", "Garder le S&P 500", "VFV, plus touché", "bourse/comptes.csv", "sp500"),
     Account("frein", "S&P 500 avec frein", "sort quand la tendance d'un an casse", "bourse/comptes.csv", "frein"),
+    Account("melange", "90 % monde + 10 % de bot", "calculé : une petite part de bot à côté du fonds", "", ""),
 )
 
 
@@ -81,6 +82,16 @@ def curve(folder: Path, account: Account) -> pd.Series:
     points = {pd.Timestamp((r.get("bougie") or r["seance"])[:10]): float(r[account.column])
               for r in rows if r.get(account.column)}
     return pd.Series(points, dtype=float).sort_index()
+
+
+def blend(world: pd.Series, bot: pd.Series, share: float = 0.10) -> pd.Series:
+    """900 $ dans le fonds monde et 100 $ dans le bot version Toronto, le même
+    jour, puis plus rien n'est déplacé (BOURSE.md). Le bot compte pour son
+    gain en %, sans l'effet du dollar canadien."""
+    known = bot.reindex(bot.index.union(world.index)).ffill().reindex(world.index).dropna()
+    if known.empty:
+        return pd.Series(dtype=float)
+    return (1 - share) * world[known.index] + share * START * known / known.iloc[0]
 
 
 def worst_fall(values: pd.Series) -> float:
@@ -170,7 +181,8 @@ def next_dates(today: pd.Timestamp) -> list[tuple[pd.Timestamp, str]]:
 
 
 def render(folder: Path) -> str:
-    curves = {a.key: curve(folder, a) for a in CRYPTO + STOCKS}
+    curves = {a.key: curve(folder, a) for a in CRYPTO + STOCKS if a.file}
+    curves["melange"] = blend(curves["monde"], curves["fonds"])
     bot = curves["bot"]
     if bot.empty:
         raise ValueError(f"aucun relevé du bot dans {folder}")
