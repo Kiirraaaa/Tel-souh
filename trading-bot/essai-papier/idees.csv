@@ -23,3 +23,5 @@ rejet,Le bot sur l'or et les matières premières,"Garder l'or rapportait plus :
 rejet,Un robot pour choisir des fonds en bourse,"2 463 réglages, 12 règles jugées sur 2013 à 2026 : aucune ne bat le S&P 500 simplement gardé."
 rejet,Les monnaies (forex),"Deux robots seulement passaient la sélection : un a perdu, l'autre a gagné 2,5 % par an."
 rejet,Les ordres qui attendent leur prix,"Moins de frais, mais un gain trop petit, qui disparaît si le prix file un peu."
+rejet,Choisir le meilleur jour ou la meilleure heure pour acheter,"203 essais sur la crypto et la bourse : rien de solide. Acheter dès que l'argent est là."
+rejet,Faire décider le bot à plusieurs heures,"Rejoué aux 24 heures du jour, il gagne de 4,6 à 10,3 % par an. Partager l'argent entre plusieurs heures n'apporte rien."

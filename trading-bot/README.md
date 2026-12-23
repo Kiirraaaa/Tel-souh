@@ -474,7 +474,15 @@ plus que le bot, mais surtout grâce à la hausse exceptionnelle de l'or.
 | 0,25 % | +10,5 % | 19,2 % | 0,57 |
 | Aucun frais | +11,9 % | 18,0 % | 0,63 |
 
-Deux façons d'y arriver au Canada :
+**L'heure de décision compte peu, et la découper ne sert à rien.** Le bot décide à minuit UTC. Rejoué
+aux 24 heures possibles depuis 2022, il gagne de 4,6 à 10,3 % par an (milieu 7,4 %) : minuit est 13e
+sur 24, donc pas un coup de chance pour le gain. En revanche la perte maximale annoncée est un peu
+flatteuse : 21,9 % à minuit, mais 20,5 à 27,3 % selon l'heure, 23,9 % au milieu. Partager l'argent
+entre 2, 4 ou 24 heures n'a pas passé la règle fixée d'avance (1 point de perte en moins et 0,05 de Sharpe en
+plus sur les deux périodes) : aucun des 6 découpages en quatre ne la passe. La meilleure heure n'est pas choisie : ce
+serait choisir le hasard.
+
+Deux façons de payer moins au Canada :
 
 * **Un fonds coté à Toronto**, sans commission, que l'on peut placer dans un
   CELI : environ 3 points par an de mieux que Kraken en moyenne (entre 1 et 6 dans
@@ -725,6 +733,12 @@ de frais, règles écrites avant le calcul. L'argent en attente compte dans le r
 * **Limite importante** : le bitcoin a été multiplié par plus de cent sur ces années. Dans un marché qui
   stagne ou baisse longtemps, le résultat pourrait changer : ces années n'en contiennent pas. Et ces 99 départs se chevauchent : ils ne
   valent que trois ou quatre périodes vraiment différentes.
+* **Le jour et l'heure n'ont pas d'importance.** 203 essais (jour du mois, jour de la semaine, heure ;
+  bitcoin, ether, S&P 500 depuis 1988, monde depuis 1972), règle écrite avant : avantage d'au moins
+  0,10 %, solide, et présent dans les deux moitiés. Rien en crypto. Un seul cas en bourse : la 20e séance
+  du mois coûte 0,36 % de plus que la moyenne du mois, soit à peu près ce que le marché monte en
+  deux semaines. Donc acheter dès que l'argent est là. Chaque semaine ou toutes les quatre semaines : moins de
+  2 % d'écart sur la valeur finale.
 
 ## Installation
 
@@ -747,7 +761,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-La dernière commande lance les 657 tests, sans accès réseau (quelques-uns
+La dernière commande lance les 665 tests, sans accès réseau (quelques-uns
 demandent shellcheck, pwsh, dash ou root).
 
 ## Utilisation
@@ -1273,10 +1287,12 @@ essai-papier/      essai en argent fictif, un passage par jour dans le cloud
                    les essais des fonds en bourse (FONDS.md), des krachs
                    éclairs (KRACH.md) et de la bourse (BOURSE.md) ;
                    idees.csv : toutes les idées testées et leur verdict
+                   limites.csv : ce qui est normal pour le bot sur 1 mois à 1 an
+                   (recalculé par : python -m tradebot.suivi --limites data)
 DEMARRAGE.md       démarrer en papier en 15 minutes (guide court)
 deploy/            installateurs (installer.sh, installer.ps1) et lancement
                    automatique : cron, systemd, launchd, Windows
-tests/             657 tests (pytest), dont la plateforme virtuelle
+tests/             665 tests (pytest), dont la plateforme virtuelle
 ```
 
 Ajouter une stratégie : créer une classe héritant de `Strategy` (voir

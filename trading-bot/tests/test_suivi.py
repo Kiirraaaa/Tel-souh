@@ -103,6 +103,40 @@ def test_the_real_list_of_ideas_is_readable():
     assert "idées déjà testées" in suivi.ideas(suivi.ROOT / "essai-papier")
 
 
+LIMITS = "jours,nom,bas,haut,perte,rien\n30,1 mois,-0.08,0.15,0.339,0.433\n365,1 an,-0.11,0.48,0.38,0.001\n"
+
+
+@pytest.mark.parametrize("days, value, verdict", [
+    (1, 700, "Trop tôt pour juger"),
+    (30, 930, "dans ses limites habituelles"),
+    (30, 910, "plus bas que d'habitude"),
+    (31, 910, "dans ses limites habituelles"),      # au-delà d'un mois : les limites de la durée suivante
+    (365, 1490, "plus haut que d'habitude"),
+    (366, 1490, "Plus d'un an a passé"),
+])
+def test_the_page_says_whether_the_bot_is_in_its_usual_range(folder, days, value, verdict):
+    write(folder / "limites.csv", LIMITS)
+    start = pd.Timestamp("2027-01-04")
+    text = plain(suivi.expectations(folder, pd.Series([1000.0, value], [start, start + pd.Timedelta(days=days)])))
+    assert verdict in text and "En 1 mois En perte 34 % du temps, sans rien faire 43 % −8 % à +15 %" in text
+    assert "En 1 an En perte 38 % du temps −11 %" in text      # « sans rien faire 0 % » n'est pas écrit
+    assert suivi.expectations(folder / "vide", pd.Series([1000.0], [start])) == ""
+
+
+def test_usual_range_counts_losses_and_idle_periods():
+    days = pd.date_range("2022-01-01", periods=61, freq="D", tz="UTC")
+    rows = suivi.usual(pd.Series([1000.0] * 31 + [990.0] * 30, days))
+    assert [r["nom"] for r in rows] == ["1 mois", "3 mois", "6 mois", "1 an"]
+    assert rows[0]["bas"] == rows[0]["haut"] == -0.01       # une seule période sur 31 sans perte
+    assert rows[0]["perte"] == round(30 / 31, 3) and rows[0]["rien"] == round(1 / 31, 3)
+
+
+def test_the_real_limits_are_readable():
+    rows = suivi.read_rows(suivi.ROOT / "essai-papier" / "limites.csv")
+    assert [int(r["jours"]) for r in rows] == [d for d, _ in suivi.SPANS]
+    assert all(float(r["bas"]) < 0 < float(r["haut"]) for r in rows)
+
+
 def test_a_damaged_file_stops_the_page(folder, capsys):
     out = folder / "suivi.html"
     assert suivi.main(["--dossier", str(folder), "--sortie", str(out)]) == 0 and out.exists()

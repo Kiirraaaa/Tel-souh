@@ -1,6 +1,8 @@
 """Page de suivi des essais en argent fictif, faite pour un téléphone.
 
-    python -m tradebot.suivi            écrit reports/suivi.html
+    python -m tradebot.suivi                 écrit reports/suivi.html
+    python -m tradebot.suivi --limites data  recalcule essai-papier/limites.csv sur
+                                             le passé (bougies journalières en CSV)
 
 Lit seulement les fichiers de essai-papier/ : aucun accès à Internet, aucun
 ordre, rien n'est modifié dans les essais. Un essai pas encore commencé est
@@ -208,6 +210,63 @@ def ideas(folder: Path) -> str:
             f"Le passé ne garantit pas la suite.</p>{out}</section>")
 
 
+SPANS = ((30, "1 mois"), (91, "3 mois"), (182, "6 mois"), (365, "1 an"))
+SINCE = "2022-01-01"        # la période de jugement du README
+
+
+def usual(equity: pd.Series) -> list[dict[str, Any]]:
+    """Gain du bot sur toutes les périodes de 1 mois à 1 an : limites habituelles
+    (9 périodes sur 10), et part des périodes en perte ou sans rien faire."""
+    out = []
+    for days, name in SPANS:
+        gain = (equity.shift(-days) / equity - 1).dropna()
+        out.append({"jours": days, "nom": name, "bas": round(gain.quantile(.05), 4), "haut": round(gain.quantile(.95), 4),
+                    "perte": round((gain < -5e-5).mean(), 3), "rien": round((gain.abs() <= 5e-5).mean(), 3)})
+    return out
+
+
+def past_equity(folder: Path, data: Path) -> pd.Series:
+    """Le bot de l'essai (bitcoin et ether, mêmes réglages et mêmes frais) rejoué depuis SINCE."""
+    from . import fonds
+    from .backtest import run_backtest
+    from .data import load_csv
+    from .portfolio import load_portfolio
+    parts = [run_backtest(load_csv(data / f"{coin.upper()}USDT-1d.csv"), fonds.make_strategy(bot), bot.costs, bot.risk, bot.capital,
+                          start_at=pd.Timestamp(SINCE, tz="UTC")).active_equity
+             for coin, bot in fonds.settings(load_portfolio(folder / "essai.yaml")).items()]
+    return sum(parts[1:], parts[0]).dropna()
+
+
+def expectations(folder: Path, bot: pd.Series) -> str:
+    """Ce qui est normal pour le bot, et où il en est (essai-papier/limites.csv)."""
+    rows = read_rows(folder / "limites.csv")
+    if not rows:
+        return ""
+    days, gain = (bot.index[-1] - bot.index[0]).days, float(bot.iloc[-1]) / START - 1
+    row = next((r for r in rows if int(r["jours"]) >= days), None)
+    if days < 30:
+        verdict = "Trop tôt pour juger : reviens voir après un mois."
+    elif row is None:
+        verdict = "Plus d'un an a passé : c'est le jugement du match qui compte maintenant."
+    elif gain < float(row["bas"]):
+        verdict = "C'est plus bas que d'habitude. Un mauvais moment est possible, mais il faut regarder de près."
+    elif gain > float(row["haut"]):
+        verdict = "C'est plus haut que d'habitude. Ne compte pas sur la même chose pour la suite."
+    else:
+        verdict = "C'est dans ses limites habituelles."
+    items = "".join(
+        f"<li><div class='who'><b>En {esc(r['nom'])}</b><span>{tight(notes(r))}</span></div>"
+        f"<div class='val'><b>{fmt.pct(float(r['bas']), 0)} à {fmt.pct(float(r['haut']), 0)}</b></div></li>" for r in rows)
+    return (f"<section><h2>Ce qui est normal pour le bot</h2><p class='unit'>Ses résultats sur le passé, de 2022 à 2026, frais "
+            f"compris : 9 fois sur 10, il était entre ces deux chiffres. Sur un an, cela ne fait que cinq années à comparer.</p><ul class='accounts'>{items}</ul>"
+            f"<p><b>Aujourd'hui{fmt.NBSP}: {gain_text(gain)} après {days} jour{'s' if days > 1 else ''}.</b> {tight(verdict)}</p></section>")
+
+
+def notes(row: dict[str, str]) -> str:
+    still = float(row["rien"])
+    return f"En perte {float(row['perte']) * 100:.0f} % du temps" + (f", sans rien faire {still * 100:.0f} %" if still >= .05 else "")
+
+
 def next_dates(today: pd.Timestamp) -> list[tuple[pd.Timestamp, str]]:
     dates = [(pd.Timestamp("2027-03-22"), "Premier point : est-ce que tout tourne bien ? Trop tôt pour dire qui gagne."),
              (pd.Timestamp("2027-12-21"), "Premier vrai jugement du match, après 12 mois."),
@@ -265,6 +324,7 @@ def render(folder: Path) -> str:
 <section><h2>Prochaines dates</h2><ul class="log">{dates}</ul>
 <p class="unit">Quelques semaines ne prouvent rien : un compte devant aujourd'hui peut finir derrière.</p>
 <details><summary>Les chiffres des derniers jours</summary><div class="scroll"><table><thead><tr><th>Jour</th>{heads}</tr></thead><tbody>{table}</tbody></table></div></details></section>
+{expectations(folder, bot)}
 {ideas(folder)}
 <script type="application/json" id="donnees">{script_json(data)}</script><script>{JS}</script></body></html>"""
 
@@ -350,8 +410,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tradebot.suivi", description=__doc__.split("\n")[0])
     parser.add_argument("--dossier", type=Path, default=ROOT / "essai-papier", help="dossier des essais")
     parser.add_argument("--sortie", type=Path, default=ROOT / "reports" / "suivi.html", help="page à écrire")
+    parser.add_argument("--limites", type=Path, metavar="DONNEES", help="recalcule limites.csv avec les bougies de ce dossier")
     args = parser.parse_args(argv)
     try:
+        if args.limites:
+            rows = usual(past_equity(args.dossier, args.limites))
+            pd.DataFrame(rows).to_csv(args.dossier / "limites.csv", index=False)
         page = render(args.dossier)
         write_report(args.sortie, page)
     except (OSError, ValueError, KeyError) as exc:
