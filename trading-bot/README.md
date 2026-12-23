@@ -552,6 +552,38 @@ python -m tradebot.krach rejouer --debut 2022-01-01
 
 (il faut aussi les bougies journalières, voir « Télécharger l'historique »).
 
+### La blockchain et le « cycle du halving »
+
+Des signaux qui n'existent pas en bourse, testés en décembre 2026 avec les données publiques de
+Coin Metrics, un relevé par jour. Règles et critères écrits avant le calcul, 0,85 % par ordre, même
+mise que le bot. 14 règles, trois réglages chacune : prix comparé au prix moyen payé par les
+détenteurs (MVRV), puissance de calcul des mineurs, leurs revenus (Puell), nombre d'adresses
+actives, entrées et sorties des plateformes, un vote de quatre signaux, et le bot filtré par
+quatre d'entre eux.
+
+* **Aucune ne bat le bot sur le bitcoin et sur l'ether avant 2022**, alors que la plupart de ces règles
+  ont été inventées en regardant ces années-là. Sur le bitcoin, 2 des 14 le dépassent (Sharpe de 1,46 et
+  1,55 contre 1,43, réglage du milieu), mais les deux font moins bien que lui sur l'ether (1,66 et 1,12 contre 2,00).
+* **L'examen 2022-2026 n'a donc pas été ouvert** pour ces données : il reste disponible.
+
+**Le halving** (la création de bitcoins divisée par deux tous les quatre ans) est la règle la plus
+partagée sur internet : acheter 500 jours avant, vendre 500 jours après.
+
+| Achat | Vente | Multiplié par | Pire baisse après l'achat |
+|---|---|---:|---:|
+| 17 juillet 2011 | 12 avril 2014 | 32 | −84 % |
+| 25 février 2015 | 21 novembre 2017 | 34 | −11 % |
+| 28 décembre 2018 | 23 septembre 2021 | 11,6 | −13 % |
+| 7 décembre 2022 | 2 septembre 2025 | 6,6 | −3 % |
+
+* Quatre fois sur quatre, donc, mais **quatre cas ne prouvent rien** : la règle a été trouvée après
+  coup. En décalant les dates au hasard, une fois sur vingt environ on fait encore mieux, et un
+  décalage quelconque donnait quand même 4,7 fois la mise par cycle depuis 2015 : tout montait.
+* Le gain baisse depuis 2015, et en 2011 il a fallu supporter 84 % de baisse juste après l'achat.
+* Le prochain halving est attendu vers avril 2028 : « 500 jours avant » tombe début décembre 2026. Mais
+  aux trois derniers achats, le bitcoin était déjà 75 à 80 % sous son record ; fin décembre 2026, il est à
+  62 %. C'est un argument de plus pour des achats réguliers et modestes, pas pour tout miser.
+
 ## Un robot pour la bourse : près de 40 ans de données, un examen caché
 
 Étude de décembre 2026. Le bot ne connaît que la crypto : un robot ferait-il mieux
