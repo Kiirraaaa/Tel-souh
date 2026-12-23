@@ -563,13 +563,16 @@ quatre d'entre eux.
 
 * **Aucune ne bat le bot sur le bitcoin et sur l'ether avant 2022**, alors que la plupart de ces règles
   ont été inventées en regardant ces années-là. Sur le bitcoin, 2 des 14 le dépassent (Sharpe de 1,46 et
-  1,55 contre 1,43, réglage du milieu), mais les deux font moins bien que lui sur l'ether (1,66 et 1,12 contre 2,00).
-* **L'examen 2022-2026 n'a donc pas été ouvert** pour ces données : il reste disponible.
+  1,55 contre 1,43, réglage du milieu), mais les deux font moins bien que lui sur l'ether (1,66 et 1,12,
+  contre 2,00 ou 1,74 selon le réglage du bot). Trois règles n'existent que pour le bitcoin. Ici, « le bot »
+  est une version simplifiée, calculée sur les clôtures.
+* **L'examen 2022-2026 n'a donc pas été ouvert** pour ces données. Il reste disponible, sauf pour le prix
+  moyen des détenteurs, déjà en partie regardé dans une autre étude.
 
 **Le halving** (la création de bitcoins divisée par deux tous les quatre ans) est la règle la plus
 partagée sur internet : acheter 500 jours avant, vendre 500 jours après.
 
-| Achat | Vente | Multiplié par | Pire baisse après l'achat |
+| Achat | Vente | Multiplié par | Pire moment sous le prix d'achat |
 |---|---|---:|---:|
 | 17 juillet 2011 | 12 avril 2014 | 32 | −84 % |
 | 25 février 2015 | 21 novembre 2017 | 34 | −11 % |
@@ -577,9 +580,10 @@ partagée sur internet : acheter 500 jours avant, vendre 500 jours après.
 | 7 décembre 2022 | 2 septembre 2025 | 6,6 | −3 % |
 
 * Quatre fois sur quatre, donc, mais **quatre cas ne prouvent rien** : la règle a été trouvée après
-  coup. En décalant les dates au hasard, une fois sur vingt environ on fait encore mieux, et un
-  décalage quelconque donnait quand même 4,7 fois la mise par cycle depuis 2015 : tout montait.
-* Le gain baisse depuis 2015, et en 2011 il a fallu supporter 84 % de baisse juste après l'achat.
+  coup. En décalant les mêmes fenêtres, on fait encore mieux une fois sur treize sur les trois derniers
+  cycles, et une fois sur trois en comptant aussi celui de 2011. Un décalage quelconque donnait déjà 3,7 fois
+  la mise par cycle depuis 2015 : tout montait.
+* Le gain baisse depuis 2015. Et en route, il a fallu supporter des chutes de 28 à 85 %.
 * Le prochain halving est attendu vers avril 2028 : « 500 jours avant » tombe début décembre 2026. Mais
   aux trois derniers achats, le bitcoin était déjà 75 à 80 % sous son record ; fin décembre 2026, il est à
   62 %. C'est un argument de plus pour des achats réguliers et modestes, pas pour tout miser.
@@ -646,6 +650,17 @@ par ordre (0,25 % pour les secteurs américains), argent en attente à 0 %, avan
     frein environ 0,4 point de plus par an depuis 2013, sans changer la conclusion ;
   * cette période a servi : elle ne peut plus départager de nouvelles idées.
 
+Le frein et un simple fonds du monde entier tournent maintenant à côté du bot, en argent
+fictif. C'est surtout un adversaire honnête pour le bot crypto : règles et limites dans
+[essai-papier/BOURSE.md](essai-papier/BOURSE.md).
+
+Pour rejouer le frein, depuis 2013 puis depuis 1989 :
+
+```bash
+python -m tradebot.bourse rejouer
+python -m tradebot.bourse rejouer --debut 1989-04-03
+```
+
 ### Une petite part de bot à côté d'un fonds monde
 
 Personne ne devrait confier tout son argent au bot. Mais une petite part ? Test écrit d'avance :
@@ -660,25 +675,28 @@ réglages voisins (40/15, 55/20, 70/25, 100/50).
 | + 10 % de bitcoin et d'ether gardés | **+16,5 %/an** | 31,0 % | 0,92 | +12,2 %/an | 22,6 % | 0,80 |
 | + 10 % de bot | +13,8 %/an | **26,6 %** | **0,94** | +12,1 %/an | **16,8 %** | **0,92** |
 
-* **C'est là que le bot est le plus utile** : il bouge presque sans lien avec la bourse
-  (corrélation de 0,06, contre 0,3 pour la crypto gardée). Il ajoute un peu de gain sans ajouter de
-  risque.
-* **Mais il ne passe pas le test fixé d'avance** : il devait aussi battre la même crypto gardée
-  dans chaque période. De 2018 à 2021, et sur le bitcoin seul depuis 2015, garder a fait mieux.
+* **Pas prouvé.** Le bot devait faire mieux, à chaque période, que la même crypto simplement gardée. De
+  2018 à 2021, et sur le bitcoin seul depuis 2015, garder a fait mieux. Sur toute la période, le Sharpe
+  est à égalité et le gain plus petit.
+* **Ce qu'il apporte sur le passé : un ensemble un peu plus calme.** Il bouge presque sans lien avec la
+  bourse (corrélation de 0,08, contre 0,3 pour la crypto gardée).
 * **Depuis 2022, il n'a rien rapporté de plus** que le fonds seul.
 * La perte maximale plus petite vient surtout des 10 % de fonds en moins : 10 % laissés en argent
-  auraient fait à peu près pareil. Le choix des moments, lui, bat 98 à 99 % de 2 000 tirages au sort
-  sur toute la période, et 93 % depuis 2022. Attention, le bot a été choisi en regardant ces mêmes
-  années.
+  auraient fait à peu près pareil.
+* À agitation égale (celle de 5 % de bitcoin gardé), on pouvait mettre environ 45 % de bot : +18,1 % par an
+  contre +14,4 % depuis 2018, mais +11,1 % contre +13,0 % depuis 2022.
+* Vérification ajoutée après coup : le choix des moments du bot bat 95 à 99 % des tirages au sort sur toute
+  la période, mais seulement 71 à 93 % depuis 2022 selon le réglage. Ce n'est pas net. Et le bot a été
+  choisi en regardant ces mêmes années.
 
 **Et si le bot s'occupait aussi de l'or ?** Mêmes réglages, sans rien changer, sur l'or, l'argent
 (le métal), les matières premières et les mines d'or, 0,15 % par ordre. **Rejeté** :
 
-* de 2005 à 2017, le bot sur l'or a fait +1,3 % par an, contre +8,9 % en le gardant ; de 2018 à 2026,
-  +7,6 % contre +11,8 %. Sur l'argent et les mines d'or, il a perdu avant 2018 ;
-* un panier moitié crypto, moitié métaux est plus calme (perte maximale 12,5 % au lieu de 24,9 %), mais il
-  gagne moins (+21 % par an au lieu de +28 % de 2018 à 2026), et garder les métaux fait aussi bien que de
-  les confier au bot ;
+* en dollars américains, le bot sur l'or a fait +1,5 % par an de 2005 à 2017, contre +8,9 % en le gardant ;
+  de 2018 à 2026, +7,8 % contre +11,8 %. Sur les trois autres, il a perdu de l'argent avant 2018 ;
+* un panier moitié crypto (frais de Kraken), moitié métaux est plus calme : 14 % de perte maximale au lieu
+  de 29 %, en dollars canadiens depuis 2018. Il gagne moins (+19,5 % par an au lieu de +25,1 %), mais plus depuis
+  2022 (+13,8 % au lieu de +10,7 %). Et garder les métaux fait aussi bien que de les confier au bot ;
 * c'est aussi un avertissement : la règle du bot n'est pas une recette universelle. Elle a marché
   sur la crypto, qui a eu d'immenses hausses.
 
@@ -700,23 +718,13 @@ de frais, règles écrites avant le calcul. L'argent en attente compte dans le r
 | Seulement 30 % sous le plus haut d'un an | 1,51 $ | 0,40 $ | 29 % |
 
 * **Aucune règle ne bat l'achat à date fixe**, ni sur un an ni sur trois ans de versements. Qui attend
-  un creux rate le départ des hausses.
+  un creux rate le départ des hausses. (Avec trois ans de versements, le pire cas de l'achat à date fixe est
+  0,85 $ pour 1 $ : on peut perdre.)
 * **Vendre la moitié au double coûte du gain** (2,58 $ au lieu de 3,25 $) : c'est une règle de prudence,
   pas un moyen de gagner plus.
 * **Limite importante** : le bitcoin a été multiplié par plus de cent sur ces années. Dans un marché qui
-  stagne ou baisse longtemps, attendre ferait moins mal. Et ces 99 départs se chevauchent : ils ne
+  stagne ou baisse longtemps, le résultat pourrait changer : ces années n'en contiennent pas. Et ces 99 départs se chevauchent : ils ne
   valent que trois ou quatre périodes vraiment différentes.
-
-Le frein et un simple fonds du monde entier tournent maintenant à côté du bot, en argent
-fictif. C'est surtout un adversaire honnête pour le bot crypto : règles et limites dans
-[essai-papier/BOURSE.md](essai-papier/BOURSE.md).
-
-Pour rejouer le frein, depuis 2013 puis depuis 1989 :
-
-```bash
-python -m tradebot.bourse rejouer
-python -m tradebot.bourse rejouer --debut 1989-04-03
-```
 
 ## Installation
 

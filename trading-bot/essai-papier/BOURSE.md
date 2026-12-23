@@ -35,8 +35,8 @@ Chacun part avec 1 000 $ CA fictifs, le même jour.
 
 La page de suivi calcule aussi **« 90 % monde + 10 % de bot »** : 900 $ dans le premier compte et
 100 $ dans la version Toronto du bot ([FONDS.md](FONDS.md)), le même jour, puis plus rien n'est
-déplacé. C'est l'usage du bot qui a le mieux marché sur le passé (voir le README). Le bot y compte
-pour son gain en %, sans l'effet du dollar canadien.
+déplacé. Sur le passé, cet usage du bot a rendu l'ensemble un peu plus calme, mais ce n'est pas
+prouvé (voir le README). Le bot y compte pour son gain en %, sans l'effet du dollar canadien.
 
 **Le frein** est revu une fois par mois, à la dernière séance :
 

@@ -49,13 +49,14 @@ def test_the_title_says_what_the_bot_holds(folder, btc, eth, title):
 
 
 def test_orders_of_every_trial_most_recent_first(folder):
-    write(folder / "etat/btc-usd/trades.csv", "time,symbol,side,value\n2027-01-03T00:20:00+00:00,BTC/USD,buy,400\n")
+    write(folder / "etat/btc-usd/trades.csv", "time,symbol,side,value\n2027-01-04T00:20:00+00:00,BTC/USD,buy,400\n")
     write(folder / "krach/krachs.csv", "crypto,vente,gain\neth,2027-01-05T10:00:00+00:00,12.5\n")
     write(folder / "fonds/ordres.csv", "seance,fonds,sens,montant\n2027-01-04,FBTC,achat,390\n")
     write(folder / "bourse/ordres.csv", "seance,compte,fonds,sens,montant\n2027-01-02,frein,VFV,vente,500\n")
     texts = [t for _, t in suivi.orders(folder)]
     assert [t.split(" :")[0] for t in texts] == ["Krach éclair", "Fonds de Toronto", "Le bot", "S&P 500 avec frein"]
     assert "achat de BTC" in texts[2]
+    assert f"{suivi.orders(folder)[2][0]:%Y-%m-%d}" == "2027-01-03"      # passé la veille au soir, heure de Toronto
     assert len(suivi.orders(folder, limit=2)) == 2
 
 
@@ -75,6 +76,7 @@ def test_the_blend_follows_both_accounts_from_the_same_day():
     bot = pd.Series([800.0, 1600.0], pd.to_datetime(["2027-01-03", "2027-01-05"]))  # déjà à −20 % ce jour-là
     assert suivi.blend(world, bot).tolist() == pytest.approx([1000.0, 1190.0, 1145.0])
     assert suivi.blend(world, pd.Series(dtype=float)).empty
+    assert suivi.blend(world, bot[1:]).tolist() == pytest.approx([1000.0, 900 * 1050 / 1100 + 100])   # bot parti après
 
 
 def test_next_dates_drop_those_already_past():

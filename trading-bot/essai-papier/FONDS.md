@@ -73,20 +73,22 @@ de CI (BTCX.B, ETHX.B).
 
 | Moitié bitcoin, moitié ether, en $ CA | Par an | Perte maximale |
 |---|---:|---:|
-| Calcul théorique (prix de la crypto × dollar canadien) | +14,2 % | 18,0 % |
+| Calcul théorique (prix de la crypto × dollar canadien) | +13,9 % | 18,5 % |
 | Vrais cours, fonds de Purpose | +12,9 % | 20,6 % |
 | Vrais cours, fonds de CI | +13,1 % | 20,3 % |
-| Bot sur Kraken, converti en $ CA | +9,9 % | 22,6 % |
+| Bot sur Kraken, converti en $ CA | +9,9 % | 23,1 % |
 
-* **L'avantage sur Kraken est confirmé : environ 3 points par an**, pas les 4 à 5 du calcul
+* **L'avantage sur Kraken est confirmé : environ 3 points par an**, pas les 4 du calcul
   théorique.
-* Depuis octobre 2022, FBTC et FETH donnent +20,0 % par an aux vrais cours, contre +21,2 % en
-  théorie et +14,8 % pour Kraken.
-* À l'ouverture, les fonds de bitcoin cotent le bon prix à 0,04 % près en moyenne, mais à 0,5 %
-  près un jour donné. FETH est moins bien tenu : 0,5 % trop cher en moyenne les jours d'ordre, avec
-  peu d'échanges.
-* Le fonds perd chaque année un peu sur la crypto (frais). FBTC : 0,5 % en 2025, rien de
-  mesurable en 2026. Les fonds de Purpose : environ 1,4 % par an.
+* Depuis octobre 2022, FBTC et FETH donnent +20,0 % par an aux vrais cours, contre +20,9 % en
+  théorie et +14,5 % pour Kraken.
+* **Le réel est toujours un peu moins bon que le calcul** : 1,0 point par an de moins (Purpose), 0,8 (CI)
+  et 0,9 (Fidelity). Nous avions fixé la limite à 1 point avant de regarder : c'est juste à la limite.
+* À l'ouverture, les fonds de bitcoin cotent le bon prix à 0,04 % près en moyenne, mais à 0,5 ou 0,6 %
+  près un jour donné. FETH est moins bien tenu : environ 2 % d'écart un jour donné, sans sens net en
+  moyenne, et des séances sans aucun échange.
+* Le fonds perd chaque année un peu sur la crypto (frais). FBTC : 0,6 à 0,7 % par an depuis 2022.
+  Les fonds de Purpose : environ 1,4 % par an.
 * Acheter à la clôture au lieu de l'ouverture coûte 1,4 à 1,6 point par an.
 
 ## Les risques

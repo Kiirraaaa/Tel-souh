@@ -25,6 +25,7 @@ from .report import write_report
 
 ROOT = Path(__file__).resolve().parents[1]
 START = 1000.0
+CITY = "America/Toronto"
 MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
           "novembre", "décembre")
 
@@ -61,6 +62,11 @@ def day_text(day: pd.Timestamp) -> str:
     return f"{day.day}{'er' if day.day == 1 else ''} {MONTHS[day.month - 1]} {day.year}"
 
 
+def local_day(when: str) -> str:
+    """Le jour à Toronto d'une heure UTC : un ordre de 0 h 20 UTC y est passé la veille au soir."""
+    return f"{pd.Timestamp(when).tz_convert(CITY):%Y-%m-%d}"
+
+
 def gain_text(gain: float | None) -> str:
     return fmt.pct(gain, signed=gain is not None and round(gain, 3) != 0)
 
@@ -91,7 +97,9 @@ def blend(world: pd.Series, bot: pd.Series, share: float = 0.10) -> pd.Series:
     known = bot.reindex(bot.index.union(world.index)).ffill().reindex(world.index).dropna()
     if known.empty:
         return pd.Series(dtype=float)
-    return (1 - share) * world[known.index] + share * START * known / known.iloc[0]
+    first = known.index[0]
+    base = START if first == world.index[0] else world[first]     # un bot parti après le fonds : on repart de 1 000
+    return START * ((1 - share) * world[known.index] / base + share * known / known.iloc[0])
 
 
 def worst_fall(values: pd.Series) -> float:
@@ -130,10 +138,10 @@ def orders(folder: Path, limit: int = 8) -> list[tuple[pd.Timestamp, str]]:
     verb = {"buy": "achat", "sell": "vente"}
     for name in ("btc-usd", "eth-usd"):
         for r in read_rows(folder / "etat" / name / "trades.csv"):
-            note(r["time"][:10], f"Le bot : {verb.get(r['side'], r['side'])} de {r['symbol'].split('/')[0]} "
+            note(local_day(r["time"]), f"Le bot : {verb.get(r['side'], r['side'])} de {r['symbol'].split('/')[0]} "
                                  f"pour {fmt.money(float(r['value']), '$')}")
     for r in read_rows(folder / "krach" / "krachs.csv"):
-        note(r["vente"][:10], f"Krach éclair : {r['crypto'].upper()} acheté puis revendu, "
+        note(local_day(r["vente"]), f"Krach éclair : {r['crypto'].upper()} acheté puis revendu, "
                               f"{fmt.money(float(r['gain']), '$', signed=True)}")
     for r in read_rows(folder / "fonds" / "ordres.csv"):
         note(r["seance"], f"Fonds de Toronto : {r['sens']} de {r['fonds']} pour {fmt.money(float(r['montant']), '$')}")
