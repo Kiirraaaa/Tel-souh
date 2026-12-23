@@ -758,6 +758,69 @@ de frais, règles écrites avant le calcul. L'argent en attente compte dans le r
   deux semaines. Donc acheter dès que l'argent est là. Chaque semaine ou toutes les quatre semaines : moins de
   2 % d'écart sur la valeur finale.
 
+## La grande recherche sur internet : 48 fiches, 29 stratégies testées
+
+Le 23 décembre 2026, cinq agents ont fouillé chacun une partie d'internet : études sur la crypto, études sur
+la bourse, sites de stratégies, communautés et robots IA, données originales (peur du marché, stablecoins,
+économie). Ils avaient la liste de tout ce qui était déjà testé ici. Ils ont rapporté 48 fiches ; 29
+stratégies étaient à la fois nouvelles, assez précises et faisables au comptant.
+
+**La méthode.** Une stratégie publiée est toujours belle sur les années que son auteur a regardées. Chacune
+est donc jugée **sur les années qui suivent sa publication**, avec les réglages de l'auteur. Liste, dates et
+critères écrits avant le calcul ; 0,10 % par ordre en bourse, 0,85 % en crypto ; argent de côté non rémunéré.
+
+**Aucune n'est retenue. Sur les 20 jugeables, aucune n'a gagné plus que le S&P 500 gardé (bourse) ou que
+le bot (crypto).** Les 9 autres ont été publiées il y a moins de deux ans : trop tôt pour les juger.
+
+| Stratégie | Jugée depuis | Règle : gain/an, pire baisse | Repère : gain/an, pire baisse |
+|---|---|---:|---:|
+| **Bourse, contre le S&P 500 gardé** | | | |
+| [Plus d'actions quand le VIX est très haut](https://quantpedia.com/time-varying-equity-premia-with-a-high-vix-threshold/) | août 2023 | +11,5 %, 11,5 % | +16,4 %, 18,8 % |
+| [Moins d'actions quand la volatilité est extrême](https://doi.org/10.1080/0015198x.2020.1790853) | oct. 2020 | +14,3 %, 22,3 % | +14,8 %, 24,5 % |
+| [Tendance réglée par le VIX](https://alphaarchitect.com/vix-and-trend-following-the-killer-combo/) | oct. 2017 | +11,7 %, 21,9 % | +14,0 %, 33,7 % |
+| [Rotation trimestrielle et courbe des taux](https://quantpedia.com/pragmatic-asset-allocation-model-for-semi-active-investors/) | févr. 2024 | +14,6 %, 19,8 % | +16,7 %, 18,8 % |
+| [Tendance seulement si le chômage monte](https://allocatesmartly.com/philosophical-economics-growth-trend-timing-redux/) | janv. 2017 | +10,4 %, 33,7 % | +14,3 %, 33,7 % |
+| Sortir quand la courbe du VIX s'inverse | août 2019 | +10,7 %, 30,5 % | +14,6 %, 33,7 % |
+| [Le contraire : acheter à ce moment-là](https://mdpi.com/1911-8074/12/3/113) | août 2019 | +9,4 %, 33,7 % | +14,6 %, 33,7 % |
+| [Secteurs près de leur plus haut d'un an](https://quantpedia.com/strategies/52-weeks-high-effect-in-stocks/) | janv. 2012 | +9,8 %, 33,3 % | +14,3 %, 33,7 % |
+| [Acheter une clôture au plus bas du jour](https://quantpedia.com/buy-the-panic-skip-the-euphoria-the-internal-bar-strength-effect-thirteen-years-later-2013-2026/) (QQQ) | janv. 2014 | +6,9 %, 20,9 % | +13,1 %, 33,7 % |
+| Acheter un repli sous une bande basse | juin 2024 | +6,1 %, 11,6 % | +15,0 %, 18,8 % |
+| [Moyenne de 200 jours ou tournant du mois](https://www.cxoadvisory.com/calendar-effects/long-term-sma-and-totm-combination-strategy) | janv. 2022 (*) | +6,3 %, 20,5 % | +10,5 %, 24,5 % |
+| [Tournant du mois](https://quantpedia.com/strategies/turn-of-the-month-in-equity-indexes/) | avril 2008 | −1,0 %, 28,4 % | +11,5 %, 51,5 % |
+| [Obligations longues en fin de mois](https://allocatesmartly.com/predictable-end-of-month-treasury-etf-returns/) | janv. 2020 | +1,1 %, 13,4 % | +14,0 %, 33,7 % |
+| [Économie, taux et tendance réunis](https://quantpedia.com/avoid-equity-bear-markets-with-a-market-timing-strategy-part-3/) | avril 2023 | −1,0 %, 11,6 % | +18,4 %, 18,8 % |
+| **Crypto, contre le bot** | | | |
+| [Les 3 grandes cryptos les plus calmes](https://doi.org/10.1016/j.frl.2021.102422) | oct. 2021 | +6,4 %, 21,4 % | +6,5 %, 29,4 % |
+| [Quantité de stablecoins](https://bitcoinmagazine.com/markets/why-liquidity-matters-for-bitcoin) | janv. 2022 (*) | +6,2 %, 55,9 % | +7,1 %, 21,9 % |
+| [Acheter la peur, vendre l'avidité](https://bitcoinmagazine.com/markets/how-a-bitcoin-fear-and-greed-index-trading-strategy-beats-buy-and-hold-investing) | nov. 2023 | +11,6 %, 65,4 % | +17,4 %, 19,3 % |
+| [Incertitude économique](https://doi.org/10.1080/1351847X.2020.1835685) | déc. 2020 | +14,1 %, 76,6 % | +18,2 %, 33,9 % |
+| [Tournant du mois sur le bitcoin](https://doi.org/10.1108/MF-02-2022-0084) | avril 2022 | −26,5 %, 76,7 % | +10,6 %, 21,9 % |
+| [Bitcoin en fin de mois](https://valuelytica.substack.com/p/end-of-month-effect-in-bitcoin) | janv. 2022 (*) | −22,5 %, 76,2 % | +7,1 %, 21,9 % |
+
+(*) Date de publication inconnue : jugée depuis 2022.
+
+* **Ce que certaines apportent quand même : du calme.** Les trois premières règles de bourse ont eu des
+  baisses moins fortes, mais moins de gain. Même rapporté au risque, l'avantage n'est pas prouvé : la meilleure
+  a 7 % de chances d'être un hasard, et sur 29 essais, il est normal d'en trouver une ou deux comme ça.
+* **La plus tentante a échoué à l'examen.** [Acheter les 2 secteurs qui ont le mieux fait onze mois plus
+  tôt](https://quantpedia.com/front-running-seasonality-in-us-stock-sectors/) (décembre 2024) : +33 % par an en 2025 et 2026, contre +13 % pour
+  le S&P 500. Même règle sur trois marchés que l'auteur n'avait pas regardés : États-Unis 1987-1999 (Sharpe de
+  1,01 contre 1,22 pour les mêmes fonds gardés), Canada depuis 2003 (0,61 contre 0,70), Europe depuis 2009
+  (0,41 contre 0,66). Trois échecs sur trois : pas d'essai en argent fictif.
+* **Trop récentes pour être jugées** : fin de mois entre actions et obligations, « Defense First », or et
+  obligations, la rotation de secteurs ci-dessus, loi de puissance du bitcoin, humeur lente du marché, stock
+  d'USDT, bitcoin ou or, et la grille.
+* **Les robots « grille »** (Pionex, 3Commas, Bitsgap) : une version simple rejouée sur le bitcoin, trois
+  réglages. Depuis 2022, −5 à −10 % par an aux frais de Kraken, contre −1 % en gardant et +7 % pour le bot. De
+  2018 à 2021, +14 à +34 %, contre +77 % en gardant et +54 % pour le bot. Une étude démontre que le
+  [gain espéré d'une grille classique est nul](https://arxiv.org/abs/2506.11921) avant les frais.
+* **Les IA qui tradent** : dans [91 essais de 6 IA](https://arxiv.org/abs/2611.19530), aucun talent mesurable, et autant de
+  gain sans lire les nouvelles. C'est la question que pose notre propre match (`essai-papier/MATCH.md`). Une
+  [étude plus favorable](https://arxiv.org/abs/2601.11958) existe, sur neuf mois et avec un achat-revente chaque jour.
+* **Limites.** Beaucoup de pages n'ont été lues qu'en extraits. Plusieurs règles sont notre traduction d'une étude
+  qui mesurait un effet sans donner de règle (VIX, stablecoins, incertitude, volatilité). Le chômage est utilisé
+  dans sa version révisée. Quatre règles ont été recodées une deuxième fois, autrement : mêmes chiffres.
+
 ## Installation
 
 Pour faire tourner le bot en papier sur une machine toujours allumée, suivez
