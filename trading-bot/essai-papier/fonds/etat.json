@@ -1,0 +1,27 @@
+{
+  "debut": "2026-12-22T00:00:00+00:00",
+  "bougie": "2026-12-22T00:00:00+00:00",
+  "bot_depart": 1000.0,
+  "parts": {
+    "btc": {
+      "cash": 500.0,
+      "qty": 0.0,
+      "sommet": 500.0,
+      "arret": null,
+      "signal": false,
+      "stop": null,
+      "memoire": {},
+      "ordre": null
+    },
+    "eth": {
+      "cash": 500.0,
+      "qty": 0.0,
+      "sommet": 500.0,
+      "arret": null,
+      "signal": false,
+      "stop": null,
+      "memoire": {},
+      "ordre": null
+    }
+  }
+}
