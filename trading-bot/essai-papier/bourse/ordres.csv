@@ -1,1 +1,6 @@
 seance,compte,fonds,sens,montant,cout,raison
+2026-12-23,monde,XEQT,achat,1000.0,1.0,départ
+2026-12-23,monde_btc,FBTC,achat,50.0,0.05,départ
+2026-12-23,monde_btc,XEQT,achat,950.0,0.9500000000000001,départ
+2026-12-23,sp500,VFV,achat,1000.0,1.0,départ
+2026-12-23,frein,VFV,achat,1000.0,1.0,départ
